@@ -8,6 +8,8 @@
  * Semua pola ada di tabel di bawah supaya mudah disunting tanpa menyentuh logika.
  */
 
+import { readOnlyRepoReason } from "./readonly-repo.ts";
+
 export type PolicyCategory = "service" | "data" | "access" | "files" | "unreadable";
 
 export type PolicyDecision = {
@@ -28,6 +30,11 @@ export type PolicyContext = {
    * yang lolos, dan yang menulisnya bisa mematikannya.
    */
   protectedPaths?: string[];
+  /**
+   * Role yang hanya membaca repo (Reviewer): git hanya subperintah baca, dan perintah lain tidak boleh
+   * menulis di luar folder tugas. Lihat `server/readonly-repo.ts`.
+   */
+  readOnlyRepo?: boolean;
 };
 
 type Rule = { test: RegExp; reason: string; category?: PolicyCategory };
@@ -239,6 +246,10 @@ export function classifyCommand(command: string, ctx: PolicyContext): PolicyDeci
   }
   for (const path of ctx.protectedPaths ?? []) {
     if (mentionsPath(text, path)) return { decision: "deny", reason: `menyentuh folder terlindung ${path}` };
+  }
+  if (ctx.readOnlyRepo) {
+    const reason = readOnlyRepoReason(command, ctx);
+    if (reason) return { decision: "deny", reason };
   }
   const commitVerdict = checkCommit(command, ctx);
   if (commitVerdict) return commitVerdict;

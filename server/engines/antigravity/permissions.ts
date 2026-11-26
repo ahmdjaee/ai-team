@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { CONFIG } from "../../config.ts";
 import { protectedDirs } from "../../protected.ts";
-import { ROLES, permissionsFor } from "../../roles.ts";
+import { ROLES, ROLE_IDS, permissionsFor } from "../../roles.ts";
 import type { AutonomyMode, RoleId } from "../../types.ts";
 import { hasHiddenEffects, matchBashRules, matchPathRules, splitCommand } from "./rules.ts";
 import { classifyTool } from "./tools.ts";
@@ -14,7 +14,7 @@ import { classifyTool } from "./tools.ts";
  * Padanan perilaku jalur Claude:
  *   - pagar keras `server/policy.ts` berlaku di semua mode (deny = tolak, ask = kartu);
  *   - "Minta approval" = permissionMode bawaan role: edit di workspace & folder tugas langsung jalan
- *     untuk QA/Engineer/UI-UX (acceptEdits), DevOps hanya folder tugas; perintah di allow-list role
+ *     untuk role acceptEdits (QA/Engineer/UI-UX/Reviewer), DevOps hanya folder tugas; perintah di allow-list role
  *     langsung jalan, selebihnya kartu;
  *   - "Auto" = semua yang lolos pagar keras jalan, kecuali menulis di luar area kerja;
  *   - "Hanya baca" = tidak ada tulis, perintah hanya yang membaca.
@@ -34,8 +34,11 @@ export type DecideInput = {
   commandVerdict: (command: string) => { decision: "deny" | "ask" | "pass"; message: string };
 };
 
-/** Role yang di mode "Minta approval" menyunting berkas tanpa bertanya (acceptEdits di jalur Claude). */
-const ACCEPTS_EDITS: RoleId[] = ["qa", "engineer", "uiux"];
+/**
+ * Role yang di mode "Minta approval" menyunting berkas tanpa bertanya. Diturunkan dari permissionMode
+ * `acceptEdits` jalur Claude supaya kedua mesin tidak pernah berbeda untuk role yang sama.
+ */
+export const ACCEPTS_EDITS: RoleId[] = ROLE_IDS.filter((id) => ROLES[id].permissionMode === "acceptEdits");
 
 /** Perintah yang hanya membaca: boleh jalan di mode Hanya baca. */
 const READ_ONLY_COMMANDS = [
@@ -46,7 +49,8 @@ const READ_ONLY_COMMANDS = [
 ].map((command) => `Bash(${command}:*)`);
 
 /** `find -delete/-exec` dan sejenisnya mengubah berkas walau perintahnya "membaca". */
-const READ_ONLY_ESCAPES = /\s-(delete|exec|execdir|ok|fprint\w*)\b|\bsed\s+(?:-\S*\s+)*-i/;
+// `rg --pre` menjalankan program per berkas; `git … --output` menulis berkas.
+const READ_ONLY_ESCAPES = /\s-(delete|exec|execdir|ok|fprint\w*)\b|\bsed\s+(?:-\S*\s+)*-i|\s--pre(-glob)?\b|\s--output(-directory)?\b|\s--ext-diff\b/;
 
 function within(path: string, dir: string): boolean {
   const base = dir.replace(/\/+$/, "");

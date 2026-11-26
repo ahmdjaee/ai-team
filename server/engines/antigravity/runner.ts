@@ -35,6 +35,7 @@ Anda berjalan di Antigravity CLI, bukan Claude Code. Padanan nama tool yang dise
 - AskUserQuestion → \`ask_question\`. Setelah memanggilnya, akhiri giliran; jawaban owner datang di pesan berikutnya.
 - \`mcp__team__<tool>\` → \`mcp_team_<tool>\`, \`mcp__browser__<tool>\` → \`mcp_browser_<tool>\`.
 - Bash → \`run_command\`; Read/Edit/Write → \`read_file\`/\`edit_file\`/\`write_file\`.
+- Grep/Glob → perintah baca lewat \`run_command\`: \`rg\`/\`grep\` untuk isi, \`rg --files -g '<pola>'\` atau \`ls\` untuk nama berkas.
 Aturan AI Team untuk mesin ini:
 - Jangan memakai subagen, swarm, workflow, schedule, atau browser bawaan Antigravity — semuanya ditolak. Kerjakan langsung di sesi ini.
 - Setiap tool dinilai pagar AI Team sebelum berjalan. Kalau ditolak, baca alasannya dan sesuaikan rencana; jangan mencari jalan memutar.

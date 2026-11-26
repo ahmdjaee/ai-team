@@ -41,6 +41,7 @@ export const CONFIG = {
     engineer: str("MODEL_ENGINEER", "claude-opus-5"),
     devops: str("MODEL_DEVOPS", "claude-opus-5"),
     uiux: str("MODEL_UIUX", "claude-opus-5-5"),
+    reviewer: str("MODEL_REVIEWER", "claude-opus-5-5"),
     curator: str("MODEL_CURATOR", "claude-sonnet-5-5"),
     /** Panel Tanya; bawaannya model bot QA. */
     ask: str("MODEL_ASK", str("MODEL_QA", "claude-sonnet-5-5")),
@@ -50,6 +51,8 @@ export const CONFIG = {
     engineer: effort("EFFORT_ENGINEER", "high"),
     devops: effort("EFFORT_DEVOPS", "medium"),
     uiux: effort("EFFORT_UIUX", "high"),
+    // Kualitas review paling bergantung pada penalaran. Di Antigravity `xhigh` = thinking `high`.
+    reviewer: effort("EFFORT_REVIEWER", "xhigh"),
     curator: effort("EFFORT_CURATOR", "medium"),
     ask: effort("EFFORT_ASK", "medium"),
   },
@@ -111,6 +114,9 @@ export function agentEnv(): Record<string, string | undefined> {
     CLAUDE_CODE_OAUTH_TOKEN: undefined,
     GEMINI_API_KEY: undefined,
     GOOGLE_API_KEY: undefined,
+    // Bot yang hanya membaca (Reviewer) menjalankan `git status` paralel dengan Engineer di workspace yang sama;
+    // tanpa ini `git status` bisa memegang index.lock tepat saat Engineer menjalankan `git add`.
+    GIT_OPTIONAL_LOCKS: "0",
   };
 }
 

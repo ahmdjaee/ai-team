@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Tim AI pribadi (QA / Software Engineer / DevOps / UI/UX) di atas sesi login Claude",
+  "description": "Tim AI pribadi (QA / Software Engineer / DevOps / UI/UX / Code Reviewer) di atas sesi login Claude",
   "scripts": {
     "check:auth": "bun scripts/check-auth.ts",
     "check:browser": "bun scripts/check-browser.ts",
@@ -20,6 +20,7 @@
     "check:approvals": "bun scripts/check-approvals.ts",
     "check:activity": "bun scripts/check-activity.ts",
     "check:findings": "bun scripts/check-findings-flow.ts",
+    "check:evidence": "bun scripts/check-evidence.ts",
     "check:runner": "bun scripts/check-runner.ts",
     "check:realtime": "bun scripts/check-realtime.ts",
     "check:live": "bun scripts/check-live.ts",

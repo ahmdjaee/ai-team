@@ -21,7 +21,7 @@ if (CONFIG.dataDir !== sandbox) throw new Error(`DATA_DIR tidak terpakai: ${CONF
 ensureDirs();
 
 const express = (await import("express")).default;
-const { saveAccount } = await import("../server/accounts/store.ts");
+const store = (await import("../server/accounts/index.ts")).auth.store;
 const { createProject } = await import("../server/projects.ts");
 const { fallbackTitle, getTask, updateTask } = await import("../server/tasks.ts");
 const { scheduler } = await import("../server/agent/scheduler.ts");
@@ -43,11 +43,13 @@ check("A3 baris kosong & spasi dilewati", fallbackTitle("\n\n   tolong   rapikan
 const long = fallbackTitle("Periksa semua tombol di halaman checkout termasuk kupon diskon dan pilihan pengiriman ekspres");
 check("A4 judul panjang dipotong di batas kata", long.length <= 61 && long.endsWith("…") && !long.includes("ekspres"), long);
 check("A5 pesan tanpa teks", fallbackTitle("@engineer") === "Tugas baru", fallbackTitle("@engineer"));
+check("A5b sebutan @reviewer ikut dibuang", fallbackTitle("@reviewer cek diff kupon") === "cek diff kupon", fallbackTitle("@reviewer cek diff kupon"));
+check("A5c alamat email tidak dianggap sebutan", fallbackTitle("kirim ke a@reviewer.id") === "kirim ke a@reviewer.id", fallbackTitle("kirim ke a@reviewer.id"));
 check("A6 jawaban model dirapikan", cleanTitle('Judul: "Uji Login Staging".\nAlasan: …') === "Uji Login Staging", cleanTitle('Judul: "Uji Login Staging".'));
 check("A7 jawaban kosong ditolak", cleanTitle("  \n ") === undefined);
 
 // ---------- persiapan: akun Claude palsu, runner palsu, server ----------
-saveAccount("claude", { addedAt: new Date().toISOString(), status: "ok" });
+store.save("claude", { addedAt: new Date().toISOString(), status: "ok" });
 const sent: Array<{ taskId: string; role: string; text: string; display?: string; from?: string; attachments?: string[] }> = [];
 scheduler.registerEngine("claude", ({ taskId, role, mode }): AgentRunner => ({
   taskId,

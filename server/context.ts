@@ -1,4 +1,5 @@
-import { OPEN_STATUSES, appendInbox, getFinding, readInbox, readRegister, readState, recordRetest, registerDigest, reportFixed, type FindingStatus } from "./findings.ts";
+import { OPEN_STATUSES, appendInbox, getFinding, readInbox, readRegister, readState, recordRetest, registerDigest, reportFixed, type Finding, type FindingStatus } from "./findings.ts";
+import { getDeleted } from "./deleted-tasks.ts";
 import { readMemory } from "./memory.ts";
 import {
   defaultProjectId,
@@ -9,6 +10,7 @@ import {
   type Project,
 } from "./projects.ts";
 import { ROLES } from "./roles.ts";
+import type { RoleId } from "./types.ts";
 import {
   getTask,
   listDocs,
@@ -266,16 +268,46 @@ export function reportFixedFor(taskId: string, id: string, note: string, commit?
   if (!project) return { text: "ERROR: tugas ini belum punya project", isError: true };
   try {
     const finding = reportFixed(project.id, id, { taskId, note, commit });
-    return { text: `${finding.id} sekarang menunggu uji ulang QA.` };
+    return { text: `${finding.id} sekarang menunggu uji ulang QA (atau review ulang Reviewer untuk temuan kode).` };
   } catch (error) {
     return { text: `ERROR: ${(error as Error).message}`, isError: true };
   }
 }
 
-/** Tool `finding_retest`: QA mencatat hasil uji ulang satu temuan. */
-export function recordRetestFor(taskId: string, id: string, passed: boolean, note: string, evidence: string): ToolAnswer {
+/**
+ * Temuan kode: salah satu kemunculannya berasal dari tugas yang pernah dikerjakan Reviewer. Temuan lain
+ * (perilaku, tampilan) hanya bisa dibuktikan lewat browser, jadi uji ulangnya tetap milik QA.
+ */
+export function isCodeReviewFinding(finding: Pick<Finding, "occurrences">): boolean {
+  return finding.occurrences.some((occurrence) => {
+    const task = getTask(occurrence.taskId);
+    if (task) return task.role === "reviewer" || task.assignments.some((assignment) => assignment.role === "reviewer");
+    return getDeleted(occurrence.taskId)?.role === "reviewer";
+  });
+}
+
+/** Tool `finding_retest`: QA (uji ulang perilaku) atau Reviewer (review ulang temuan kode) mencatat hasilnya. */
+export function recordRetestFor(
+  taskId: string,
+  id: string,
+  passed: boolean,
+  note: string,
+  evidence: string,
+  role: RoleId = "qa",
+): ToolAnswer {
   const project = projectOfTask(taskId);
   if (!project) return { text: "ERROR: tugas ini belum punya project", isError: true };
+  if (role === "reviewer") {
+    const finding = getFinding(project.id, id);
+    if (finding && !isCodeReviewFinding(finding)) {
+      return {
+        text:
+          `ERROR: ${finding.id} bukan temuan code review (tidak ada kemunculannya dari tugas Reviewer); uji ulangnya milik QA. ` +
+          `Status tidak diubah. Tulis di \`## Status temuan register\` sebagai "perlu uji ulang QA".`,
+        isError: true,
+      };
+    }
+  }
   try {
     const finding = recordRetest(project.id, id, { taskId, passed, note, evidence });
     return { text: `${finding.id} sekarang ${finding.status === "fixed" ? "terverifikasi diperbaiki" : "terbuka"}.` };

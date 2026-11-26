@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG } from "./config.ts";
+import { ROLE_IDS } from "./roles.ts";
 import { ENGINE_IDS, isEffort, type AutonomyMode, type Effort, type EngineId, type RoleId } from "./types.ts";
 
 export type NotificationSettings = {
@@ -37,7 +38,7 @@ export type ModelDefaults = { claudeModels: Record<ModelKey, string>; efforts: R
 
 const PATH = join(CONFIG.dataDir, "settings.json");
 const MODES: AutonomyMode[] = ["auto", "ask", "readonly"];
-const ROLE_KEYS: RoleId[] = ["qa", "engineer", "devops", "uiux"];
+const ROLE_KEYS: RoleId[] = ROLE_IDS;
 const MODEL_KEYS: ModelKey[] = [...ROLE_KEYS, "curator", "ask"];
 /**
  * Id model: huruf, angka, titik, tanda hubung, garis bawah, dan kurung siku (mis.
@@ -62,8 +63,9 @@ function defaults(): Settings {
       engineer: envMode("AUTONOMY_ENGINEER"),
       devops: envMode("AUTONOMY_DEVOPS"),
       uiux: envMode("AUTONOMY_UIUX"),
+      reviewer: envMode("AUTONOMY_REVIEWER"),
     },
-    engines: { qa: "claude", engineer: "claude", devops: "claude", uiux: "claude" },
+    engines: { qa: "claude", engineer: "claude", devops: "claude", uiux: "claude", reviewer: "claude" },
     curatorEngine: "claude",
     askEngine: "claude",
     geminiModels: {},

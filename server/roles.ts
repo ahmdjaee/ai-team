@@ -70,6 +70,35 @@ export const DENY_ALWAYS = [
   `Edit(${abs(`${ANTIGRAVITY_CODE_DIR}/**`)})`,
 ];
 
+/**
+ * Perintah git yang dibaca Reviewer tanpa kartu persetujuan. `branch` juga punya bentuk yang mengubah
+ * (`git branch -D x`, `git branch baru`); bentuk itu ditolak pagar keras server/readonly-repo.ts di semua mode.
+ */
+const GIT_READS = ["status", "diff", "log", "show", "blame", "branch", "for-each-ref", "rev-list", "rev-parse", "merge-base", "ls-files"];
+
+/**
+ * Perintah git yang mengubah working tree, index, branch, atau remote. Workspace dipakai bersama tugas lain
+ * (Reviewer jalan paralel dengan Engineer), jadi role yang hanya menilai tidak boleh menjalankannya di mode apa pun.
+ */
+const GIT_WRITES = [
+  "add",
+  "am",
+  "apply",
+  "checkout",
+  "cherry-pick",
+  "clean",
+  "commit",
+  "merge",
+  "pull",
+  "push",
+  "rebase",
+  "reset",
+  "restore",
+  "revert",
+  "stash",
+  "switch",
+];
+
 export const ROLES: Record<RoleId, RoleDef> = {
   qa: {
     id: "qa",
@@ -237,10 +266,53 @@ export const ROLES: Record<RoleId, RoleDef> = {
     usesBrowser: true,
     producesReport: true,
   },
+  reviewer: {
+    id: "reviewer",
+    title: "Code Reviewer",
+    blurb: "Me-review diff dan kode di workspace, menulis temuan berlokasi file:baris untuk Engineer; tidak mengubah kode.",
+    model: CONFIG.models.reviewer,
+    effort: CONFIG.effort.reviewer,
+    // acceptEdits hanya supaya report.md di folder tugas tidak memunculkan kartu; workspace ditolak permissionsFor().
+    permissionMode: "acceptEdits",
+    permissions: {
+      allow: [
+        "mcp__team__*",
+        "Read",
+        "Glob",
+        "Grep",
+        "TodoWrite",
+        ...GIT_READS.map((sub) => `Bash(git ${sub}:*)`),
+        // Mesin Antigravity tidak punya Grep/Glob: pencarian dan potongan output lewat shell.
+        "Bash(ls:*)",
+        "Bash(cat:*)",
+        "Bash(grep:*)",
+        "Bash(rg:*)",
+        "Bash(head:*)",
+        "Bash(tail:*)",
+        "Bash(wc:*)",
+      ],
+      ask: [],
+      deny: [
+        // Larangan menyunting workspace ditambahkan per project oleh permissionsFor().
+        "Bash(rm:*)",
+        // Deny awalan ini menolak bentuk biasa lebih awal dengan pesan yang jelas. Pagar sebenarnya ada di
+        // server/readonly-repo.ts (dipasang guard.ts): git hanya baca, tulis hanya di folder tugas, di mode apa pun.
+        // cwd sesi sudah workspace; `git -C` hanya membuka jalan memutar dari deny di bawah.
+        "Bash(git -C:*)",
+        ...GIT_WRITES.map((sub) => `Bash(git ${sub}:*)`),
+        ...DENY_ALWAYS,
+      ],
+    },
+    allowedTools: [],
+    disallowedTools: [],
+    persona: persona("reviewer"),
+    usesBrowser: false,
+    producesReport: true,
+  },
 };
 
 /** Role yang hanya menilai: kodenya dibaca, perbaikannya tugas Engineer. */
-const READS_WORKSPACE_ONLY: RoleId[] = ["qa", "uiux"];
+const READS_WORKSPACE_ONLY: RoleId[] = ["qa", "uiux", "reviewer"];
 
 /**
  * Aturan izin yang memuat path folder, dihitung per project.

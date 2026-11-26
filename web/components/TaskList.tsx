@@ -61,10 +61,7 @@ export const TaskList = memo(function TaskList({
           className="flex-1"
           options={[
             { value: "", label: "semua bot" },
-            { value: "qa", label: "QA" },
-            { value: "engineer", label: "Engineer" },
-            { value: "devops", label: "DevOps" },
-            { value: "uiux", label: "UI/UX" },
+            ...(Object.entries(ROLE_SHORT) as [RoleId, string][]).map(([value, label]) => ({ value, label })),
           ]}
         />
         <Select

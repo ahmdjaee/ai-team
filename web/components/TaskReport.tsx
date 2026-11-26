@@ -2,6 +2,9 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { Link, useSearchParams } from "react-router-dom";
 import {
   api,
+  ROLE_SHORT,
+  type EvidenceItem,
+  type EvidenceRun,
   type Finding,
   type FindingSeverity,
   type RecapTone,
@@ -44,7 +47,21 @@ function Markdown({ text, taskId }: { text: string; taskId: string }) {
   return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function Round({ round, taskId, defaultOpen, label }: { round: ReportRound; taskId: string; defaultOpen: boolean; label: string }) {
+function Round({
+  round,
+  taskId,
+  defaultOpen,
+  label,
+  evidence,
+  view,
+}: {
+  round: ReportRound;
+  taskId: string;
+  defaultOpen: boolean;
+  label: string;
+  evidence: EvidenceItem[];
+  view: EvidenceMode;
+}) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <section data-report-round className="rounded-lg border border-line bg-panel">
@@ -57,11 +74,27 @@ function Round({ round, taskId, defaultOpen, label }: { round: ReportRound; task
         <span aria-hidden className="shrink-0 text-muted">{open ? "▾" : "▸"}</span>
         <span className="shrink-0 text-[11px] text-faint">{label}</span>
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{round.title}</span>
+        {evidence.length > 0 && (
+          <span
+            data-round-evidence-count={evidence.length}
+            title={`${evidence.length} bukti di putaran ini`}
+            className={`${TAG} flex items-center gap-1 bg-hover text-muted`}
+          >
+            <CameraIcon />
+            {evidence.length}
+          </span>
+        )}
         {round.verdict && <span className={`${TAG} ${TONE_STYLE[round.verdict.tone]}`}>{round.verdict.text}</span>}
       </button>
       {open && (
         <div className="border-t border-line px-4 py-3">
           <Markdown text={round.body} taskId={taskId} />
+          {evidence.length > 0 && (
+            <div data-round-evidence className="mt-4 border-t border-line pt-3">
+              <EvidenceHeader title={`Bukti putaran ini (${evidence.length})`} view={view} />
+              <EvidenceGallery items={evidence} taskId={taskId} mode={view.mode} />
+            </div>
+          )}
         </div>
       )}
     </section>
@@ -227,77 +260,144 @@ const EVIDENCE_VIEWS: Array<{ value: EvidenceView; label: string; icon: ReactNod
   },
 ];
 
-/** Gambar bukti tugas: grid ringkas, atau list penuh seperti gambar di dalam temuan. Pilihan diingat. */
-function Evidence({ assets, taskId }: { assets: string[]; taskId: string }) {
-  const [mode, setMode] = useState<EvidenceView>(readEvidenceView);
-  useEffect(() => {
-    try {
-      localStorage.setItem(EVIDENCE_VIEW_KEY, mode);
-    } catch {
-      // localStorage bisa diblokir; abaikan
-    }
-  }, [mode]);
+/** Pilihan grid/list berlaku untuk semua galeri bukti di halaman, dan diingat. */
+type EvidenceMode = { mode: EvidenceView; setMode: (mode: EvidenceView) => void };
 
-  const url = (asset: string): string => `/api/tasks/${encodeURIComponent(taskId)}/assets/${encodeURIComponent(asset)}`;
+function runLabel(run: EvidenceRun): string {
+  return `${ROLE_SHORT[run.role] ?? run.role} · ${stamp(run.startedAt)}`;
+}
+
+function EvidenceHeader({ title, view }: { title: string; view: EvidenceMode }) {
   return (
-    <div className="pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs uppercase tracking-wide text-muted">Bukti ({assets.length})</h3>
-        <div role="group" aria-label="Tampilan bukti" className="flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5">
-          {EVIDENCE_VIEWS.map(({ value, label, icon }) => (
-            <button
-              key={value}
-              type="button"
-              data-evidence-view={value}
-              aria-label={label}
-              aria-pressed={mode === value}
-              title={label}
-              onClick={() => setMode(value)}
-              className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-                mode === value ? "bg-hover text-ink" : "text-muted hover:text-ink"
-              }`}
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-xs uppercase tracking-wide text-muted">{title}</h3>
+      <div role="group" aria-label="Tampilan bukti" className="flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5">
+        {EVIDENCE_VIEWS.map(({ value, label, icon }) => (
+          <button
+            key={value}
+            type="button"
+            data-evidence-view={value}
+            aria-label={label}
+            aria-pressed={view.mode === value}
+            title={label}
+            onClick={() => view.setMode(value)}
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+              view.mode === value ? "bg-hover text-ink" : "text-muted hover:text-ink"
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-4 w-4"
             >
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className="h-4 w-4"
-              >
-                {icon}
-              </svg>
-            </button>
-          ))}
-        </div>
+              {icon}
+            </svg>
+          </button>
+        ))}
       </div>
-      {mode === "grid" ? (
-        <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-3">
-          {assets.map((asset) => (
-            <a key={asset} href={url(asset)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-line">
-              <img src={url(asset)} alt={asset} loading="lazy" className="h-32 w-full object-cover object-top" />
-              <p className="truncate px-2 py-1 font-mono text-[11px] text-muted">{asset}</p>
-            </a>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-2 space-y-4">
-          {assets.map((asset) => (
-            <a key={asset} href={url(asset)} target="_blank" rel="noreferrer" className="block">
-              <img
-                src={url(asset)}
-                alt={asset}
-                loading="lazy"
-                className="block h-auto max-w-full cursor-zoom-in rounded-lg border border-line"
-              />
-              <p className="mt-1 truncate font-mono text-[11px] text-muted">{asset}</p>
-            </a>
-          ))}
-        </div>
+    </div>
+  );
+}
+
+/** Nama berkas, temuan yang menyebutnya, dan tanda kalau asalnya hanya ditebak dari run bot. */
+function EvidenceCaption({ item, className }: { item: EvidenceItem; className: string }) {
+  return (
+    <div className={`flex min-w-0 items-center gap-1.5 ${className}`}>
+      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted">{item.name}</span>
+      {item.findings.map((finding) => (
+        <span key={finding} data-evidence-finding={finding} className={`${TAG} bg-hover font-mono text-muted`}>
+          {finding}
+        </span>
+      ))}
+      {item.via === "run" && (
+        <span
+          data-evidence-guess
+          title={`Nama berkas tidak disebut di laporan. Putaran ini ditebak dari run ${item.run ? runLabel(item.run) : "bot"} yang juga mengambil gambar lain di putaran ini.`}
+          className={`${TAG} bg-tag-yellow text-tag-yellow-ink`}
+        >
+          perkiraan
+        </span>
       )}
     </div>
+  );
+}
+
+/** Gambar bukti: grid ringkas, atau list penuh seperti gambar di dalam temuan. */
+function EvidenceGallery({ items, taskId, mode }: { items: EvidenceItem[]; taskId: string; mode: EvidenceView }) {
+  const url = (name: string): string => `/api/tasks/${encodeURIComponent(taskId)}/assets/${encodeURIComponent(name)}`;
+  if (mode === "grid") {
+    return (
+      <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {items.map((item) => (
+          <a
+            key={item.name}
+            href={url(item.name)}
+            target="_blank"
+            rel="noreferrer"
+            data-evidence-item={item.name}
+            className="block overflow-hidden rounded-lg border border-line"
+          >
+            <img src={url(item.name)} alt={item.name} loading="lazy" className="h-32 w-full object-cover object-top" />
+            <EvidenceCaption item={item} className="px-2 py-1" />
+          </a>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-4">
+      {items.map((item) => (
+        <a key={item.name} href={url(item.name)} target="_blank" rel="noreferrer" data-evidence-item={item.name} className="block">
+          <img
+            src={url(item.name)}
+            alt={item.name}
+            loading="lazy"
+            className="block h-auto max-w-full cursor-zoom-in rounded-lg border border-line"
+          />
+          <EvidenceCaption item={item} className="mt-1" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-3.5 w-3.5">
+      <path d="M2.5 5.5a1 1 0 0 1 1-1h1.75l1-1.5h3.5l1 1.5h1.75a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" />
+      <circle cx="8" cy="8.25" r="2" />
+    </svg>
+  );
+}
+
+/** Bukti yang namanya tidak disebut di putaran mana pun, dikelompokkan per run bot yang mengambilnya (terbaru dulu). */
+function UntracedEvidence({ items, taskId, view }: { items: EvidenceItem[]; taskId: string; view: EvidenceMode }) {
+  const groups = new Map<string, { run?: EvidenceRun; items: EvidenceItem[] }>();
+  for (const item of items) {
+    const key = item.run?.startedAt ?? "";
+    const group = groups.get(key) ?? { run: item.run, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  const ordered = [...groups.entries()].sort(([a], [b]) => (a && b ? b.localeCompare(a) : a ? -1 : 1)).map(([, group]) => group);
+  return (
+    <section data-evidence-untraced className="pt-3">
+      <EvidenceHeader title={`Bukti belum disebut di laporan (${items.length})`} view={view} />
+      <p className="mt-1 text-xs text-faint">Nama berkasnya tidak muncul di putaran mana pun. Dikelompokkan menurut run bot yang mengambilnya.</p>
+      {ordered.map((group) => (
+        <div key={group.run?.startedAt ?? "lainnya"} data-evidence-run={group.run?.startedAt ?? ""} className="mt-3">
+          <h4 className="text-xs font-medium text-muted">
+            {group.run ? `Diambil saat run ${runLabel(group.run)}` : "Lainnya"} ({group.items.length})
+          </h4>
+          <EvidenceGallery items={group.items} taskId={taskId} mode={view.mode} />
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -318,6 +418,15 @@ export const TaskReport = memo(function TaskReport({
   const [error, setError] = useState<string>();
   const [search, setSearch] = useSearchParams();
   const lastJson = useRef("");
+  const [evidenceMode, setEvidenceMode] = useState<EvidenceView>(readEvidenceView);
+  useEffect(() => {
+    try {
+      localStorage.setItem(EVIDENCE_VIEW_KEY, evidenceMode);
+    } catch {
+      // localStorage bisa diblokir; abaikan
+    }
+  }, [evidenceMode]);
+  const evidenceView: EvidenceMode = { mode: evidenceMode, setMode: setEvidenceMode };
 
   const section: Section = search.get("section") === "findings" ? "findings" : search.get("section") === "resolved" ? "resolved" : "main";
   const choose = (next: Section): void => {
@@ -392,6 +501,8 @@ export const TaskReport = memo(function TaskReport({
     ["resolved", `Resolved (${view.resolved.length})`],
   ];
   const newestFirst = view.rounds.map((round, index) => ({ round, index })).reverse();
+  const evidenceOf = (index: number): EvidenceItem[] => view.evidence.filter((item) => item.round === index);
+  const untraced = view.evidence.filter((item) => item.round === undefined);
 
   return (
     <div className="h-full overflow-y-auto px-6 py-5">
@@ -447,9 +558,11 @@ export const TaskReport = memo(function TaskReport({
               taskId={taskId}
               defaultOpen={position === 0}
               label={position === 0 ? "Terbaru" : `Putaran ${index + 1}`}
+              evidence={evidenceOf(index)}
+              view={evidenceView}
             />
           ))}
-          {view.assets.length > 0 && <Evidence assets={view.assets} taskId={taskId} />}
+          {untraced.length > 0 && <UntracedEvidence items={untraced} taskId={taskId} view={evidenceView} />}
         </div>
       )}
       {section === "findings" && <FindingsTab view={view} taskId={taskId} />}

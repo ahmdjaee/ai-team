@@ -14,12 +14,12 @@ const { CONFIG } = await import("../server/config.ts");
 if (CONFIG.dataDir !== dataDir) throw new Error(`DATA_DIR tidak terpakai: ${CONFIG.dataDir}`);
 
 const { readLog, readRegister, recordRetest, reportFixed, revertLog, upsertFinding } = await import("../server/findings.ts");
-const { reportFixedFor } = await import("../server/context.ts");
+const { isCodeReviewFinding, recordRetestFor, reportFixedFor } = await import("../server/context.ts");
 const { createProject } = await import("../server/projects.ts");
 const { findingHeads, reportRounds, verdictOf } = await import("../server/recap.ts");
 const { renderTaskFindingsMarkdown } = await import("../server/report-markdown.ts");
 const { buildTaskFindings } = await import("../server/task-report.ts");
-const { createTask } = await import("../server/tasks.ts");
+const { createTask, updateTask } = await import("../server/tasks.ts");
 
 let failed = 0;
 function expect(name: string, actual: unknown, wanted: unknown): void {
@@ -83,6 +83,37 @@ try {
   expect("temuan di luar project tugas ditolak", reportFixedFor(task.id, onlyInOther.id, "tidak ada").isError, true);
   expect("register project lain tidak tersentuh", readRegister(other).findings.find((item) => item.id === onlyInOther.id)?.status, "open");
   expect("id sama di project lain tetap terpisah", foreign.status, "open");
+
+  // ---------- review ulang Reviewer: hanya temuan kode ----------
+  {
+    const qaTask = createTask({ title: "Uji checkout", description: "", role: "qa", projectId: P });
+    const reviewTask = createTask({ title: "Review kupon", description: "", role: "reviewer", projectId: P });
+    // Tugas Engineer yang dioper ke Reviewer: laporan Reviewer-nya ada di tugas yang sama.
+    const handedTask = createTask({ title: "Perbaiki kupon", description: "", role: "engineer", projectId: P });
+    updateTask(handedTask.id, { role: "reviewer", assignments: [...handedTask.assignments, { role: "reviewer", startedAt: new Date().toISOString(), costUsd: 0 }] });
+    const fixer = createTask({ title: "Perbaikan", description: "", role: "engineer", projectId: P });
+    const fromQa = upsertFinding(P, { title: "Tombol bayar tidak merespons", severity: "major", occurrence: { taskId: qaTask.id, localId: "T-1" } }, "uji").id;
+    const fromReview = upsertFinding(P, { title: "Diskon negatif lolos validasi", severity: "major", occurrence: { taskId: reviewTask.id, localId: "T-1" } }, "uji").id;
+    const fromHandoff = upsertFinding(P, { title: "Query kupon di dalam loop", severity: "minor", occurrence: { taskId: handedTask.id, localId: "T-1" } }, "uji").id;
+    for (const id of [fromQa, fromReview, fromHandoff]) reportFixed(P, id, { taskId: fixer.id, note: "diperbaiki" });
+
+    expect("temuan QA bukan temuan kode", isCodeReviewFinding(status(fromQa)!), false);
+    expect("temuan dari tugas Reviewer = temuan kode", isCodeReviewFinding(status(fromReview)!), true);
+    expect("temuan dari operan ke Reviewer = temuan kode", isCodeReviewFinding(status(fromHandoff)!), true);
+
+    const refused = recordRetestFor(reviewTask.id, fromQa, true, "kodenya sudah benar", "src/pay.ts:10", "reviewer");
+    expect("Reviewer tidak bisa menutup temuan QA", [refused.isError, /milik QA/.test(refused.text)], [true, true]);
+    expect("temuan QA tetap menunggu uji ulang", status(fromQa)?.status, "needs_retest");
+
+    const passed = recordRetestFor(reviewTask.id, fromReview, true, "validasi amount < 0 ada", "src/coupon.ts:42", "reviewer");
+    expect("Reviewer menutup temuan kodenya sendiri", [passed.isError ?? false, status(fromReview)?.status], [false, "fixed"]);
+    const failedAgain = recordRetestFor(handedTask.id, fromHandoff, false, "query masih di loop", "src/coupon.ts:80", "reviewer");
+    expect("review ulang gagal membuka lagi temuan kode", [failedAgain.isError ?? false, status(fromHandoff)?.status], [false, "open"]);
+
+    const qaRetest = recordRetestFor(qaTask.id, fromQa, true, "tombol merespons", "./assets/bayar.png");
+    expect("QA tetap bisa menguji ulang temuannya", [qaRetest.isError ?? false, status(fromQa)?.status], [false, "fixed"]);
+    expect("Reviewer: id tak dikenal tetap ditolak", recordRetestFor(reviewTask.id, "F-999", true, "x", "y", "reviewer").isError, true);
+  }
 
   // ---------- pembacaan laporan ----------
   const report = `# Laporan QA — Uji

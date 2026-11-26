@@ -1,27 +1,48 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { findingDetailFor, findingsListFor, recordRetestFor, rememberFor, reportFixedFor, siblingDetail, siblingList } from "../context.ts";
-import { ROLES } from "../roles.ts";
+import { ROLES, ROLE_IDS } from "../roles.ts";
 import { getTask, updateTask } from "../tasks.ts";
 import type { RoleId } from "../types.ts";
+
+/** Teks tool `finding_retest` per peran penguji: QA menguji perilaku, Reviewer me-review ulang kode. */
+const RETEST_TEXT = {
+  qa: {
+    description:
+      "Catat hasil uji ulang satu temuan register. Lolos menutupnya sebagai terverifikasi; gagal mengembalikannya ke daftar temuan terbuka.",
+    passed: "true bila masalahnya sudah tidak muncul",
+    note: "apa yang diuji dan hasilnya",
+    evidence: "path screenshot di ./assets/ atau bukti lain yang bisa ditelusuri",
+  },
+  reviewer: {
+    description:
+      "Catat hasil review ulang satu temuan kode di register (perbaikannya sudah Anda baca di kode). Lolos menutupnya sebagai terverifikasi; " +
+      "gagal mengembalikannya ke daftar temuan terbuka. Temuan perilaku atau tampilan bukan untuk tool ini: uji ulangnya milik QA.",
+    passed: "true bila kode yang sekarang sudah tidak mengandung masalahnya",
+    note: "apa yang Anda periksa di kode dan kesimpulannya",
+    evidence: "path:baris perbaikannya, hash commit, atau perintah beserta output yang membuktikannya",
+  },
+} as const;
 
 /** Tool status temuan menurut peran: yang memperbaiki tidak bisa memverifikasi perbaikannya sendiri. */
 export function findingStatusTools(taskId: string, role: RoleId) {
   // UI/UX hanya melaporkan temuan: tidak memperbaiki, dan uji ulangnya milik QA.
   if (role === "uiux") return [];
-  if (role === "qa") {
+  // Penguji tidak pernah memperbaiki: QA menguji ulang perilaku, Reviewer me-review ulang temuan kode.
+  if (role === "qa" || role === "reviewer") {
+    const text = RETEST_TEXT[role];
     return [
       tool(
         "finding_retest",
-        "Catat hasil uji ulang satu temuan register. Lolos menutupnya sebagai terverifikasi; gagal mengembalikannya ke daftar temuan terbuka.",
+        text.description,
         {
           id: z.string().describe("id temuan, mis. F-012"),
-          passed: z.boolean().describe("true bila masalahnya sudah tidak muncul"),
-          note: z.string().describe("apa yang diuji dan hasilnya"),
-          evidence: z.string().describe("path screenshot di ./assets/ atau bukti lain yang bisa ditelusuri"),
+          passed: z.boolean().describe(text.passed),
+          note: z.string().describe(text.note),
+          evidence: z.string().describe(text.evidence),
         },
         async (args) => {
-          const answer = recordRetestFor(taskId, args.id, args.passed, args.note, args.evidence);
+          const answer = recordRetestFor(taskId, args.id, args.passed, args.note, args.evidence, role);
           return { content: [{ type: "text" as const, text: answer.text }], ...(answer.isError ? { isError: true } : {}) };
         },
       ),
@@ -30,7 +51,7 @@ export function findingStatusTools(taskId: string, role: RoleId) {
   return [
     tool(
       "finding_report_fixed",
-      "Laporkan bahwa Anda sudah memperbaiki satu temuan register. Temuan pindah ke Resolved dengan status menunggu uji ulang QA.",
+      "Laporkan bahwa Anda sudah memperbaiki satu temuan register. Temuan pindah ke Resolved dengan status menunggu uji ulang QA (atau review ulang Reviewer untuk temuan kode).",
       {
         id: z.string().describe("id temuan, mis. F-012"),
         note: z.string().describe("apa yang diperbaiki: file dan alasannya"),
@@ -57,7 +78,7 @@ export function createTeamServer(taskId: string, role: RoleId) {
       "Memori project dan koordinasi antar bot. `remember` untuk fakta yang berlaku lintas tugas di project ini, " +
       "`suggest_handoff` untuk mengusulkan tugas ini dilanjutkan bot lain, `project_tasks`/`project_task` untuk melihat pekerjaan tugas lain di project yang sama, " +
       "`findings_list`/`finding_detail` untuk register temuan project (sumber kebenaran status temuan), " +
-      "`finding_report_fixed` (Engineer/DevOps) dan `finding_retest` (QA) untuk mengubah status temuan; UI/UX melaporkan temuan lewat report.md.",
+      "`finding_report_fixed` (Engineer/DevOps) dan `finding_retest` (QA untuk perilaku, Reviewer untuk temuan kode) untuk mengubah status temuan; UI/UX melaporkan temuan lewat report.md.",
     tools: [
       ...findingStatusTools(taskId, role),
       tool(
@@ -82,7 +103,7 @@ export function createTeamServer(taskId: string, role: RoleId) {
         "suggest_handoff",
         "Usulkan tugas ini dilanjutkan oleh bot lain (mis. QA menemukan bug dan mengusulkan Engineer). Usulan hanya muncul sebagai tombol untuk pemilik produk; Anda tetap harus menutup pekerjaan dengan ringkasan serah terima.",
         {
-          role: z.enum(["qa", "engineer", "devops", "uiux"]).describe("bot yang diusulkan melanjutkan"),
+          role: z.enum(ROLE_IDS as [RoleId, ...RoleId[]]).describe("bot yang diusulkan melanjutkan"),
           note: z.string().describe("apa yang perlu dikerjakan bot itu, ringkas"),
         },
         async (args) => {

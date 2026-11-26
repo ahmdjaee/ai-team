@@ -49,6 +49,48 @@ try {
   }
   await shot("main");
 
+  // Bukti tinggal di putaran asalnya; yang tidak terlacak dikumpulkan di bawah.
+  const perRound = view.rounds.map((_, index) => view.evidence.filter((item) => item.round === index).length);
+  const chips = await page
+    .locator("[data-report-round]")
+    .evaluateAll((nodes) => nodes.map((node) => Number(node.querySelector("[data-round-evidence-count]")?.getAttribute("data-round-evidence-count") ?? 0)));
+  check("chip bukti per putaran", JSON.stringify(chips) === JSON.stringify([...perRound].reverse()), `${chips.join(",")} vs ${[...perRound].reverse().join(",")}`);
+  const newest = view.rounds.length - 1;
+  if (newest >= 0 && perRound[newest]) {
+    const shown = await page.locator("[data-report-round]").first().locator("[data-round-evidence] [data-evidence-item]").count();
+    check("putaran terbuka menampilkan buktinya", shown === perRound[newest], `${shown} vs ${perRound[newest]}`);
+  }
+  let older = -1;
+  for (let index = newest - 1; index >= 0; index -= 1) {
+    if (perRound[index]) {
+      older = index;
+      break;
+    }
+  }
+  if (older >= 0) {
+    const card = page.locator("[data-report-round]").nth(newest - older);
+    await card.locator("button[aria-expanded]").first().click();
+    const names = await card.locator("[data-round-evidence] [data-evidence-item]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-evidence-item")));
+    const wanted = view.evidence.filter((item) => item.round === older).map((item) => item.name);
+    check("putaran lama menampilkan bukti miliknya", JSON.stringify(names) === JSON.stringify(wanted), names.join(","));
+    if (/`(?:\.\/)?assets\/[^`\s]+\.(?:png|jpe?g|webp|gif)`/i.test(view.rounds[older]!.body)) {
+      const ref = card.locator("a[data-asset-ref]").first();
+      const href = (await ref.getAttribute("href")) ?? "";
+      check("sebutan ./assets/… di teks jadi tautan", href.startsWith(`/api/tasks/${TASK}/assets/`), href);
+    }
+    await shot("evidence-round");
+  }
+  const untraced = view.evidence.filter((item) => item.round === undefined).length;
+  check("bukti tidak terlacak di bawah", (await page.locator("[data-evidence-untraced] [data-evidence-item]").count()) === untraced);
+  const listButtons = page.locator('[data-evidence-view="list"]');
+  if ((await listButtons.count()) > 1) {
+    await listButtons.first().click();
+    const pressed = await listButtons.evaluateAll((nodes) => nodes.every((node) => node.getAttribute("aria-pressed") === "true"));
+    check("pilihan grid/list berlaku untuk semua galeri", pressed);
+    await shot("evidence-list");
+    await page.locator('[data-evidence-view="grid"]').first().click();
+  }
+
   await page.locator('[data-report-section="findings"]').click();
   check("semua temuan terbuka tampil", await settles("[data-task-finding]", view.opened.length));
   check("alamat menyimpan tab Temuan", page.url().includes("section=findings"));

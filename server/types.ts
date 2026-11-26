@@ -1,6 +1,6 @@
 import type { AccountView as BaseAccountView, ModelOption as BaseModelOption } from "ai-agent-auth/types";
 
-export type RoleId = "qa" | "engineer" | "devops" | "uiux";
+export type RoleId = "qa" | "engineer" | "devops" | "uiux" | "reviewer";
 
 /** Seberapa bebas agen bertindak dalam satu tugas. */
 export type AutonomyMode = "auto" | "ask" | "readonly";

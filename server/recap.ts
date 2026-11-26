@@ -134,14 +134,17 @@ function plain(text: string): string {
  * "LULUS DENGAN CATATAN" juga berawalan "LULUS".
  */
 const VERDICTS: RecapVerdict[] = [
+  { text: "DISETUJUI DENGAN CATATAN", tone: "warn" },
   { text: "LULUS DENGAN CATATAN", tone: "warn" },
   { text: "BERHASIL DENGAN CATATAN", tone: "warn" },
   { text: "SELESAI SEBAGIAN", tone: "warn" },
+  { text: "PERLU PERBAIKAN", tone: "bad" },
   { text: "TERBLOKIR", tone: "bad" },
   { text: "GAGAL", tone: "bad" },
   { text: "BERHASIL", tone: "good" },
   { text: "SELESAI", tone: "good" },
   { text: "LULUS", tone: "good" },
+  { text: "DISETUJUI", tone: "good" },
 ];
 
 const HASIL_RE = /^[ \t]*[-*]?[ \t]*\*\*Hasil:?\*\*[ \t]*:?[ \t]*(.+)$/gim;

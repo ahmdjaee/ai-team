@@ -35,13 +35,6 @@ import {
 } from "./ChatComposer.tsx";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
 
-const ROLE_LABEL: Record<string, string> = {
-  qa: "QA",
-  engineer: "Engineer",
-  devops: "DevOps",
-  uiux: "UI/UX",
-};
-
 /** Markdown pesan asisten di-parse sekali per pesan, bukan tiap token streaming atau tiap polling. */
 const AssistantMessage = memo(function AssistantMessage({ text, dim }: { text: string; dim?: boolean }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
@@ -157,8 +150,8 @@ function renderRow(event: StoredEvent, resolved: Set<string>, results: Map<strin
     case "handoff":
       return (
         <p key={key} className="rounded-lg border border-line bg-tag-blue px-3 py-2 text-xs text-tag-blue-ink">
-          Dioper: {ROLE_LABEL[event.from] ?? event.from}
-          {engineTag(event.fromEngine, event.toEngine, event.fromEngine)} → {ROLE_LABEL[event.to] ?? event.to}
+          Dioper: {ROLE_SHORT[event.from] ?? event.from}
+          {engineTag(event.fromEngine, event.toEngine, event.fromEngine)} → {ROLE_SHORT[event.to] ?? event.to}
           {engineTag(event.fromEngine, event.toEngine, event.toEngine)}
           {event.note ? ` · ${event.note}` : ""}
         </p>

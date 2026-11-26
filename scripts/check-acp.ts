@@ -426,6 +426,72 @@ const workspace = CONFIG.workspaceDir;
   h.unsubscribe();
 }
 {
+  // Reviewer di mode Minta approval: membaca git tanpa kartu, tidak pernah mengubah workspace atau repo.
+  const h = await harness({ role: "reviewer" });
+  const steps: [string, string][] = [
+    [`write:${join(workspace, "src.ts")}`, "deny"],
+    [`write:${join(CONFIG.tasksDir, h.task.id, "report.md")}`, "allow"],
+    ["shell:git diff HEAD --stat", "allow"],
+    ["shell:git log --oneline | head -5", "allow"],
+    ["shell:rg -n TODO src", "allow"],
+    ["shell:git merge-base HEAD main", "allow"],
+    ["shell:git branch -a --list '*kupon*'", "allow"],
+    ["shell:git rev-list --count develop..feat/x", "allow"],
+    ["shell:git diff develop...feat/x", "allow"],
+    ["shell:git branch -D feat/x", "deny"],
+    ["shell:git stash", "deny"],
+    ["shell:git checkout -- src.ts", "deny"],
+    [`shell:git -C ${workspace} commit -m "fix: x"`, "deny"],
+    ["shell:git commit -m \"fix: x\"", "deny"],
+    ["shell:sed -i s/a/b/ src.ts", "deny"],
+  ];
+  for (const [index, [step]] of steps.entries()) {
+    h.runner.send(step);
+    await h.done(index + 1);
+  }
+  const got = h.calls.hooks.map((entry) => entry.answer?.decision);
+  check(
+    "C11r Reviewer: workspace & git yang mengubah ditolak, report.md & git baca jalan",
+    JSON.stringify(got) === JSON.stringify(steps.map(([, decision]) => decision)),
+    { got, steps },
+  );
+  h.runner.send("shell:npx tsc --noEmit");
+  check("C11s Reviewer: perintah lain → kartu persetujuan", await until(() => h.runner.openRequests().length === 1));
+  await h.runner.interrupt();
+  await h.done(steps.length + 1);
+  await h.runner.close();
+  h.unsubscribe();
+}
+{
+  // Mode Auto: deny awalan roles.ts tidak cukup; pagar keras Reviewer (readonly-repo.ts) yang menolak.
+  const h = await harness({ role: "reviewer", mode: "auto" });
+  const steps: [string, string][] = [
+    ["shell:git --no-pager stash", "deny"],
+    ["shell:git bisect start", "deny"],
+    ["shell:env git checkout -- src.ts", "deny"],
+    ['shell:bash -c "git reset --hard"', "deny"],
+    ["shell:git diff --output=src.ts HEAD", "deny"],
+    ["shell:rg --pre rm -n x .", "deny"],
+    ["shell:sed -i s/a/b/ src.ts", "deny"],
+    ["shell:git diff > review.patch", "deny"],
+    [`shell:git diff > ${join(CONFIG.tasksDir, h.task.id, "review.patch")}`, "allow"],
+    ["shell:git --no-pager log --oneline -5", "allow"],
+    [`write:${join(workspace, "src.ts")}`, "deny"],
+  ];
+  for (const [index, [step]] of steps.entries()) {
+    h.runner.send(step);
+    await h.done(index + 1);
+  }
+  const got = h.calls.hooks.map((entry) => entry.answer?.decision);
+  check(
+    "C11t Reviewer mode Auto: jalan memutar git & tulis workspace ditolak, baca & tulis run_dir jalan",
+    JSON.stringify(got) === JSON.stringify(steps.map(([, decision]) => decision)),
+    { got, steps },
+  );
+  await h.runner.close();
+  h.unsubscribe();
+}
+{
   const h = await harness({ mode: "readonly" });
   h.runner.send("shell:git log --oneline");
   await h.done(1);
@@ -500,6 +566,9 @@ const workspace = CONFIG.workspaceDir;
   check("C18 `cd workspace && rm -rf` tetap ditolak aturan role", shell(`cd ${workspace} && rm -rf node_modules`) === "deny");
   check("C19 redirect tidak lolos allow-list", shell("cat a.txt > b.txt") === "ask");
   check("C20 Hanya baca: `find -delete` ditolak", shell("find . -name x -delete", "readonly") === "deny");
+  check("C20b Hanya baca: `rg --pre` ditolak", shell("rg --pre rm -n x src", "readonly") === "deny");
+  check("C20c Hanya baca: `git diff --output=` ditolak", shell("git diff --output=src.ts HEAD", "readonly") === "deny");
+  check("C20d Hanya baca: `git diff` biasa tetap jalan", shell("git diff HEAD", "readonly") === "allow");
 
   // `update_steps` = checklist kemajuan agy (padanan TodoWrite), tidak perlu kartu persetujuan.
   const steps = [{ status: "in_progress", title: "Checkout branch" }, { status: "pending", title: "Tambah uji" }];
@@ -726,7 +795,7 @@ const accounts = await import("../server/accounts/index.ts");
 const { updateSettings } = await import("../server/settings.ts");
 const { Curator, curatorEngine } = await import("../server/agent/curator.ts");
 const { ASK_NEEDS_ACCOUNT, AskHub, askDefaults, askOptions, resolveAskChoice } = await import("../server/agent/ask.ts");
-const { effortFor } = await import("../server/settings.ts");
+const { effortFor, getSettings, modelFor } = await import("../server/settings.ts");
 const { THOUGHT_LEVEL } = await import("../server/engines/antigravity/config-options.ts");
 const { createProject, workspaceForProject } = await import("../server/projects.ts");
 const { readCuration, readLog } = await import("../server/findings.ts");
@@ -756,6 +825,19 @@ const keyringReady = accounts.accountView("gemini").state !== "unavailable";
   updateSettings({ claudeModels: { ask: "claude-opus-5" } });
   check("F4i model Tanya di Pengaturan jadi bawaan", choose({}).model === "claude-opus-5" && askDefaults().models.claude === "claude-opus-5", choose({}));
   updateSettings({ claudeModels: { ask: null } });
+  {
+    // Pengaturan Reviewer tidak boleh dibuang sanitize() (daftar role-nya dulu disalin tangan).
+    const saved = updateSettings({ claudeModels: { reviewer: "claude-sonnet-5-5" }, geminiModels: { reviewer: "gemini-3.8-flash" }, efforts: { reviewer: "max" }, modes: { ...getSettings().modes, reviewer: "auto" }, engines: { ...getSettings().engines, reviewer: "antigravity" } });
+    check(
+      "F4i2 pengaturan Reviewer tersimpan",
+      [saved.claudeModels.reviewer, saved.geminiModels.reviewer, saved.efforts.reviewer, saved.modes.reviewer, saved.engines.reviewer].join(",") ===
+        "claude-sonnet-5-5,gemini-3.8-flash,max,auto,antigravity",
+      saved,
+    );
+    check("F4i3 model & penalaran Reviewer dari Pengaturan", modelFor("reviewer", "claude") === "claude-sonnet-5-5" && effortFor("reviewer") === "max");
+    const reset = updateSettings({ claudeModels: { reviewer: null }, geminiModels: { reviewer: null }, efforts: { reviewer: null }, modes: { ...getSettings().modes, reviewer: "ask" }, engines: { ...getSettings().engines, reviewer: "claude" } });
+    check("F4i4 Reviewer kembali ke bawaan .env", modelFor("reviewer", "claude") === CONFIG.models.reviewer && effortFor("reviewer") === CONFIG.effort.reviewer && reset.claudeModels.reviewer === undefined);
+  }
   mkdirSync(join(sandbox, "ws-tanya"), { recursive: true });
   const askProject = createProject({ name: "Uji Tanya", workspaceDir: join(sandbox, "ws-tanya") });
   const askTask = createTask({ title: "Tanya Claude", description: "uji opsi", role: "qa", projectId: askProject.id });

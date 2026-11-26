@@ -8,6 +8,7 @@ import { ENGINE_LABEL, engineUsable } from "../engines/index.ts";
 import { BOUNDARY, live } from "../browser/live.ts";
 import { CONFIG } from "../config.ts";
 import { getDeleted } from "../deleted-tasks.ts";
+import { evidenceOrigins } from "../evidence.ts";
 import { readRegister } from "../findings.ts";
 import { defaultProjectId, getProject, workspaceForProject } from "../projects.ts";
 import { reportRounds, verdictOf } from "../recap.ts";
@@ -19,6 +20,7 @@ import { buildTaskFindings } from "../task-report.ts";
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_MESSAGE,
+  assetTimes,
   assetsDir,
   composeAttachmentMessage,
   createTask,
@@ -549,11 +551,12 @@ tasksRouter.get("/tasks/:id/report-view", (req, res) => {
   }
   try {
     const report = readReport(task.id) ?? "";
+    const rounds = reportRounds(report);
     res.json({
       hasReport: report.trim().length > 0,
       verdict: verdictOf(report) ?? null,
-      rounds: reportRounds(report),
-      assets: listAssets(task.id),
+      rounds,
+      evidence: evidenceOrigins({ rounds, assets: assetTimes(task.id), assignments: task.assignments }),
       ...buildTaskFindings(task.id, report, readRegister(task.projectId)),
     });
   } catch (error) {

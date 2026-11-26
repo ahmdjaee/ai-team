@@ -1,6 +1,6 @@
-# AI Team — daftar tugas yang dikerjakan bot QA / Engineer / DevOps / UI/UX
+# AI Team — daftar tugas yang dikerjakan bot QA / Engineer / DevOps / UI/UX / Reviewer
 
-Aplikasi pribadi untuk menugaskan pekerjaan nyata ke empat rekan kerja AI senior. Anda menulis tugas, memilih bot, dan tugas itu langsung dikerjakan di mesin ini. Anda membaca hasilnya per tugas, me-review, atau mengopernya ke bot lain.
+Aplikasi pribadi untuk menugaskan pekerjaan nyata ke lima rekan kerja AI senior. Anda menulis tugas, memilih bot, dan tugas itu langsung dikerjakan di mesin ini. Anda membaca hasilnya per tugas, me-review, atau mengopernya ke bot lain.
 
 | Bot | Yang dia kerjakan | Hasil yang Anda baca |
 |---|---|---|
@@ -8,6 +8,7 @@ Aplikasi pribadi untuk menugaskan pekerjaan nyata ke empat rekan kerja AI senior
 | **Software Engineer** | Mengubah kode di `WORKSPACE_DIR`, menjalankan test | Transcript + tab **Perubahan** (git status & diff) |
 | **DevOps Engineer** | Inspeksi server, rencana + rollback, eksekusi setelah Anda setujui | Transcript + kartu persetujuan per perintah |
 | **UI/UX Designer** | Mengaudit tampilan, alur, aksesibilitas, dan responsif lewat Chromium; tidak mengubah kode | tab **Live** · `report.md` berisi temuan + spesifikasi untuk Engineer di tab **Laporan** |
+| **Code Reviewer** | Me-review apa yang Anda sebut di chat: perubahan yang belum di-commit (bawaan), perubahan dibanding branch mana pun, branch X dibanding branch Y, commit, atau berkas. Membaca lewat git lokal tanpa checkout; tidak mengubah kode dan tidak menjalankan git yang mengubah working tree | `report.md` berisi temuan berlokasi `file:baris` + saran perbaikan di tab **Laporan** · kode yang di-review di tab **Perubahan** |
 
 Bot berjalan dengan **akun AI milik app**: login Claude (langganan Pro/Max) dan/atau login Google untuk Gemini, ditambahkan
 di **Pengaturan → Akun AI** dan terpisah dari `claude` maupun `agy` di terminal. Mesin mengikuti akun: hanya akun Claude
@@ -219,14 +220,14 @@ sudah jalan.
 ## Cara kerja
 
 1. **+ Tugas** → project, judul, instruksi, bot, dan (untuk QA dan UI/UX) URL yang diuji. Tugas langsung masuk antrean.
-2. Maksimal `MAX_CONCURRENT_AGENTS` tugas berjalan bersamaan (default 2). Tugas **Engineer/DevOps** saling menunggu hanya kalau **workspace-nya sama** — dua project dengan folder berbeda boleh menulis bersamaan; tugas QA dan UI/UX selalu boleh paralel. Selama bot menunggu keputusan Anda, slotnya dipakai tugas lain, tapi folder kerjanya tetap terkunci sampai turn itu selesai — termasuk setelah Stop, sampai proses Claude benar-benar berhenti.
+2. Maksimal `MAX_CONCURRENT_AGENTS` tugas berjalan bersamaan (default 2). Tugas **Engineer/DevOps** saling menunggu hanya kalau **workspace-nya sama** — dua project dengan folder berbeda boleh menulis bersamaan; tugas QA, UI/UX, dan Reviewer selalu boleh paralel (Reviewer hanya membaca, jadi ia bisa me-review working tree yang sedang diubah tugas Engineer lain di folder yang sama; basis review-nya tercatat di laporan). Selama bot menunggu keputusan Anda, slotnya dipakai tugas lain, tapi folder kerjanya tetap terkunci sampai turn itu selesai — termasuk setelah Stop, sampai proses Claude benar-benar berhenti.
 3. Saat bot minta izin menjalankan sesuatu, muncul **kartu persetujuan**: *Izinkan*, *Izinkan & ingat*, atau *Tolak* dengan alasan. Agen berhenti sampai Anda memutuskan, dan alasan penolakan dibacanya.
-4. Setelah selesai, status jadi **perlu dibaca**. Buka tab **Laporan** (QA, UI/UX) atau **Perubahan** (kode), lalu **Review**: *Setuju* menutup tugas; *Perlu perbaikan* mengirim komentar Anda ke bot yang sama dan tugas kembali dikerjakan.
+4. Setelah selesai, status jadi **perlu dibaca**. Buka tab **Laporan** (QA, UI/UX, Reviewer) atau **Perubahan** (kode), lalu **Review**: *Setuju* menutup tugas; *Perlu perbaikan* mengirim komentar Anda ke bot yang sama dan tugas kembali dikerjakan.
    - Tab **Laporan** punya tiga bagian. **Report utama** menampilkan verdict terkini dan `report.md` per putaran (laporan awal, perbaikan, uji ulang), yang terbaru di atas, plus galeri bukti. **Temuan** berisi temuan terbuka per severity beserta detail dari laporan; temuan yang belum dikurasi berlabel *belum masuk register*. **Resolved** berisi temuan yang sudah ditangani: *menunggu uji ulang*, *terverifikasi*, *diperbaiki*, *tidak diperbaiki*, atau *bukan masalah*. Isinya memuat ulang sendiri, dan tombol **Download temuan** mengunduh temuan tugas itu.
-   - Status temuan berubah saat bot melapor: Engineer/DevOps lewat `finding_report_fixed` (pindah ke Resolved, menunggu uji ulang), QA lewat `finding_retest` (lolos jadi terverifikasi; gagal kembali ke Temuan dengan tanda regresi). Hanya QA yang bisa memverifikasi. UI/UX melaporkan temuan lewat `report.md` dan tidak mengubah statusnya.
+   - Status temuan berubah saat bot melapor: Engineer/DevOps lewat `finding_report_fixed` (pindah ke Resolved, menunggu uji ulang), QA lewat `finding_retest` (lolos jadi terverifikasi; gagal kembali ke Temuan dengan tanda regresi), dan Reviewer lewat `finding_retest` yang sama untuk temuan kode setelah me-review ulang perbaikannya. Hanya QA dan Reviewer yang bisa memverifikasi; yang memperbaiki tidak pernah memverifikasi perbaikannya sendiri. UI/UX melaporkan temuan lewat `report.md` dan tidak mengubah statusnya.
    - Berkas lain di folder tugas — laporan tambahan `.md`, bukti data `.tsv`/`.txt`, patch, skrip uji, berkas uji unggahan di `uploads/`, dan hasil ekspor yang diunduh bot saat menguji di `downloads/` — tampil di tab **Lampiran**: daftar berkas di kiri, isinya dirender di kanan (`.md` sebagai markdown, teks lain apa adanya, berkas biner seperti xlsx/pdf cukup dengan tombolnya), dengan tombol **Unduh** per berkas. Tidak perlu lagi membuka `data/tasks/` dari terminal.
 5. Tab **Kerja** hanya ikut turun kalau Anda memang sedang berada di dasar. Begitu Anda scroll ke atas untuk membaca chat lama, tampilan diam walau agen terus menulis; yang muncul cuma tombol **Pesan baru ↓** (berubah kuning jadi **Menunggu keputusan Anda ↓** kalau ada kartu persetujuan). Kembali ke dasar — lewat tombol itu atau scroll sendiri — membuatnya mengikuti lagi.
-6. **Oper ke…** memindahkan tugas ke bot lain. Bot baru menerima instruksi asli, **ringkasan serah terima** bot sebelumnya, catatan operan Anda, dan daftar bukti yang sudah ada. Riwayatnya tampil sebagai `QA → Engineer → QA`.
+6. **Oper ke…** memindahkan tugas ke bot lain. Bot baru menerima instruksi asli, **ringkasan serah terima** bot sebelumnya, catatan operan Anda, dan daftar bukti yang sudah ada. Riwayatnya tampil sebagai `QA → Engineer → QA`, atau untuk code review `Reviewer → Engineer → Reviewer`.
 7. Bot bisa **mengusulkan** operan sendiri (`suggest_handoff`); usulan muncul sebagai tombol satu-klik, tidak pernah jalan tanpa Anda.
 8. **Menghapus tugas** hanya bisa dari tab **Setelan** (paling kanan di deretan tab), di kotak **Zona berbahaya**: dialognya baru mengizinkan hapus setelah Anda mengetik ID tugasnya (mis. `T-015`). Tugas yang masih antre, berjalan, atau menunggu keputusan harus di-**Batalkan** dulu.
    - Yang terhapus permanen: seluruh folder `data/tasks/<id>/` — transcript, `report.md`, screenshot bukti, lampiran, berkas `uploads/`/`downloads/`, dan catatan Anda. Agen, browser QA, dan panel Tanya tugas itu ikut ditutup.
@@ -239,7 +240,19 @@ Contoh tugas:
 QA        Uji alur login staging. Sertakan screenshot tiap langkah dan periksa error console.
 Engineer  Perbaiki bypass password kosong yang ditemukan QA, tambahkan test, jalankan npm test.
 DevOps    Periksa kenapa container api restart terus. Jangan ubah apa pun sebelum saya setujui rencananya.
+Reviewer  Review perubahan saya dibanding develop, fokus ke keamanan.
 ```
+
+Reviewer membaca lingkup dari kalimat Anda, tanpa pilihan khusus di form:
+
+- **"review perubahan"**, atau tanpa menyebut lingkup: yang belum di-commit di branch aktif (staged, unstaged, berkas baru).
+- **"review perubahan dibanding develop"**: semua perubahan branch aktif sejak bercabang dari develop, termasuk yang belum di-commit.
+- **"review branch feat/kupon dibanding release/2.1"**: seperti pull request. Branch-nya tidak perlu sedang aktif, karena Reviewer membaca lewat `git diff`/`git show` tanpa checkout.
+- **"review commit a1b2c3d"**: commit itu saja. **"review src/coupon.ts"**: berkasnya apa adanya.
+- **Fokus dan kedalaman** boleh ditambahkan: "fokus ke keamanan", "cek race condition di checkout", "review cepat" (hanya `blocker`/`major`).
+- **Pembanding tidak disebut:** Reviewer tidak otomatis memakai `main`. Ia memilih titik cabang terdekat (mis. develop), menyebut asumsinya di kalimat pertama balasan dan di laporan, dan baru bertanya kalau dua kandidat sama dekat. Koreksi di pesan berikutnya ("bandingkan dengan main") langsung diikuti.
+
+Laporannya proporsional: review kecil cukup Ringkasan dan Temuan; bagian lain muncul kalau ada isinya.
 
 ## Alamat (routing)
 
@@ -396,7 +409,14 @@ Urutan evaluasi Claude Code: **hooks → deny → ask → permission mode → al
 - `deny` menang atas segalanya. Pola destruktif (`sudo`, `mkfs`, `dd`, `shutdown`, edit `/etc`, baca kredensial Claude) ditolak untuk semua bot tanpa prompt.
 - `allow` berisi perintah yang boleh jalan sendiri: `npm test`, `git status/diff`, `df`, `docker ps`, dan sejenisnya.
 - **`ask` sengaja dikosongkan.** `ask` dievaluasi *sebelum* `allow`, jadi menaruh `"Bash"` di sana membuat seluruh allow-list tidak berguna. Perintah di luar allow-list tetap sampai ke kartu persetujuan lewat `canUseTool`.
-- QA tidak boleh mengubah kode: ada deny `Edit(//<WORKSPACE_DIR>/**)`. Ia hanya menulis di folder tugasnya.
+- QA, UI/UX, dan Reviewer tidak boleh mengubah kode: ada deny `Edit(//<WORKSPACE_DIR>/**)`. Mereka hanya menulis di folder tugasnya.
+- Reviewer menjalankan git baca-saja (`status`, `diff`, `log`, `show`, `blame`, …) tanpa kartu persetujuan. Pagar keras `server/readonly-repo.ts` berlaku di kedua mesin dan semua mode, termasuk Auto:
+  - git hanya boleh menjalankan subperintah baca. `checkout`, `stash`, `reset`, `bisect`, `worktree add`, `commit`, `fetch`, `push`, dan sejenisnya ditolak, juga lewat `git --no-pager`/`-c`/`-C`, `env git`, `/usr/bin/git`, `bash -c "…"`, `xargs`, atau `$( … )`;
+  - `gh`, `rg --pre`, dan `git … --output`/`--ext-diff` ditolak;
+  - redirect, `tee`, `cp`, `mv`, `sed -i`, `find -delete`, dan sejenisnya hanya boleh menulis ke folder tugas atau `/tmp`, tidak pernah ke workspace.
+
+  Pagar ini membaca string perintah, bukan sandbox: skrip atau interpreter (`python -c`, `node -e`) tidak terbaca. Di mode Minta approval, perintah seperti itu tetap lewat kartu persetujuan.
+- `finding_retest` milik Reviewer menolak temuan yang tidak punya kemunculan dari tugas Reviewer. Temuan perilaku dan tampilan tetap diuji ulang QA.
 - Engineer hanya `git commit` kalau Anda memintanya (dijaga hook di `server/policy.ts`), tanpa kartu persetujuan. Pesannya memakai Conventional Commits dalam bahasa Inggris, tanpa atribusi Claude. Kalau tidak diminta, perubahan ditinggal di working tree. `git push` tetap dilarang.
 
 Aturan per bot ada di `server/roles.ts`, persona di `server/prompts/*.md`. Keduanya memang dibuat untuk Anda sunting.
@@ -465,8 +485,8 @@ Kalau server tidak bisa dihubungi, hook menolak.
 |---|---|
 | `WORKSPACE_DIR` | Folder kerja **bawaan** Engineer & DevOps, dipakai project yang tidak punya folder sendiri. |
 | `TARGET_URL` | URL target **bawaan**, dipakai project yang tidak punya URL sendiri. |
-| `MODEL_QA` / `MODEL_ENGINEER` / `MODEL_DEVOPS` / `MODEL_UIUX` / `MODEL_CURATOR` / `MODEL_ASK` | Model Claude **bawaan** per bot, kurator, dan panel Tanya (`MODEL_ASK` kosong = `MODEL_QA`); Pengaturan → Bot menimpanya. |
-| `EFFORT_*` | Penalaran **bawaan**, `low` … `max`, termasuk `EFFORT_CURATOR` dan `EFFORT_ASK` (keduanya `medium`). Makin tinggi makin teliti, makin lambat, makin boros kuota. Pengaturan → Bot menimpanya. |
+| `MODEL_QA` / `MODEL_ENGINEER` / `MODEL_DEVOPS` / `MODEL_UIUX` / `MODEL_REVIEWER` / `MODEL_CURATOR` / `MODEL_ASK` | Model Claude **bawaan** per bot, kurator, dan panel Tanya (`MODEL_ASK` kosong = `MODEL_QA`); Pengaturan → Bot menimpanya. |
+| `EFFORT_*` | Penalaran **bawaan**, `low` … `max`, termasuk `EFFORT_CURATOR` dan `EFFORT_ASK` (keduanya `medium`). Reviewer bawaannya `xhigh` karena mutu review paling bergantung pada penalaran (di Gemini setara `high`). Makin tinggi makin teliti, makin lambat, makin boros kuota. Pengaturan → Bot menimpanya. |
 | `MAX_CONCURRENT_AGENTS` | Berapa tugas boleh jalan bersamaan (default 2). |
 | `IDLE_SHUTDOWN_MS` | Kapan subprocess tugas yang menganggur ditutup (default 10 menit). |
 | `STOP_GRACE_MS` | Batas tunggu turn yang dihentikan dengan Stop (default 20 detik); lewat dari itu proses agen (Claude atau `agy`) ditutup paksa (sesinya tetap bisa dilanjutkan). |

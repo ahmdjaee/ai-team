@@ -48,8 +48,11 @@ export function commandVerdict(taskId: string, role: RoleId, command: string): C
       // Workspace project tugas ini — bukan workspace global.
       workspaceDir: workspaceForTask(taskId),
       taskDir: taskDir(taskId),
-      // Hanya Engineer yang commit otomatis; role lain punya deny atau kartu persetujuan.
-      commitRequested: role === "engineer" ? ownerRequestedCommit(taskId) : undefined,
+      // Hanya Engineer yang commit otomatis; role lain punya deny atau kartu persetujuan. Reviewer menjalankan git
+      // terus-menerus, jadi semua bentuk commit-nya (termasuk `git -C x commit`) ditolak pagar keras.
+      commitRequested: role === "engineer" ? ownerRequestedCommit(taskId) : role === "reviewer" ? false : undefined,
+      // Reviewer jalan paralel dengan Engineer di workspace yang sama: git hanya baca, tulis hanya di folder tugas.
+      readOnlyRepo: role === "reviewer",
       protectedPaths: protectedCommandPaths(),
     }),
   );

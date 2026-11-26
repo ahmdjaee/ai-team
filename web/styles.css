@@ -34,6 +34,8 @@
   --tag-green-ink: #2a6b43;
   --tag-red-bg: #fdebec;
   --tag-red-ink: #b1322e;
+  --tag-purple-bg: #f4f0f7;
+  --tag-purple-ink: #6b3fa0;
 
   --scrim: rgba(15, 15, 15, 0.5);
   --code-ink: #c4554d;
@@ -70,6 +72,8 @@
     --tag-green-ink: #8fc9a4;
     --tag-red-bg: #3b1d1d;
     --tag-red-ink: #ef9a97;
+    --tag-purple-bg: #2c2040;
+    --tag-purple-ink: #c9a8ef;
 
     --scrim: rgba(0, 0, 0, 0.62);
     --code-ink: #e78e86;
@@ -106,6 +110,8 @@
   --tag-green-ink: #8fc9a4;
   --tag-red-bg: #3b1d1d;
   --tag-red-ink: #ef9a97;
+  --tag-purple-bg: #2c2040;
+  --tag-purple-ink: #c9a8ef;
 
   --scrim: rgba(0, 0, 0, 0.62);
   --code-ink: #e78e86;
@@ -144,6 +150,8 @@
   --color-tag-green-ink: var(--tag-green-ink);
   --color-tag-red: var(--tag-red-bg);
   --color-tag-red-ink: var(--tag-red-ink);
+  --color-tag-purple: var(--tag-purple-bg);
+  --color-tag-purple-ink: var(--tag-purple-ink);
 
   --color-scrim: var(--scrim);
 }

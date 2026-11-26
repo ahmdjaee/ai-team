@@ -22,6 +22,7 @@ import { projectsRouter } from "./routes/projects.ts";
 import { settingsRouter } from "./routes/settings.ts";
 import { tasksRouter } from "./routes/tasks.ts";
 import { workspaceRouter } from "./routes/workspace.ts";
+import { ROLE_IDS } from "./roles.ts";
 import { loadTasks } from "./tasks.ts";
 import { modelFor } from "./settings.ts";
 import { adoptOrphanTasks } from "./context.ts";
@@ -83,7 +84,7 @@ const server = app.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`  project   : ${listProjects().map((project) => project.id).join(", ")}`);
   console.log(`  workspace : ${CONFIG.workspaceDir} (bawaan; project boleh punya sendiri)`);
   console.log(`  data      : ${CONFIG.dataDir}`);
-  const models = (["qa", "engineer", "devops", "uiux"] as const).map((role) => `${role}=${modelFor(role, "claude")}`).join(" ");
+  const models = ROLE_IDS.map((role) => `${role}=${modelFor(role, "claude")}`).join(" ");
   console.log(`  model     : ${models} (Claude, dari Pengaturan atau .env)`);
   console.log(`  akun      : ${accountViews().map((account) => `${account.label} ${account.state}`).join(", ")}`);
   const resumed = scheduler.resumePending();

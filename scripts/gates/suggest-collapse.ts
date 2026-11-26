@@ -34,7 +34,13 @@ function taskJson(taskId: string): { role: string; assignments: unknown[]; sugge
 }
 
 const assignmentCount = (taskId: string): number => taskJson(taskId).assignments.length;
-const TITLES: Record<string, string> = { qa: "QA Engineer", engineer: "Software Engineer", devops: "DevOps Engineer", uiux: "UI/UX Designer" };
+const TITLES: Record<string, string> = {
+  qa: "QA Engineer",
+  engineer: "Software Engineer",
+  devops: "DevOps Engineer",
+  uiux: "UI/UX Designer",
+  reviewer: "Code Reviewer",
+};
 const suggestedTitle = (taskId: string): string => TITLES[taskJson(taskId).suggestedNext?.role ?? ""] ?? "";
 
 function noteOf(taskId: string): string {

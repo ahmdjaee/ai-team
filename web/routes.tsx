@@ -1,5 +1,6 @@
 import { Link, Navigate, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import {
+  ROLE_SHORT,
   STATUS_LABEL,
   type ProjectInfo,
   type RoleId,
@@ -21,7 +22,7 @@ export function isTab(value: string | undefined): value is Tab {
   return TABS.includes(value as Tab);
 }
 
-export const ROLE_IDS: RoleId[] = ["qa", "engineer", "devops", "uiux"];
+export const ROLE_IDS = Object.keys(ROLE_SHORT) as RoleId[];
 export const STATUSES = Object.keys(STATUS_LABEL) as TaskStatus[];
 
 /**

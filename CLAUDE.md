@@ -2,7 +2,7 @@
 
 ## Bot tidak boleh membuat Artifact
 
-- Sesi Claude milik app (empat bot, panel Tanya, kurator, pemberi judul otomatis, pembaca pemakaian) tidak boleh memakai tool `Artifact`, `ArtifactComments`,
+- Sesi Claude milik app (lima bot, panel Tanya, kurator, pemberi judul otomatis, pembaca pemakaian) tidak boleh memakai tool `Artifact`, `ArtifactComments`,
   `ArtifactData`, maupun konektor claude.ai (`mcp__claude_ai_*`, termasuk Claude Docs).
 - Penegaknya `ARTIFACT_TOOLS` dan `DENY_ALWAYS` di `server/roles.ts`, ditambah `disallowedTools` di
   `server/agent/runner.ts`, `server/agent/ask.ts`, `server/agent/curator.ts`, `server/agent/titler.ts`, dan
@@ -42,3 +42,6 @@ Asal aturan: permintaan pemilik pada 21 Nov 2026, "tambahkan rule itu di apps in
 - Uji Playwright memilih lewat `getByRole("combobox", { name })` lalu `getByRole("option")`, bukan `selectOption`.
 
 Asal aturan: permintaan pemilik pada 21 Nov 2026, "select native akan digantikan ini".
+
+## Test
+- selalu buat unit test

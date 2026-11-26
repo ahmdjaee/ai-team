@@ -99,6 +99,7 @@ const ROLE_AVATAR: Record<RoleId, { initials: string; tone: string }> = {
   engineer: { initials: "EN", tone: "bg-tag-blue text-tag-blue-ink" },
   devops: { initials: "DO", tone: "bg-tag-orange text-tag-orange-ink" },
   uiux: { initials: "UX", tone: "bg-tag-yellow text-tag-yellow-ink" },
+  reviewer: { initials: "RV", tone: "bg-tag-purple text-tag-purple-ink" },
 };
 
 export function RoleAvatar({ role, size = "sm" }: { role: RoleId; size?: "sm" | "md" }) {

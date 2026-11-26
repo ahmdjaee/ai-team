@@ -171,7 +171,129 @@ const REQUEST_CASES: [messages: string[], expected: boolean][] = [
   [["tolong commit", "lanjutkan perbaikannya"], true],
 ];
 
-const total = CASES.length + REQUEST_CASES.length;
+// Reviewer (readOnlyRepo + commitRequested false): git hanya baca, tulis hanya di folder tugas. Berlaku di semua mode,
+// jadi yang dicek di sini adalah jalan memutar yang lolos dari deny awalan `Bash(git stash:*)` di roles.ts.
+const W = ctx.workspaceDir;
+const T = ctx.taskDir;
+const REVIEWER_CASES: [command: string, expected: "deny" | "pass"][] = [
+  // boleh: membaca
+  ["git status --porcelain", "pass"],
+  ["git diff HEAD --stat", "pass"],
+  ["git --no-pager diff main...feat/kupon", "pass"],
+  ["git -P log --oneline -20 | head -5", "pass"],
+  ["git show feat/kupon:src/coupon.ts", "pass"],
+  ["git blame -L 10,40 src/coupon.ts", "pass"],
+  ["git rev-parse --abbrev-ref HEAD && git rev-parse --short HEAD", "pass"],
+  // lingkup dari chat: branch dan pembanding apa pun, tanpa checkout
+  ["git branch -a --list '*kupon*'", "pass"],
+  ["git rev-parse --abbrev-ref origin/HEAD", "pass"],
+  ["git rev-list --count develop..feat/kupon", "pass"],
+  ["git merge-base develop HEAD", "pass"],
+  ["git diff $(git merge-base develop HEAD)", "pass"],
+  ["git diff release/2.1...feat/kupon --stat", "pass"],
+  ["git log release/2.1..feat/kupon --oneline", "pass"],
+  ["git for-each-ref --format='%(refname:short)' refs/heads", "pass"],
+  ["git log -p -- src/a.ts 2>&1 | tail -40", "pass"],
+  ["git branch -a", "pass"],
+  ["git branch --show-current", "pass"],
+  ["git branch --contains a1b2c3d", "pass"],
+  ["git tag -l 'v1.*'", "pass"],
+  ["git stash list", "pass"],
+  ["git worktree list", "pass"],
+  ["git remote -v", "pass"],
+  ["git grep -n TODO -- src", "pass"],
+  ["diff <(git show main:a.ts) <(git show feat:a.ts)", "pass"],
+  ["rg -n 'coupon' src", "pass"],
+  ["grep -rn git src", "pass"],
+  ["find src -name '*.ts'", "pass"],
+  [`git diff > ${T}/review.patch`, "pass"],
+  [`git diff HEAD --output=${T}/review.patch`, "deny"],
+  ["git diff | tee /tmp/review.patch", "pass"],
+  [`cd ${T} && touch catatan.md`, "pass"],
+  ["command -v git", "pass"],
+  ["echo 'git commit belum dijalankan'", "pass"],
+  // ditolak: mengubah repo atau working tree
+  ["git stash", "deny"],
+  ["git --no-pager stash", "deny"],
+  ["git -c core.pager=cat log", "deny"],
+  ["git -c diff.external=rm diff", "deny"],
+  ["git --work-tree=. reset --hard", "deny"],
+  ["git --git-dir .git commit -m 'fix: x'", "deny"],
+  [`git -C ${W} commit -m "fix: x"`, "deny"],
+  ['git -P commit -m "fix: x"', "deny"],
+  ['/usr/bin/git commit -m "fix: x"', "deny"],
+  ["env GIT_PAGER=cat git checkout -- src.ts", "deny"],
+  ['bash -c "git commit -m fix"', "deny"],
+  ["sh -lc 'git stash'", "deny"],
+  ["eval git reset --hard", "deny"],
+  ["echo $(git stash)", "deny"],
+  ["echo `git checkout main`", "deny"],
+  ["git ls-files -z | xargs -0 git rm", "deny"],
+  ["git stage src.ts", "deny"],
+  ["git rm src.ts", "deny"],
+  ["git mv a.ts b.ts", "deny"],
+  ["git checkout-index -a -f", "deny"],
+  ["git bisect start", "deny"],
+  ["git worktree add /tmp/x main", "deny"],
+  ["git branch -D feat/x", "deny"],
+  ["git branch baru", "deny"],
+  ["git tag v9", "deny"],
+  ["git tag -a v9 -m x", "deny"],
+  ["git fetch origin", "deny"],
+  ["git pull", "deny"],
+  ["git config core.hooksPath /tmp/h", "deny"],
+  ["git update-index --assume-unchanged a.ts", "deny"],
+  ["git apply x.patch", "deny"],
+  ["git log --output=src/a.ts", "deny"],
+  ["git diff --ext-diff", "deny"],
+  ["git grep -O rm x", "deny"],
+  ["gh pr review 12 --approve", "deny"],
+  ["gh pr diff 12", "deny"],
+  ["rg --pre rm -n x src", "deny"],
+  ["rg --pre=sh x", "deny"],
+  ["find . -name '*.orig' -delete", "deny"],
+  ["find . -exec rm {} ;", "deny"],
+  ["sed -i s/a/b/ src/a.ts", "deny"],
+  ["perl -pi -e s/a/b/ src/a.ts", "deny"],
+  ["git diff > review.patch", "deny"],
+  ["echo x >> src/a.ts", "deny"],
+  ["git diff | tee src/review.patch", "deny"],
+  ["cp src/a.ts src/b.ts", "deny"],
+  ["mv src/a.ts /tmp/a.ts", "deny"],
+  ["touch src/new.ts", "deny"],
+  ["patch -p1 < x.patch", "deny"],
+  ["echo x > ~/catatan", "deny"],
+  ["echo $((1 + $(git stash | wc -l)))", "deny"],
+];
+for (const [command, expected] of REVIEWER_CASES) {
+  const result = classifyCommand(command, { ...ctx, commitRequested: false, readOnlyRepo: true });
+  const ok = result.decision === expected;
+  if (!ok) gagal += 1;
+  console.log(`${ok ? "  ok  " : "GAGAL "} reviewer: ${command.slice(0, 52).padEnd(54)} ${expected.padEnd(18)} ${ok ? "" : `→ ${result.decision} ${result.reason}`}`);
+}
+// Workspace di bawah /tmp tetap tidak boleh ditulis; folder tugas di dalam workspace tetap boleh.
+for (const [label, wsDir, taskDir, command, expected] of [
+  ["workspace di /tmp", "/tmp/proyek", T, "git diff > review.patch", "deny"],
+  ["workspace di /tmp, path absolut", "/tmp/proyek", T, "echo x > /tmp/proyek/src/a.ts", "deny"],
+  ["workspace di /tmp, berkas /tmp lain", "/tmp/proyek", T, "git diff > /tmp/review.patch", "pass"],
+  ["folder tugas di dalam workspace", "/var/www/ai-team", "/var/www/ai-team/data/tasks/T-001", "git diff > data/tasks/T-001/review.patch", "pass"],
+  ["folder tugas di dalam workspace, berkas lain", "/var/www/ai-team", "/var/www/ai-team/data/tasks/T-001", "git diff > data/tasks/T-002/x.patch", "deny"],
+] as const) {
+  const result = classifyCommand(command, { workspaceDir: wsDir, taskDir, commitRequested: false, readOnlyRepo: true });
+  const ok = result.decision === expected;
+  if (!ok) gagal += 1;
+  console.log(`${ok ? "  ok  " : "GAGAL "} reviewer, ${label.padEnd(44)} ${expected} ${ok ? "" : `→ ${result.decision}`}`);
+}
+
+// Role lain tidak terkena pagar ini.
+for (const command of ["git stash", "git checkout -- a.ts", "sed -i s/a/b/ a.ts"]) {
+  const result = classifyCommand(command, ctx);
+  const ok = result.decision === "pass";
+  if (!ok) gagal += 1;
+  console.log(`${ok ? "  ok  " : "GAGAL "} role lain tetap: ${command.padEnd(46)} pass ${ok ? "" : `→ ${result.decision}`}`);
+}
+
+const total = CASES.length + REQUEST_CASES.length + REVIEWER_CASES.length + 5 + 3;
 for (const [messages, expected] of REQUEST_CASES) {
   const ok = commitRequestedIn(messages) === expected;
   if (!ok) gagal += 1;

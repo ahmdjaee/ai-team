@@ -19,14 +19,17 @@ const BASE = process.env.GATE_BASE ?? `http://127.0.0.1:${CONFIG.port}`;
 const OLD_STAMP = "2000-01-01T00:00:00.000Z";
 /** Harus sejajar dengan VERDICTS di server/recap.ts; frasa terpanjang lebih dulu. */
 const VERDICT_WORDS = [
+  "DISETUJUI DENGAN CATATAN",
   "LULUS DENGAN CATATAN",
   "BERHASIL DENGAN CATATAN",
   "SELESAI SEBAGIAN",
+  "PERLU PERBAIKAN",
   "TERBLOKIR",
   "GAGAL",
   "BERHASIL",
   "SELESAI",
   "LULUS",
+  "DISETUJUI",
 ];
 
 let passed = 0;

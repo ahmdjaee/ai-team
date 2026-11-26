@@ -61,13 +61,15 @@ export type { CoverageCell, CoverageState, Finding, FindingSeverity, FindingStat
 export type { CuratorStatus } from "../server/agent/curator.ts";
 
 export type { ReportRound } from "../server/recap.ts";
+export type { EvidenceItem, EvidenceRun } from "../server/evidence.ts";
 export type { TaskFinding, TaskUnlinkedFinding } from "../server/task-report.ts";
 
 export type TaskReportView = {
   hasReport: boolean;
   verdict: RecapVerdict | null;
   rounds: import("../server/recap.ts").ReportRound[];
-  assets: string[];
+  /** Gambar bukti beserta putaran asalnya. */
+  evidence: import("../server/evidence.ts").EvidenceItem[];
   opened: import("../server/task-report.ts").TaskFinding[];
   resolved: import("../server/task-report.ts").TaskFinding[];
   unlinked: import("../server/task-report.ts").TaskUnlinkedFinding[];
@@ -397,7 +399,13 @@ export const api = {
     ),
 };
 
-export const ROLE_SHORT: Record<RoleId, string> = { qa: "QA", engineer: "Engineer", devops: "DevOps", uiux: "UI/UX" };
+export const ROLE_SHORT: Record<RoleId, string> = {
+  qa: "QA",
+  engineer: "Engineer",
+  devops: "DevOps",
+  uiux: "UI/UX",
+  reviewer: "Reviewer",
+};
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: "antre",

@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { CONFIG } from "./config.ts";
 import { isDeleted } from "./deleted-tasks.ts";
 import { trimMemory } from "./memory.ts";
+import { ROLE_IDS } from "./roles.ts";
 import type { AutonomyMode, ContextUsage, EngineId, RoleId } from "./types.ts";
 
 export type TaskStatus = "queued" | "running" | "waiting" | "needs_review" | "done" | "failed" | "cancelled";
@@ -296,7 +297,7 @@ function nextId(): string {
 
 /** Panjang judul sementara dari pesan pertama, sebelum judul otomatis datang. */
 const FALLBACK_TITLE_MAX = 60;
-const ROLE_MENTION = /(^|\s)@(qa|engineer|devops|uiux)\b/gi;
+const ROLE_MENTION = new RegExp(String.raw`(^|\s)@(${ROLE_IDS.join("|")})\b`, "gi");
 
 /**
  * Judul sementara tugas yang dibuat dari chat utama: baris pertama pesan yang berisi teks, tanpa
@@ -513,6 +514,19 @@ export function listAssets(id: string): string[] {
   return readdirSync(dir)
     .filter((name) => IMAGE_RE.test(name))
     .sort();
+}
+
+/** Gambar bukti beserta waktu berkasnya, untuk menebak run bot yang mengambilnya. */
+export function assetTimes(id: string): Array<{ name: string; takenAt?: string }> {
+  const dir = assetsDir(id);
+  return listAssets(id).map((name) => {
+    try {
+      return { name, takenAt: statSync(join(dir, name)).mtime.toISOString() };
+    } catch {
+      // Berkas terhapus di antara readdir dan stat.
+      return { name };
+    }
+  });
 }
 
 export function readReport(id: string): string | undefined {
