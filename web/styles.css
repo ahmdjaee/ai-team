@@ -195,12 +195,22 @@ body {
 .markdown img { @apply my-3 max-w-full cursor-zoom-in rounded-lg border border-line; }
 .markdown blockquote { @apply my-3 border-l-2 border-line-strong pl-3 italic text-muted; }
 .markdown hr { @apply my-5 border-line; }
+/* Teks chat (komponen Markdown, per blok): jarak antarblok pesan diatur grupnya, bukan margin paragraf. */
+.markdown > .contents:first-child > :first-child { margin-top: 0; }
+.markdown > .contents:last-child > :last-child { margin-bottom: 0; }
 
 /* Thread panjang (ribuan baris, mis. T-015): baris di luar layar tidak di-layout/paint. `auto` mengingat
    tinggi terakhir yang sudah dirender, jadi scroll dan "ikut turun" tetap stabil. */
 .thread-rows > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 48px;
+}
+
+/* Chat: kartu status, blok berpikir live, dan kartu tool masuk dengan lembut, bukan muncul mendadak. */
+.chat-in { animation: chat-in 160ms ease-out both; }
+@keyframes chat-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Overlay tab Live: kursor bot meluncur ke target, riak saat klik, kilat saat screenshot. */
@@ -216,6 +226,7 @@ body {
   to { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .chat-in { animation: none; }
   .live-cursor { transition: none; }
   .live-ripple, .live-flash { animation: none; opacity: 0; }
 }

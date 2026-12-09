@@ -13,6 +13,7 @@ import {
   useBotChoice,
   type ComposerAttachment,
 } from "./ChatComposer.tsx";
+import { SpinnerIcon } from "./ChatBits.tsx";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
 import { Combobox } from "./Combobox.tsx";
 
@@ -54,11 +55,14 @@ export function NewTaskChat({
   projects: ProjectInfo[];
   defaultProjectId: string;
   defaultTargetUrl: string;
-  onCreated: (id: string) => void;
+  /** `opening` = pesan pembuka, ditampilkan halaman tugas selama tugasnya dimuat. */
+  onCreated: (id: string, opening: string) => void;
 }) {
   const [text, setText] = useState(readDraft);
   const [files, setFiles] = useState<LocalFile[]>([]);
   const [sending, setSending] = useState(false);
+  /** Langkah pengiriman yang sedang berjalan, untuk petunjuk di bawah kotak chat. */
+  const [phase, setPhase] = useState("Membuat tugas…");
   const [projectId, setProjectId] = useState(defaultProjectId);
   const project = projects.find((item) => item.id === projectId);
   const [targetUrl, setTargetUrl] = useState(project?.targetUrl || defaultTargetUrl);
@@ -133,6 +137,7 @@ export function NewTaskChat({
     const description = (lead ? lead.text : text).trim();
     if (!description) return;
     setSending(true);
+    setPhase("Membuat tugas…");
     try {
       const { task } = await api.createTask({
         description,
@@ -145,6 +150,7 @@ export function NewTaskChat({
       });
       if (files.length > 0) {
         // Lampiran baru bisa diunggah setelah tugasnya ada; pesan pembuka menunggu sampai selesai.
+        setPhase(files.length > 1 ? `Mengunggah ${files.length} lampiran…` : "Mengunggah lampiran…");
         const results = await Promise.allSettled(files.map((item) => api.uploadAttachment(task.id, item.file)));
         const stored = results.flatMap((result) => (result.status === "fulfilled" ? [result.value.file] : []));
         await api.startTask(task.id, stored);
@@ -152,7 +158,7 @@ export function NewTaskChat({
         if (failed > 0) alert(`${failed} lampiran gagal diunggah; tugas tetap dijalankan tanpa lampiran itu.`);
       }
       writeDraft("");
-      onCreated(task.id);
+      onCreated(task.id, description);
     } catch (error) {
       alert((error as Error).message);
       setSending(false);
@@ -228,6 +234,7 @@ export function NewTaskChat({
             toolbarRight={<ModelChip roles={roles} choice={choice} />}
             canSend
             canSubmit={canSubmit}
+            sending={sending}
             onSend={() => void send()}
             placeholder={`Apa yang harus dikerjakan ${selected?.title ?? "bot"}?`}
             sendLabel="Buat tugas"
@@ -239,9 +246,12 @@ export function NewTaskChat({
                   : "Buat tugas dan langsung jalankan"
             }
             hint={
-              sending
-                ? "Membuat tugas…"
-                : choice.switched && choice.settings
+              sending ? (
+                <span className="inline-flex items-center gap-1.5 text-muted">
+                  <SpinnerIcon className="h-3 w-3 text-accent" />
+                  {phase}
+                </span>
+              ) : choice.switched && choice.settings
                   ? `Mesin bawaan bot ini (${ENGINE_SHORT[choice.settings.engines[choice.role]]}) belum punya akun, jadi tugas ini memakai ${ENGINE_SHORT[choice.engine]}.`
                   : undefined
             }

@@ -96,8 +96,8 @@ export function NewTaskRoute() {
       projects={projects}
       defaultProjectId={(project && projects.some((item) => item.id === project) ? project : projects[0]?.id) ?? ""}
       defaultTargetUrl={targetUrl}
-      onCreated={(id) => {
-        navigate(taskPath(id, undefined, search));
+      onCreated={(id, opening) => {
+        navigate(taskPath(id, undefined, search), { state: { pending: opening } });
         refresh();
       }}
     />

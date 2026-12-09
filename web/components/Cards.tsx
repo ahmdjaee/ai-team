@@ -1,6 +1,9 @@
-import { memo, useMemo, useState } from "react";
-import { commandOf, toolLabel, toolSummary } from "../activity.ts";
+import { memo, useMemo, useState, type ReactNode } from "react";
+import { commandOf, formatElapsed, toolLabel, toolTitle } from "../activity.ts";
 import { api, ApiError, type UiEvent } from "../api.ts";
+import { useNow } from "../lib/clock.ts";
+import type { ToolState } from "../thread-items.ts";
+import { AlertCircleIcon, CheckCircleIcon, ChevronIcon, SpinnerIcon, StopSquareIcon } from "./ChatBits.tsx";
 
 type Approval = Extract<UiEvent, { type: "approval" }>;
 type Question = Extract<UiEvent, { type: "question" }>;
@@ -157,31 +160,74 @@ export function QuestionCard({ event }: { event: Question }) {
   );
 }
 
-/** Ribuan baris tool di satu thread: hanya render ulang kalau event/hasilnya memang berubah. */
+/** Sejak tool mulai; berdetak hanya selama tool berjalan. */
+function ToolDuration({ startedAt, endedAt, running }: { startedAt?: string; endedAt?: string; running: boolean }) {
+  const now = useNow(running);
+  const from = startedAt ? Date.parse(startedAt) : NaN;
+  const to = running ? now : endedAt ? Date.parse(endedAt) : NaN;
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return <span className="shrink-0 text-[11px] tabular-nums text-faint">{formatElapsed(to - from)}</span>;
+}
+
+const TOOL_ICON: Record<ToolState, ReactNode> = {
+  running: <SpinnerIcon className="h-3.5 w-3.5 text-accent" />,
+  done: <CheckCircleIcon className="h-3.5 w-3.5 text-faint" />,
+  failed: <AlertCircleIcon className="h-3.5 w-3.5 text-tag-red-ink" />,
+  stopped: <StopSquareIcon className="h-3.5 w-3.5 text-faint" />,
+};
+
+const TOOL_STATE_LABEL: Record<ToolState, string> = {
+  running: "berjalan",
+  done: "selesai",
+  failed: "gagal",
+  stopped: "dihentikan",
+};
+
+/**
+ * Satu kartu per panggilan tool: ikon keadaan (spinner selama berjalan), kalimat ramah ("Membaca
+ * web/activity.ts"), dan durasinya. Dibuka untuk melihat input dan hasilnya. Ribuan kartu di satu thread:
+ * hanya render ulang kalau event/hasilnya memang berubah.
+ */
 export const ToolCall = memo(function ToolCall({
   name,
   input,
   result,
+  state = result ? (result.isError ? "failed" : "done") : "running",
+  startedAt,
+  endedAt,
 }: {
   name: string;
   input: unknown;
   result?: Extract<UiEvent, { type: "tool_result" }>;
+  state?: ToolState;
+  startedAt?: string;
+  endedAt?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const label = toolLabel(name);
-  const summary = useMemo(() => toolSummary(input), [input]);
-  const state = !result ? "berjalan" : result.isError ? "gagal" : "selesai";
-  const tone = !result ? "text-tag-blue-ink" : result.isError ? "text-tag-red-ink" : "text-muted";
+  const title = useMemo(() => toolTitle(name, input), [name, input]);
+  const raw = toolLabel(name);
 
   return (
-    <div className="rounded-lg border border-line bg-panel">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
-        <span className={`font-mono text-[11px] ${tone}`}>{label}</span>
-        <span className="flex-1 truncate font-mono text-xs text-muted">{summary}</span>
-        <span className={`text-[11px] ${tone}`}>{state}</span>
+    <div data-tool={state} className="chat-in rounded-lg border border-line bg-panel">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        title={`${raw} · ${TOOL_STATE_LABEL[state]}`}
+        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-hover"
+      >
+        <span aria-label={TOOL_STATE_LABEL[state]} role="img" className="flex">
+          {TOOL_ICON[state]}
+        </span>
+        <span className={`shrink-0 text-xs ${state === "running" ? "text-ink" : "text-muted"}`}>{title.verb}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{title.target ?? ""}</span>
+        {state === "failed" && <span className="shrink-0 text-[11px] text-tag-red-ink">gagal</span>}
+        <ToolDuration startedAt={startedAt} endedAt={endedAt} running={state === "running"} />
+        <ChevronIcon open={open} className="h-3.5 w-3.5 text-faint" />
       </button>
       {open && (
         <div className="space-y-2 border-t border-line px-3 py-2">
+          <p className="font-mono text-[11px] text-faint">{raw}</p>
           <pre className="overflow-x-auto font-mono text-[12px] text-ink">{JSON.stringify(input, null, 2)}</pre>
           {result && (
             <pre className={`overflow-x-auto whitespace-pre-wrap font-mono text-[12px] ${result.isError ? "text-tag-red-ink" : "text-muted"}`}>

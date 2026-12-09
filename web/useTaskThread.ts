@@ -2,11 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type ContextUsage, type LiveState, type StoredEvent, type TaskDetail, type WorkerStatus } from "./api.ts";
 import { onConnection, subscribe } from "./realtime.ts";
 
+/** Teks yang sedang mengalir, sebelum pesan utuhnya (`assistant`/`thinking`) tersimpan. */
+export type Streaming = { text: string; thinking: string };
+
+export const NO_STREAM: Streaming = { text: "", thinking: "" };
+
 export type TaskThread = {
   detail?: TaskDetail;
   events: StoredEvent[];
   status: WorkerStatus;
-  streaming: string;
+  streaming: Streaming;
   /** Pemakaian konteks live; kosong sampai sesi melaporkannya. */
   context?: ContextUsage;
   /** Keadaan browser bot (tab Live) — didorong server, tanpa polling. */
@@ -116,7 +121,7 @@ export function useTaskThread(taskId: string | undefined, refreshKey: number): T
   const [detail, setDetail] = useState<TaskDetail>();
   const [events, setEvents] = useState<StoredEvent[]>([]);
   const [status, setStatus] = useState<WorkerStatus>("idle");
-  const [streaming, setStreaming] = useState("");
+  const [streaming, setStreaming] = useState<Streaming>(NO_STREAM);
   const [context, setContext] = useState<ContextUsage>();
   const [live, setLive] = useState<LiveState>({ active: false });
   const [reportRevision, setReportRevision] = useState(0);
@@ -126,7 +131,7 @@ export function useTaskThread(taskId: string | undefined, refreshKey: number): T
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const streamBuffer = useRef("");
+  const streamBuffer = useRef<Streaming>(NO_STREAM);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const oldestSeq = useRef<number | undefined>(undefined);
   /** Seq tersimpan terbesar yang sudah dimiliki — dikirim sebagai `after` saat menyambung ulang. */
@@ -144,8 +149,18 @@ export function useTaskThread(taskId: string | undefined, refreshKey: number): T
   const clearStream = useCallback(() => {
     if (flushTimer.current) clearTimeout(flushTimer.current);
     flushTimer.current = undefined;
-    streamBuffer.current = "";
-    setStreaming("");
+    streamBuffer.current = NO_STREAM;
+    setStreaming(NO_STREAM);
+  }, []);
+
+  /**
+   * Pesan utuh sudah tersimpan: buang bagiannya dari buffer di render yang sama dengan event-nya, supaya teks
+   * live dan pesan tersimpan tidak pernah tampil bersamaan.
+   */
+  const dropStream = useCallback((kind: keyof Streaming) => {
+    if (!streamBuffer.current[kind]) return;
+    streamBuffer.current = { ...streamBuffer.current, [kind]: "" };
+    setStreaming((current) => (current[kind] ? { ...current, [kind]: "" } : current));
   }, []);
 
   useEffect(() => {
@@ -236,8 +251,8 @@ export function useTaskThread(taskId: string | undefined, refreshKey: number): T
           return;
         }
         if (event.type === "delta") {
-          if (event.kind !== "text") return;
-          streamBuffer.current += event.text;
+          const kind = event.kind === "thinking" ? "thinking" : "text";
+          streamBuffer.current = { ...streamBuffer.current, [kind]: streamBuffer.current[kind] + event.text };
           if (!flushTimer.current) {
             flushTimer.current = setTimeout(() => {
               flushTimer.current = undefined;
@@ -269,7 +284,8 @@ export function useTaskThread(taskId: string | undefined, refreshKey: number): T
           setReportRevision((value) => value + 1);
           return;
         }
-        if (event.type === "assistant") clearStream();
+        if (event.type === "assistant") dropStream("text");
+        if (event.type === "thinking") dropStream("thinking");
         // Penugasan baru punya sesi baru: angka bot sebelumnya tidak berlaku lagi.
         if (event.type === "handoff") setContext(undefined);
         if (event.type === "result" || event.type === "handoff") {
@@ -307,7 +323,7 @@ export function useTaskThread(taskId: string | undefined, refreshKey: number): T
       offConnection();
       clearStream();
     };
-  }, [taskId, merge, clearStream]);
+  }, [taskId, merge, clearStream, dropStream]);
 
   // Perubahan dari aksi Anda (rename, mode, review…) cukup menyegarkan metadata —
   // transcript dan stream tidak disentuh, jadi tidak ada kedipan kosong.

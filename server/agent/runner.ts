@@ -19,7 +19,7 @@ import { ARTIFACT_TOOLS, ROLES, permissionsFor, resolvePermissionMode } from "..
 import { createTeamServer } from "../team/mcp.ts";
 import type { AskQuestion, AutonomyMode, ContextUsage, RoleId, UiEvent, WorkerStatus } from "../types.ts";
 import { bus } from "./bus.ts";
-import { resultMeta, toUiEvents, type ResultMeta } from "./events.ts";
+import { THINKING, resultMeta, toUiEvents, type ResultMeta } from "./events.ts";
 import { type AgentRunner, withAttachments } from "./runner-api.ts";
 import { guardHooks } from "./guard.ts";
 
@@ -372,6 +372,9 @@ export class TaskRunner implements AgentRunner {
       disallowedTools: [...role.disallowedTools, ...ARTIFACT_TOOLS],
       mcpServers,
       hooks: guardHooks(this.taskId, this.role),
+      // Ringkasan isi pikiran ikut dikirim (tanpa ini teks thinking kosong), jadi thread bisa menampilkan
+      // "Sedang berpikir…" beserta isinya.
+      thinking: THINKING,
       includePartialMessages: true,
       canUseTool: this.handlePermission,
       resume: this.sessionId,

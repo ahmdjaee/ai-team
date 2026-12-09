@@ -487,6 +487,7 @@ Kalau server tidak bisa dihubungi, hook menolak.
 | `TARGET_URL` | URL target **bawaan**, dipakai project yang tidak punya URL sendiri. |
 | `MODEL_QA` / `MODEL_ENGINEER` / `MODEL_DEVOPS` / `MODEL_UIUX` / `MODEL_REVIEWER` / `MODEL_CURATOR` / `MODEL_ASK` | Model Claude **bawaan** per bot, kurator, dan panel Tanya (`MODEL_ASK` kosong = `MODEL_QA`); Pengaturan → Bot menimpanya. |
 | `EFFORT_*` | Penalaran **bawaan**, `low` … `max`, termasuk `EFFORT_CURATOR` dan `EFFORT_ASK` (keduanya `medium`). Reviewer bawaannya `xhigh` karena mutu review paling bergantung pada penalaran (di Gemini setara `high`). Makin tinggi makin teliti, makin lambat, makin boros kuota. Pengaturan → Bot menimpanya. |
+| `CURATOR` | `0` = kurator report project hanya jalan saat tombol **Sync** ditekan; laporan baru menunggu sebagai angka di tombol itu. Bawaan (`1`/kosong): juga otomatis setelah tugas selesai atau di-approve, dan saat server start, dengan jeda `CURATOR_DEBOUNCE_MS` (default 60 detik). |
 | `MAX_CONCURRENT_AGENTS` | Berapa tugas boleh jalan bersamaan (default 2). |
 | `IDLE_SHUTDOWN_MS` | Kapan subprocess tugas yang menganggur ditutup (default 10 menit). |
 | `STOP_GRACE_MS` | Batas tunggu turn yang dihentikan dengan Stop (default 20 detik); lewat dari itu proses agen (Claude atau `agy`) ditutup paksa (sesinya tetap bisa dilanjutkan). |

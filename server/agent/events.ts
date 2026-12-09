@@ -1,5 +1,11 @@
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKMessage, ThinkingConfig } from "@anthropic-ai/claude-agent-sdk";
 import type { UiEvent } from "../types.ts";
+
+/**
+ * Thinking untuk sesi yang ditampilkan ke pemilik (bot tugas, panel Tanya): adaptif, dengan ringkasan isinya.
+ * Tanpa `display: "summarized"` model mengirim blok thinking kosong, dan UI hanya bisa menampilkan "Berpikir…".
+ */
+export const THINKING: ThinkingConfig = { type: "adaptive", display: "summarized" };
 
 function preview(value: unknown, max = 600): string {
   const text = typeof value === "string" ? value : JSON.stringify(value);

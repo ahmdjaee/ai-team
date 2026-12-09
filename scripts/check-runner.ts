@@ -875,6 +875,85 @@ async function harness(
   session.close();
 }
 
+// ---------- R10b: panel Tanya — jawaban utuh, pemisah blok, pikiran, tool ----------
+{
+  const task = newTask();
+  const emitted: Array<Record<string, unknown>> = [];
+  const session = new AskSession(task.id, (event) => emitted.push(event as Record<string, unknown>)) as never as Record<string, any>;
+  session.start = () => {
+    throw new Error("query() sungguhan dipanggil");
+  };
+  const f = fakeQuery(session);
+  session.q = f.q;
+  session.model = "m";
+  void session.consume(f.q);
+  const pending = session.ask("q", "m", []) as Promise<{ text: string; thinking?: string; thinkingMs?: number }>;
+  await tick();
+  const stream = (event: Record<string, unknown>) => ({ type: "stream_event", event });
+  const textStart = stream({ type: "content_block_start", content_block: { type: "text" } });
+  f.push(
+    stream({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "menimbang" } }),
+    { type: "assistant", message: { content: [{ type: "thinking", thinking: "menimbang" }] } },
+    textStart,
+    stream({ type: "content_block_delta", delta: { type: "text_delta", text: "Saya baca dulu." } }),
+    text("Saya baca dulu."),
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "/x/a.ts" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "r1", content: "isi" }] } },
+    textStart,
+    stream({ type: "content_block_delta", delta: { type: "text_delta", text: "Jawabannya 42." } }),
+    text("Jawabannya 42."),
+    result({ sessionId: "B", total: 0.01 }),
+  );
+  const answer = await pending;
+  const streamed = emitted
+    .filter((event) => event.type === "delta" && event.kind === "text")
+    .map((event) => event.text)
+    .join("");
+  check("R10b jawaban = semua blok teks, bukan hanya yang terakhir", answer.text === "Saya baca dulu.\n\nJawabannya 42.", answer.text);
+  check("R10b teks yang mengalir sama dengan jawaban final", streamed === answer.text, streamed);
+  check("R10b ringkasan pikiran ikut jawaban", answer.thinking === "menimbang" && typeof answer.thinkingMs === "number", answer);
+  check("R10b delta pikiran dikirim ke panel", emitted.some((event) => event.type === "delta" && event.kind === "thinking"), emitted);
+  check(
+    "R10b tool yang dibaca dikabarkan, lalu selesai",
+    emitted.some((event) => event.type === "tool" && event.name === "Read") && emitted.some((event) => event.type === "tool_done"),
+    emitted,
+  );
+  session.close();
+}
+
+// ---------- R10c: panel Tanya — Stop menyimpan yang sempat tertulis ----------
+{
+  const { AskHub } = await import("../server/agent/ask.ts");
+  const task = newTask();
+  const hub = new AskHub() as never as Record<string, any>;
+  const fake = { stops: 0, reject: (_error: Error) => undefined as void };
+  const session = {
+    engine: "claude",
+    ask: () =>
+      new Promise((_resolve, reject) => {
+        fake.reject = reject;
+      }),
+    stop: () => {
+      fake.stops += 1;
+      fake.reject(new Error("sesi tanya ditutup"));
+    },
+    close: () => undefined,
+  };
+  hub.sessions.set(task.id, session);
+  const events: Array<Record<string, unknown>> = [];
+  hub.subscribe(task.id, (event: Record<string, unknown>) => events.push(event));
+  check("R10c Stop tanpa jawaban berjalan tidak berbuat apa-apa", hub.stop(task.id) === false && fake.stops === 0);
+  const pending = hub.ask(task.id, "panjang?", { engine: "claude", model: "m" }) as Promise<Record<string, unknown>>;
+  await tick();
+  // Teks yang mengalir lewat hub (emit sesi dipasang hub saat sesi dibuat; di sini disuntik langsung).
+  hub.partial.set(task.id, "Sebagian jawaban");
+  check("R10c Stop saat menjawab", hub.stop(task.id) === true && fake.stops === 1);
+  const answer = await pending;
+  check("R10c jawaban dihentikan = teks yang sempat tertulis", answer.text === "Sebagian jawaban" && answer.stopped === true, answer);
+  check("R10c dihentikan bukan error", !events.some((event) => event.type === "error"), events);
+  check("R10c panel tidak sibuk lagi", hub.state(task.id).busy === false && hub.state(task.id).messages.length === 2, hub.state(task.id));
+}
+
 // ---------- S. model & penalaran Claude: penugasan → Pengaturan → .env ----------
 {
   const { CONFIG } = await import("../server/config.ts");

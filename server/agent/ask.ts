@@ -11,8 +11,9 @@ import { AgyChat, type ChatOptions } from "../engines/antigravity/chat.ts";
 import { effortFor, getSettings, modelFor, validModelId } from "../settings.ts";
 import { askContext, workspaceForTask } from "../context.ts";
 import { ARTIFACT_TOOLS, DENY_ALWAYS } from "../roles.ts";
+import { THINKING } from "./events.ts";
 import { addAskCost, getTask, taskDir } from "../tasks.ts";
-import { ENGINE_IDS, isEngineId, type EngineId } from "../types.ts";
+import { ENGINE_IDS, isEngineId, type EngineId, type UiEvent } from "../types.ts";
 
 export type AskMessage = {
   role: "user" | "assistant";
@@ -21,14 +22,25 @@ export type AskMessage = {
   engine?: EngineId;
   model?: string;
   costUsd?: number;
+  /** Ringkasan isi pikiran sebelum menjawab, dan lamanya; kosong kalau mesin tidak mengirimnya. */
+  thinking?: string;
+  thinkingMs?: number;
+  /** Jawaban dihentikan pemilik: `text` = yang sempat tertulis. */
+  stopped?: boolean;
   ts: string;
 };
 
 export type AskState = { messages: AskMessage[]; busy: boolean; costUsd: number };
 
-/** Event panel Tanya: hidup hanya selama koneksi, tidak pernah ditulis ke mana pun. */
+/**
+ * Event panel Tanya: hidup hanya selama koneksi, tidak pernah ditulis ke mana pun. `delta` teks berisi seluruh
+ * jawaban (blok-blok teks dipisah "\n\n", sama persis dengan `answer.text`), jadi jawaban tidak menyusut saat
+ * selesai. `tool`/`tool_done` = sedang membaca berkas.
+ */
 export type AskEvent =
-  | { type: "delta"; text: string }
+  | { type: "delta"; kind: "text" | "thinking"; text: string }
+  | { type: "tool"; name: string; input: unknown }
+  | { type: "tool_done" }
   | { type: "answer"; message: AskMessage }
   | { type: "busy"; busy: boolean }
   | { type: "error"; message: string };
@@ -125,6 +137,7 @@ export function askOptions(taskId: string, model: string, history: AskMessage[])
     disallowedTools: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "TodoWrite", "mcp__*", ...ARTIFACT_TOOLS],
     permissionMode: "default",
     canUseTool: denyTool,
+    thinking: THINKING,
     includePartialMessages: true,
     // Inti "incognito": tidak ada transcript yang ditulis ke ~/.claude.
     persistSession: false,
@@ -138,6 +151,8 @@ type Listener = (event: AskEvent) => void;
 interface EngineAskSession {
   readonly engine: EngineId;
   ask(text: string, model: string | undefined, history: AskMessage[]): Promise<AskMessage>;
+  /** Hentikan jawaban yang berjalan (prosesnya ditutup); pertanyaan berikutnya memulai sesi baru dengan riwayat. */
+  stop(): void | Promise<void>;
   close(): void | Promise<void>;
 }
 
@@ -146,7 +161,61 @@ interface EngineAskSession {
  * Terpisah total dari TaskRunner: tidak memakai bus/transcript tugas, tidak
  * menulis ke task.json selain biaya, dan tidak pernah memunculkan kartu persetujuan.
  */
-type Answer = { text: string; costUsd?: number };
+type Answer = { text: string; costUsd?: number; thinking?: string; thinkingMs?: number };
+
+/**
+ * Isi satu jawaban yang sedang disusun: semua blok teks (bukan hanya yang terakhir, supaya jawaban final sama dengan
+ * yang sudah mengalir di panel), ringkasan pikiran, dan lamanya berpikir.
+ */
+export class AnswerDraft {
+  private readonly texts: string[] = [];
+  private readonly thoughts: string[] = [];
+  private thinkingMs = 0;
+  private thinkingSince?: number;
+  /** Sudah ada teks yang mengalir: blok teks berikutnya didahului pemisah. */
+  private streamedText = false;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  thinkingDelta(): void {
+    this.thinkingSince ??= this.now();
+  }
+
+  /** Pikiran selesai saat teks atau tool mulai, atau saat blok thinking-nya utuh. */
+  endThinking(): void {
+    if (this.thinkingSince === undefined) return;
+    this.thinkingMs += this.now() - this.thinkingSince;
+    this.thinkingSince = undefined;
+  }
+
+  /** Blok teks baru mulai mengalir: pemisah yang perlu dikirim lebih dulu (kosong untuk blok pertama). */
+  textBlockStart(): string {
+    return this.streamedText ? "\n\n" : "";
+  }
+
+  textDelta(): void {
+    this.endThinking();
+    this.streamedText = true;
+  }
+
+  text(value: string): void {
+    if (value.trim()) this.texts.push(value);
+  }
+
+  thought(value: string): void {
+    this.endThinking();
+    if (value.trim()) this.thoughts.push(value.trim());
+  }
+
+  finish(): Omit<Answer, "costUsd"> {
+    this.endThinking();
+    const thinking = this.thoughts.join("\n\n");
+    return {
+      text: this.texts.join("\n\n").trim(),
+      ...(thinking ? { thinking, thinkingMs: this.thinkingMs } : {}),
+    };
+  }
+}
 
 export class AskSession implements EngineAskSession {
   readonly engine = "claude" as const;
@@ -197,7 +266,7 @@ export class AskSession implements EngineAskSession {
   }
 
   private async consume(instance: Query): Promise<void> {
-    let answer = "";
+    let draft = new AnswerDraft();
     // `total_cost_usd` kumulatif per sesi; persistSession:false → tiap instance mulai dari 0.
     let mark = 0;
     let failure: Error | undefined;
@@ -206,9 +275,22 @@ export class AskSession implements EngineAskSession {
         // Sesi yang sudah ditutup: delta dan jawabannya bukan milik pertanyaan yang sekarang.
         if (this.q !== instance) continue;
         if (message.type === "stream_event") {
-          const event = message.event as { type: string; delta?: { type?: string; text?: string } };
+          const event = message.event as {
+            type: string;
+            content_block?: { type?: string };
+            delta?: { type?: string; text?: string; thinking?: string };
+          };
+          if (event.type === "content_block_start" && event.content_block?.type === "text") {
+            const separator = draft.textBlockStart();
+            if (separator) this.emit({ type: "delta", kind: "text", text: separator });
+          }
           if (event.type === "content_block_delta" && event.delta?.type === "text_delta" && event.delta.text) {
-            this.emit({ type: "delta", text: event.delta.text });
+            draft.textDelta();
+            this.emit({ type: "delta", kind: "text", text: event.delta.text });
+          }
+          if (event.type === "content_block_delta" && event.delta?.type === "thinking_delta" && event.delta.thinking) {
+            draft.thinkingDelta();
+            this.emit({ type: "delta", kind: "thinking", text: event.delta.thinking });
           }
           continue;
         }
@@ -216,8 +298,20 @@ export class AskSession implements EngineAskSession {
           const content = message.message.content;
           if (Array.isArray(content)) {
             for (const block of content as unknown as Array<Record<string, unknown>>) {
-              if (block.type === "text" && typeof block.text === "string" && block.text.trim()) answer = block.text;
+              if (block.type === "text" && typeof block.text === "string") draft.text(block.text);
+              else if (block.type === "thinking" && typeof block.thinking === "string") draft.thought(block.thinking);
+              else if (block.type === "tool_use") {
+                draft.endThinking();
+                this.emit({ type: "tool", name: String(block.name), input: block.input });
+              }
             }
+          }
+          continue;
+        }
+        if (message.type === "user") {
+          const content = message.message.content;
+          if (Array.isArray(content) && content.some((block) => (block as { type?: string }).type === "tool_result")) {
+            this.emit({ type: "tool_done" });
           }
           continue;
         }
@@ -230,9 +324,9 @@ export class AskSession implements EngineAskSession {
             mark = total;
             if (costUsd > 0) addAskCost(this.taskId, costUsd);
           }
-          this.inflight?.resolve({ text: answer, costUsd });
+          this.inflight?.resolve({ ...draft.finish(), costUsd });
           this.inflight = undefined;
-          answer = "";
+          draft = new AnswerDraft();
         }
       }
     } catch (error) {
@@ -283,6 +377,7 @@ export class AskSession implements EngineAskSession {
       engine: "claude",
       model,
       costUsd: answer.costUsd,
+      ...(answer.thinking ? { thinking: answer.thinking, thinkingMs: answer.thinkingMs } : {}),
       ts: new Date().toISOString(),
     };
   }
@@ -335,6 +430,10 @@ export class GeminiAskSession implements EngineAskSession {
   private chat?: AgyChat;
   private abort?: AbortController;
   private idleTimer?: NodeJS.Timeout;
+  /** Jawaban yang sedang disusun dari event sesi agy. */
+  private draft = new AnswerDraft();
+  /** Teks blok yang sedang mengalir; blok berikutnya (setelah tool) didahului pemisah. */
+  private inText = false;
 
   constructor(
     private readonly taskId: string,
@@ -354,7 +453,7 @@ export class GeminiAskSession implements EngineAskSession {
         systemPrompt: askContext(this.taskId, history),
         model,
         effort: effortFor("ask"),
-        onText: (delta) => this.emit({ type: "delta", text: delta }),
+        onEvent: (event) => this.onEvent(event),
       });
     } else {
       await this.chat.setModel(model);
@@ -369,15 +468,20 @@ export class GeminiAskSession implements EngineAskSession {
       CONFIG.askTimeoutMs,
     );
     timer.unref();
+    this.draft = new AnswerDraft();
+    this.inText = false;
     try {
       const reply = await chat.prompt(text, abort.signal);
-      if (reply.stopReason !== "end_turn" && !reply.text) throw new Error(`Gemini berhenti sebelum menjawab (${reply.stopReason}).`);
+      const answer = this.draft.finish();
+      const full = answer.text || reply.text;
+      if (reply.stopReason !== "end_turn" && !full) throw new Error(`Gemini berhenti sebelum menjawab (${reply.stopReason}).`);
       this.startIdle();
       return {
         role: "assistant",
-        text: reply.text || "(tidak ada jawaban)",
+        text: full || "(tidak ada jawaban)",
         engine: "antigravity",
         model: reply.model ?? model,
+        ...(answer.thinking ? { thinking: answer.thinking, thinkingMs: answer.thinkingMs } : {}),
         ts: new Date().toISOString(),
       };
     } catch (error) {
@@ -386,6 +490,41 @@ export class GeminiAskSession implements EngineAskSession {
     } finally {
       clearTimeout(timer);
       if (this.abort === abort) this.abort = undefined;
+    }
+  }
+
+  /** Event sesi agy → event panel: teks seluruh jawaban (blok dipisah "\n\n"), pikiran, dan tool yang sedang jalan. */
+  private onEvent(event: UiEvent): void {
+    switch (event.type) {
+      case "delta":
+        if (event.kind === "thinking") {
+          this.draft.thinkingDelta();
+        } else {
+          if (!this.inText) {
+            const separator = this.draft.textBlockStart();
+            if (separator) this.emit({ type: "delta", kind: "text", text: separator });
+            this.inText = true;
+          }
+          this.draft.textDelta();
+        }
+        this.emit({ type: "delta", kind: event.kind, text: event.text });
+        break;
+      case "assistant":
+        this.draft.text(event.text);
+        this.inText = false;
+        break;
+      case "thinking":
+        this.draft.thought(event.text);
+        break;
+      case "tool":
+        this.draft.endThinking();
+        this.emit({ type: "tool", name: event.name, input: event.input });
+        break;
+      case "tool_result":
+        this.emit({ type: "tool_done" });
+        break;
+      default:
+        break;
     }
   }
 
@@ -419,6 +558,10 @@ export class AskHub {
   private readonly states = new Map<string, AskState>();
   private readonly sessions = new Map<string, EngineAskSession>();
   private readonly listeners = new Map<string, Set<Listener>>();
+  /** Tugas yang jawabannya sedang dihentikan pemilik: kegagalan sesinya bukan error. */
+  private readonly stopping = new Set<string>();
+  /** Teks jawaban yang sudah mengalir per tugas — jadi isi jawaban yang dihentikan. */
+  private readonly partial = new Map<string, string>();
 
   constructor(private readonly gemini: GeminiDeps = {}) {}
 
@@ -467,11 +610,15 @@ export class AskHub {
       session = undefined;
     }
     if (!session) {
-      const emit = (event: AskEvent) => this.emit(taskId, event);
+      const emit = (event: AskEvent) => {
+        if (event.type === "delta" && event.kind === "text") this.partial.set(taskId, (this.partial.get(taskId) ?? "") + event.text);
+        this.emit(taskId, event);
+      };
       session = choice.engine === "claude" ? new AskSession(taskId, emit) : new GeminiAskSession(taskId, emit, this.gemini);
       this.sessions.set(taskId, session);
     }
 
+    this.partial.set(taskId, "");
     try {
       const answer = await session.ask(text, choice.model, history);
       state.messages.push(answer);
@@ -479,13 +626,38 @@ export class AskHub {
       this.emit(taskId, { type: "answer", message: answer });
       return answer;
     } catch (error) {
+      if (this.stopping.has(taskId)) {
+        // Dihentikan pemilik: yang sempat tertulis tetap jadi jawaban, bukan pesan error.
+        const answer: AskMessage = {
+          role: "assistant",
+          text: (this.partial.get(taskId) ?? "").trim(),
+          engine: session.engine,
+          model: choice.model,
+          stopped: true,
+          ts: new Date().toISOString(),
+        };
+        state.messages.push(answer);
+        this.emit(taskId, { type: "answer", message: answer });
+        return answer;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.emit(taskId, { type: "error", message });
       throw error;
     } finally {
+      this.stopping.delete(taskId);
+      this.partial.delete(taskId);
       state.busy = false;
       this.emit(taskId, { type: "busy", busy: false });
     }
+  }
+
+  /** Hentikan jawaban yang sedang berjalan. False kalau tidak ada yang berjalan. */
+  stop(taskId: string): boolean {
+    const session = this.sessions.get(taskId);
+    if (!this.state(taskId).busy || !session) return false;
+    this.stopping.add(taskId);
+    void Promise.resolve(session.stop()).catch(() => undefined);
+    return true;
   }
 
   clear(taskId: string): void {

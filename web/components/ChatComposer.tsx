@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ROLE_SHORT, api, type EngineId, type EngineInfo, type RoleId, type RoleInfo, type SettingsView } from "../api.ts";
 import { ENGINE_SHORT, botDefaultModel, modelName, usableEngine, useEngines } from "./EnginePicker.tsx";
 import { Combobox, type ComboOption } from "./Combobox.tsx";
+import { SpinnerIcon } from "./ChatBits.tsx";
 import { Select } from "./Select.tsx";
 
 /** Bot, mesin, dan model untuk pesan berikutnya di chat utama. */
@@ -442,6 +443,7 @@ export function ComposerCard({
   toolbarRight,
   canSend,
   canSubmit,
+  sending = false,
   onSend,
   placeholder,
   sendLabel = "Kirim",
@@ -462,6 +464,8 @@ export function ComposerCard({
   toolbarRight?: ReactNode;
   canSend: boolean;
   canSubmit: boolean;
+  /** Pesan sedang dikirim: tombol kirim berputar dan kotak ketik hanya-baca (fokus tetap di sana). */
+  sending?: boolean;
   onSend: () => void;
   placeholder: string;
   sendLabel?: string;
@@ -690,6 +694,7 @@ export function ComposerCard({
           }}
           rows={1}
           disabled={!canSend}
+          readOnly={sending}
           aria-label="Arahan untuk agen"
           aria-controls={listOpen ? listId : undefined}
           aria-activedescendant={listOpen ? `${listId}-${matches[active]?.id}` : undefined}
@@ -729,12 +734,18 @@ export function ComposerCard({
               onClick={onSend}
               disabled={!canSubmit}
               aria-label={sendLabel}
-              title={sendTitle ?? sendLabel}
-              className={`flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-faint ${
-                sendText ? "pl-3.5 pr-3 text-[13px] font-semibold" : "w-8"
-              }`}
+              aria-busy={sending || undefined}
+              title={sending ? "Mengirim…" : (sendTitle ?? sendLabel)}
+              className={`flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover ${
+                sending ? "disabled:bg-accent-soft disabled:text-accent-ink" : "disabled:bg-hover disabled:text-faint"
+              } ${sendText ? "pl-3.5 pr-3 text-[13px] font-semibold" : "w-8"}`}
             >
-              {sendText ? (
+              {sending ? (
+                <>
+                  {sendText}
+                  <SpinnerIcon className="h-4 w-4" />
+                </>
+              ) : sendText ? (
                 <>
                   {sendText}
                   <ArrowRightIcon className="h-4 w-4" />

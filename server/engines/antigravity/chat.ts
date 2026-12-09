@@ -4,7 +4,7 @@ import { isGeminiAuthError as isAgyAuthError } from "ai-agent-auth/gemini";
 import { geminiEnv, markAccountExpired } from "../../accounts/index.ts";
 import { CONFIG } from "../../config.ts";
 import { localBaseUrl, registerMcpEndpoint, type McpEndpoint } from "../../mcp-http.ts";
-import type { Effort } from "../../types.ts";
+import type { Effort, UiEvent } from "../../types.ts";
 import { commandVerdictIn } from "../../agent/guard.ts";
 import { applySessionConfig, type SetConfig } from "./config-options.ts";
 import { AcpEventMapper } from "./events.ts";
@@ -42,6 +42,8 @@ export type ChatOptions = {
   effort?: Effort;
   /** Potongan teks jawaban yang sedang mengalir. */
   onText?: (text: string) => void;
+  /** Semua event sesi (delta teks/pikiran, `assistant`, `thinking`, `tool`, `tool_result`) — panel Tanya. */
+  onEvent?: (event: UiEvent) => void;
   /** Pemberitahuan non-fatal (mis. model tidak tersedia). */
   onNotice?: (text: string) => void;
   launch?: Launcher;
@@ -86,6 +88,7 @@ export class AgyChat {
     this.mcpNames = new Set(Object.keys(options.mcp ?? {}));
     this.mapper = new AcpEventMapper((event) => {
       if (event.type === "delta" && event.kind === "text") options.onText?.(event.text);
+      options.onEvent?.(event);
     });
     this.hook = registerHookHandler((payload) => Promise.resolve(this.onHook(payload)));
   }

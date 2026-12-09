@@ -12,8 +12,9 @@ import {
   type RoleInfo,
   type TaskDetail as TaskDetailData,
 } from "../api.ts";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { formatTokens } from "../activity.ts";
+import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
 import { projectPath, type Tab } from "../routes.tsx";
 import { useTaskThread } from "../useTaskThread.ts";
 import { AskPanel } from "./AskPanel.tsx";
@@ -24,7 +25,8 @@ import { LiveView, lastBrowserAction } from "./LiveView.tsx";
 import { TaskNotes } from "./TaskNotes.tsx";
 import { TaskReport } from "./TaskReport.tsx";
 import { TaskSettings } from "./TaskSettings.tsx";
-import { TaskThread } from "./TaskThread.tsx";
+import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
+import { OwnerMessage, TaskThread } from "./TaskThread.tsx";
 import { Select } from "./Select.tsx";
 
 const ASK_KEY = "ai-team-ask";
@@ -141,6 +143,36 @@ function ContextMeter({ usage }: { usage?: ContextUsage }) {
   );
 }
 
+/** Halaman tugas yang belum selesai dimuat. Dari chat tugas baru: pesan Anda sudah tampil dan agen terlihat bersiap. */
+function TaskLoading({ taskId, pending }: { taskId: string; pending?: unknown }) {
+  const text = typeof pending === "string" ? pending : undefined;
+  const [since] = useState(() => Date.now());
+  if (!text) {
+    return (
+      <p className="flex items-center justify-center gap-2 p-6 text-sm text-muted">
+        <SpinnerIcon className="h-4 w-4 text-accent" />
+        Memuat tugas…
+      </p>
+    );
+  }
+  return (
+    <div data-task-loading className="flex h-full flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <OwnerMessage text={text} taskId={taskId} />
+      </div>
+      <div className="px-4 pb-4 pt-2">
+        <StatusCard
+          tone="active"
+          icon={<SpinnerIcon className="h-4 w-4" />}
+          title="Menyiapkan tugas"
+          description="Menyiapkan agen…"
+          since={since}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function TaskDetail({
   taskId,
   tab,
@@ -211,6 +243,35 @@ export function TaskDetail({
     loadingOlder,
     loadOlder,
   } = useTaskThread(taskId, refreshKey);
+  // Pesan pembuka dari chat tugas baru: ditampilkan selama tugasnya dimuat, supaya halaman tidak berkedip kosong.
+  const location = useLocation();
+  const pendingOpening = (location.state as { pending?: unknown } | null)?.pending;
+  // Esc = tombol Stop, selama tidak ada lapisan lain (dialog, daftar pilihan, panel Tanya, sunting judul) yang memakainya.
+  const stopState = useRef({ busy: false, overlay: false });
+  stopState.current.busy = status === "working" || status === "starting" || status === "waiting";
+  stopState.current.overlay = asking || review || titleDraft !== undefined;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { busy, overlay } = stopState.current;
+      if (
+        !shouldStopOnEscape({
+          key: event.key,
+          busy,
+          defaultPrevented: event.defaultPrevented,
+          isComposing: event.isComposing,
+          repeat: event.repeat,
+          modified: event.ctrlKey || event.metaKey || event.altKey || event.shiftKey,
+          overlayOpen: overlay || document.querySelector(OVERLAY_SELECTOR) !== null,
+        })
+      )
+        return;
+      event.preventDefault();
+      void api.interrupt(taskId).then(onChanged);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [taskId, onChanged]);
+
   // Tab Live hanya butuh satu string; dihitung hanya saat tab itu terbuka.
   const lastAction = useMemo(() => (tab === "live" ? lastBrowserAction(events) : undefined), [tab, events]);
   const closeAsk = useCallback(() => setAsking(false), []);
@@ -254,7 +315,7 @@ export function TaskDetail({
         </div>
       );
     }
-    return <p className="p-6 text-sm text-faint">Memuat tugas…</p>;
+    return <TaskLoading taskId={taskId} pending={pendingOpening} />;
   }
   const { task } = detail;
   const busy = status === "working" || status === "starting" || status === "waiting";
@@ -423,9 +484,9 @@ export function TaskDetail({
             onChanged={onChanged}
             events={events}
             status={status}
-            taskStatus={task.status}
             streaming={streaming}
             error={error}
+            taskStatus={task.status}
             canSend={task.status !== "cancelled"}
             disconnected={disconnected}
             hasMore={hasMore}

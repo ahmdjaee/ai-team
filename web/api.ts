@@ -246,6 +246,7 @@ export const api = {
   ask: (id: string, body: { text: string; engine?: EngineId; model?: string }) =>
     request<{ message: AskMessage }>(`/api/tasks/${id}/ask`, { method: "POST", body: JSON.stringify(body) }),
   clearAsk: (id: string) => request<{ ok: true }>(`/api/tasks/${id}/ask`, { method: "DELETE" }),
+  stopAsk: (id: string) => request<{ ok: true; stopped: boolean }>(`/api/tasks/${id}/ask/stop`, { method: "POST" }),
   saveTaskNotes: (id: string, text: string) =>
     request<{ text: string }>(`/api/tasks/${id}/notes`, { method: "PUT", body: JSON.stringify({ text }) }),
   taskDraft: (id: string) => request<TaskDraft>(`/api/tasks/${id}/draft`),

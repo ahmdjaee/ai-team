@@ -1,9 +1,13 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { formatElapsed, toolPhrase } from "../activity.ts";
 import { api, type AskDefaults, type AskMessage, type EngineId } from "../api.ts";
-import { renderMarkdown } from "../markdown.ts";
 import { subscribe } from "../realtime.ts";
+import { NO_STREAM, type Streaming } from "../useTaskThread.ts";
+import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits.tsx";
+import { useNow } from "../lib/clock.ts";
 import { EngineModelChip } from "./ChatComposer.tsx";
+import { Markdown } from "./Markdown.tsx";
 import { ENGINE_SHORT, modelName, usableEngine, useEngines } from "./EnginePicker.tsx";
 
 type AskSnapshot = { messages: AskMessage[]; busy: boolean; costUsd: number; defaults: AskDefaults };
@@ -13,7 +17,9 @@ type AskSnapshot = { messages: AskMessage[]; busy: boolean; costUsd: number; def
  */
 type AskStreamEvent =
   | ({ type: "snapshot" } & AskSnapshot)
-  | { type: "delta"; text: string }
+  | { type: "delta"; kind: "text" | "thinking"; text: string }
+  | { type: "tool"; name: string; input: unknown }
+  | { type: "tool_done" }
   | { type: "answer"; message: AskMessage }
   | { type: "busy"; busy: boolean }
   | { type: "error"; message: string };
@@ -75,11 +81,37 @@ function AnswerMeta({ message }: { message: AskMessage }) {
   );
 }
 
-/** Jawaban di-parse sekali per isi — setiap token streaming tidak merender ulang seluruh riwayat. */
-const AskAnswer = memo(function AskAnswer({ text, dim }: { text: string; dim?: boolean }) {
-  const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className={`markdown text-sm${dim ? " opacity-80" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
+/** Jawaban tersimpan: pikiran (tertutup), teks, catatan kalau dihentikan, lalu mesin · model · biaya. */
+const AskAnswer = memo(function AskAnswer({ message }: { message: AskMessage }) {
+  return (
+    <div>
+      {message.thinking && (
+        <div className="mb-2">
+          <ThinkingBlock text={message.thinking} durationMs={message.thinkingMs} live={false} />
+        </div>
+      )}
+      {message.text && <Markdown text={message.text} />}
+      {message.stopped && (
+        <div className="mt-2">
+          <NoteLine icon={<StopSquareIcon className="h-3.5 w-3.5" />}>Dihentikan.</NoteLine>
+        </div>
+      )}
+      <AnswerMeta message={message} />
+    </div>
+  );
 });
+
+/** Apa yang sedang dilakukan panel, dengan timer sejak pertanyaan dikirim. */
+function AskStatus({ label, since }: { label: string; since: number }) {
+  const now = useNow(true);
+  return (
+    <p role="status" data-ask-status className="chat-in flex items-center gap-2 text-xs text-muted">
+      <SpinnerIcon className="h-3.5 w-3.5 text-accent" />
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="shrink-0 tabular-nums text-faint">{formatElapsed(now - since)}</span>
+    </p>
+  );
+}
 
 export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const [messages, setMessages] = useState<AskMessage[]>([]);
@@ -88,7 +120,13 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
   const { engines } = useEngines();
   const [cost, setCost] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [streaming, setStreaming] = useState("");
+  const [streaming, setStreaming] = useState<Streaming>(NO_STREAM);
+  /** Yang terakhir mengalir: menentukan label status dan apakah blok berpikir masih "live". */
+  const [phase, setPhase] = useState<"thinking" | "text" | "tool">();
+  /** Tool yang sedang dijalankan (mis. "Membaca web/activity.ts"). */
+  const [tool, setTool] = useState<string>();
+  const [busySince, setBusySince] = useState(() => Date.now());
+  const [stopping, setStopping] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<string>();
   const bottom = useRef<HTMLDivElement>(null);
@@ -120,13 +158,15 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
     let active = true;
     /** Snapshot WebSocket selalu menang atas jawaban GET yang datang belakangan. */
     let fromSocket = false;
-    let buffer = "";
+    let buffer: Streaming = NO_STREAM;
     let flush: ReturnType<typeof setTimeout> | undefined;
     const resetStream = () => {
       if (flush) clearTimeout(flush);
       flush = undefined;
-      buffer = "";
-      setStreaming("");
+      buffer = NO_STREAM;
+      setStreaming(NO_STREAM);
+      setPhase(undefined);
+      setTool(undefined);
     };
     const apply = (data: AskSnapshot) => {
       setMessages(data.messages);
@@ -153,7 +193,10 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         return;
       }
       if (event.type === "delta") {
-        buffer += event.text;
+        const kind = event.kind === "thinking" ? "thinking" : "text";
+        buffer = { ...buffer, [kind]: buffer[kind] + event.text };
+        setPhase(kind);
+        setTool(undefined);
         if (!flush) {
           flush = setTimeout(() => {
             flush = undefined;
@@ -167,7 +210,16 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         setMessages((previous) => [...previous, event.message]);
         setCost((previous) => Number((previous + (event.message.costUsd ?? 0)).toFixed(6)));
       }
-      if (event.type === "busy") setBusy(event.busy);
+      if (event.type === "tool") {
+        setPhase("tool");
+        setTool(toolPhrase(event.name, event.input));
+      }
+      if (event.type === "tool_done") setTool(undefined);
+      if (event.type === "busy") {
+        setBusy(event.busy);
+        if (event.busy) setBusySince(Date.now());
+        else setStopping(false);
+      }
       if (event.type === "error") setError(event.message);
     });
 
@@ -185,9 +237,20 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
     const el = viewport.current;
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
   };
+  // Dipaku ke dasar sebelum paint setiap render (jawaban mengalir, status, error) selama Anda di dasar, juga saat
+  // tinggi isi berubah tanpa render (panel dilebarkan, blok berpikir dibuka).
+  const content = useRef<HTMLDivElement>(null);
+  const pin = () => {
+    const el = viewport.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  };
+  useLayoutEffect(pin);
   useEffect(() => {
-    if (stick.current) bottom.current?.scrollIntoView({ behavior: "auto", block: "end" });
-  }, [messages.length, streaming]);
+    const observer = new ResizeObserver(pin);
+    if (viewport.current) observer.observe(viewport.current);
+    if (content.current) observer.observe(content.current);
+    return () => observer.disconnect();
+  }, []);
 
   // Tanpa akun AI yang siap tidak ada yang bisa menjawab; undefined = belum dimuat.
   const noEngine = engines !== undefined && !engines.some((item) => item.available);
@@ -218,6 +281,8 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
     if (!value || busy || noEngine) return;
     setText("");
     setError(undefined);
+    setBusySince(Date.now());
+    stick.current = true;
     setMessages((previous) => [...previous, { role: "user", text: value, ts: new Date().toISOString() }]);
     try {
       await api.ask(taskId, { text: value, engine, model });
@@ -226,10 +291,20 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
     }
   };
 
+  const stop = async () => {
+    setStopping(true);
+    try {
+      await api.stopAsk(taskId);
+    } catch (cause) {
+      setStopping(false);
+      setError((cause as Error).message);
+    }
+  };
+
   const clear = async () => {
     await api.clearAsk(taskId).catch(() => undefined);
     setMessages([]);
-    setStreaming("");
+    setStreaming(NO_STREAM);
     setCost(0);
     setError(undefined);
   };
@@ -285,49 +360,66 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         server dimulai ulang.
       </p>
 
-      <div ref={viewport} onScroll={onScroll} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
-        {messages.length === 0 && !streaming && (
-          <div data-ask-empty className="pt-2">
-            <p className="text-xs leading-relaxed text-muted">
-              Tanya apa saja soal tugas ini. Ia boleh membaca berkas tugas dan workspace, tapi tidak bisa mengubah apa pun.
-            </p>
-            {!noEngine && (
-              <div className="mt-3 flex flex-col items-start gap-1.5">
-                {STARTERS.map((starter) => (
-                  <button
-                    key={starter}
-                    type="button"
-                    onClick={() => {
-                      setText(starter);
-                      input.current?.focus();
-                    }}
-                    className="rounded-full border border-line px-3 py-1 text-left text-xs text-muted transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
-                  >
-                    {starter}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {messages.map((message, index) =>
-          message.role === "user" ? (
-            <div key={`${message.ts}-${index}`} className="flex justify-end">
-              <div className="max-w-[90%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-3 py-2 text-sm text-on-accent">
-                {message.text}
-              </div>
+      <div ref={viewport} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={content} className="space-y-3 px-4 py-3">
+          {messages.length === 0 && !streaming.text && !busy && (
+            <div data-ask-empty className="pt-2">
+              <p className="text-xs leading-relaxed text-muted">
+                Tanya apa saja soal tugas ini. Ia boleh membaca berkas tugas dan workspace, tapi tidak bisa mengubah apa pun.
+              </p>
+              {!noEngine && (
+                <div className="mt-3 flex flex-col items-start gap-1.5">
+                  {STARTERS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => {
+                        setText(starter);
+                        input.current?.focus();
+                      }}
+                      className="rounded-full border border-line px-3 py-1 text-left text-xs text-muted transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          ) : (
-            <div key={`${message.ts}-${index}`}>
-              <AskAnswer text={message.text} />
-              <AnswerMeta message={message} />
+          )}
+          {messages.map((message, index) =>
+            message.role === "user" ? (
+              <div key={`${message.ts}-${index}`} className="flex justify-end">
+                <div className="max-w-[90%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-3 py-2 text-sm text-on-accent">
+                  {message.text}
+                </div>
+              </div>
+            ) : (
+              <AskAnswer key={`${message.ts}-${index}`} message={message} />
+            ),
+          )}
+          {(streaming.thinking || streaming.text) && (
+            <div data-live className="flex flex-col gap-2">
+              {streaming.thinking && <ThinkingBlock text={streaming.thinking} live={phase === "thinking"} />}
+              {streaming.text && <Markdown text={streaming.text} streaming />}
             </div>
-          ),
-        )}
-        {streaming && <AskAnswer text={streaming} dim />}
-        {busy && !streaming && <p className="text-xs text-faint">memikirkan…</p>}
-        {error && <p className="rounded-lg border border-line bg-tag-red p-2 text-xs text-tag-red-ink">{error}</p>}
-        <div ref={bottom} />
+          )}
+          {busy && (
+            <AskStatus
+              since={busySince}
+              label={
+                stopping
+                  ? "Menghentikan…"
+                  : tool
+                    ? `${tool}…`
+                    : phase === "text"
+                      ? "Menulis jawaban…"
+                      : "Berpikir…"
+              }
+            />
+          )}
+          {error && <p className="rounded-lg border border-line bg-tag-red p-2 text-xs text-tag-red-ink">{error}</p>}
+          <div ref={bottom} />
+        </div>
       </div>
 
       <div className="px-3 pb-3 pt-2">
@@ -377,17 +469,31 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                 />
               )}
             </div>
-            <button
-              onClick={() => void send()}
-              disabled={busy || noEngine || !text.trim()}
-              aria-label="Kirim pertanyaan"
-              title={busy ? "Tunggu jawaban sebelumnya selesai" : "Kirim (Enter)"}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-faint"
-            >
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-4 w-4">
-                <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            {busy ? (
+              // Selama menjawab, tombol kirim menjadi Stop: yang sempat tertulis tetap jadi jawaban.
+              <button
+                onClick={() => void stop()}
+                disabled={stopping}
+                aria-label="Hentikan jawaban"
+                aria-busy={stopping || undefined}
+                title="Hentikan jawaban ini"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-page transition-opacity hover:opacity-80 disabled:opacity-50"
+              >
+                {stopping ? <SpinnerIcon className="h-4 w-4" /> : <StopSquareIcon className="h-4 w-4" />}
+              </button>
+            ) : (
+              <button
+                onClick={() => void send()}
+                disabled={noEngine || !text.trim()}
+                aria-label="Kirim pertanyaan"
+                title="Kirim (Enter)"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-faint"
+              >
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-4 w-4">
+                  <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
         <div className="mt-1.5 flex items-center gap-2 px-1 text-[11px] text-faint">
