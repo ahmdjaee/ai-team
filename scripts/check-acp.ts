@@ -592,6 +592,30 @@ const workspace = CONFIG.workspaceDir;
     todo,
   );
   check("C21d tool agy lain yang belum dikenal tetap kartu", builtin("tool_baru_agy", "ask") === "ask");
+
+  // `call_mcp_tool` / `list_resources` / `read_resource`: pembungkus lazy-loaded MCP agy.
+  const mcpDecision = (name: string, args: Record<string, unknown>, mode: AutonomyMode = "ask") =>
+    decideTool({
+      role: "qa",
+      mode,
+      name,
+      args,
+      workspaceDir: workspace,
+      taskDir: join(CONFIG.tasksDir, "T-x"),
+      commandVerdict: () => ({ decision: "pass", message: "" }),
+    });
+  const browserShot = { ServerName: "browser", ToolName: "screenshot", Arguments: { name: "20261210-home-dark-projects" } };
+  check("C22 call_mcp_tool browser langsung jalan di mode ask", mcpDecision("call_mcp_tool", browserShot, "ask").decision === "allow");
+  check("C22b call_mcp_tool team langsung jalan di mode readonly", mcpDecision("call_mcp_tool", { ServerName: "team", ToolName: "findings_list", Arguments: {} }, "readonly").decision === "allow");
+  check("C22c call_mcp_tool server MCP asing ditolak", mcpDecision("call_mcp_tool", { ServerName: "figcraft", ToolName: "screenshot", Arguments: {} }, "auto").decision === "deny");
+  check("C22d call_mcp_tool tanpa ServerName tetap kartu", mcpDecision("call_mcp_tool", {}, "ask").decision === "ask");
+  check("C22e list_resources server milik AI Team diizinkan, asing ditolak", mcpDecision("list_resources", { ServerName: "browser" }).decision === "allow" && mcpDecision("read_resource", { ServerName: "foreign", Uri: "x://1" }).decision === "deny");
+  const shotUi = uiTool("call_mcp_tool", browserShot);
+  check(
+    "C22f call_mcp_tool tampil sebagai mcp__browser__screenshot dengan Arguments terurai",
+    shotUi.name === "mcp__browser__screenshot" && JSON.stringify(shotUi.input) === JSON.stringify({ name: "20261210-home-dark-projects" }),
+    shotUi,
+  );
 }
 
 // ---------- D. pertanyaan, Stop, antrean ----------

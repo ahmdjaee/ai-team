@@ -11,7 +11,7 @@ import { AcpEventMapper } from "./events.ts";
 import { HOOK_PATH, registerHookHandler, type HookAnswer, type HookPayload } from "./hooks.ts";
 import { decideTool } from "./permissions.ts";
 import { spawnAgy, type AgyProcess, type Launcher } from "./process.ts";
-import { classifyTool, splitMcpName } from "./tools.ts";
+import { classifyTool, resolveMcpCall } from "./tools.ts";
 
 /**
  * Padanan nama tool untuk persona yang ditulis dengan nama tool Claude Code (kurator, panel Tanya).
@@ -122,7 +122,7 @@ export class AgyChat {
   private judge(name: string, args: Record<string, unknown>): HookAnswer {
     if (this.closed) return { decision: "deny", reason: "Sesi sudah ditutup." };
     if (!name) return { decision: "deny", reason: "Tool tanpa nama tidak bisa dinilai." };
-    const mcp = splitMcpName(name);
+    const mcp = resolveMcpCall(name, args);
     if (mcp && this.mcpNames.has(mcp.server)) return { decision: "allow" };
     const deny = (reason: string): HookAnswer => ({ decision: "deny", reason: `Ditolak pagar AI Team: ${reason}` });
     const tool = classifyTool(name, args);

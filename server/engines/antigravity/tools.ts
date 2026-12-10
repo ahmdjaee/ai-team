@@ -48,6 +48,33 @@ export function splitMcpName(name: string): { server: string; tool: string } | u
   return { server: rest.slice(0, index), tool: rest.slice(index + 1) };
 }
 
+/**
+ * Mengurai pemanggilan tool MCP di agy, baik bentuk langsung (`mcp_<server>_<tool>`) maupun
+ * pembungkus lazy-loaded (`call_mcp_tool`, `list_resources`, `read_resource` dengan `ServerName`).
+ */
+export function resolveMcpCall(
+  name: string,
+  args: Record<string, unknown>,
+): { server: string; tool: string; args: Record<string, unknown> } | undefined {
+  if (name === "call_mcp_tool") {
+    const server = str(args.ServerName).trim();
+    if (!server) return undefined;
+    const tool = str(args.ToolName).trim() || name;
+    const raw = args.Arguments;
+    const inner = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    return { server, tool, args: inner };
+  }
+  if (name === "list_resources" || name === "read_resource") {
+    const server = str(args.ServerName).trim();
+    if (!server) return undefined;
+    const { ServerName: _server, ...rest } = args;
+    return { server, tool: name, args: rest };
+  }
+  const direct = splitMcpName(name);
+  if (direct) return { server: direct.server, tool: direct.tool, args };
+  return undefined;
+}
+
 export function classifyTool(name: string, args: Record<string, unknown>): ToolClass {
   switch (name) {
     case "read_file":
@@ -69,7 +96,7 @@ export function classifyTool(name: string, args: Record<string, unknown>): ToolC
   }
   const blocked = BLOCKED[name];
   if (blocked) return { kind: "blocked", reason: blocked };
-  const mcp = splitMcpName(name);
+  const mcp = resolveMcpCall(name, args);
   if (mcp) {
     return (OUR_MCP_SERVERS as readonly string[]).includes(mcp.server)
       ? { kind: "ours" }
@@ -129,8 +156,8 @@ export function uiTool(name: string, args: Record<string, unknown>): { name: str
     case "update_steps":
       return { name: "TodoWrite", input: { todos: toTodos(args.steps) } };
   }
-  const mcp = splitMcpName(name);
-  if (mcp) return { name: `mcp__${mcp.server}__${mcp.tool}`, input: cleanArgs(args) };
+  const mcp = resolveMcpCall(name, args);
+  if (mcp) return { name: `mcp__${mcp.server}__${mcp.tool}`, input: cleanArgs(mcp.args) };
   return { name, input: cleanArgs(args) };
 }
 
