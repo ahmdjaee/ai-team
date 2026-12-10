@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { App } from "./App.tsx";
 import { installExternalLinks } from "./desktop.ts";
-import { MemoryRoute, NewTaskRoute, ProjectRoute, SettingsRoute, TaskRoute, TasksIndex } from "./routes.tsx";
+import { ActiveRoute, InboxRoute, MemoryRoute, NewTaskRoute, ProjectRoute, SettingsRoute, TaskRoute, TasksIndex } from "./routes.tsx";
 import "./styles.css";
 import { applyTheme, readTheme } from "./theme.ts";
 
@@ -25,6 +25,8 @@ createRoot(container).render(
           <Route path="tasks/:id" element={<TaskRoute />} />
           <Route path="tasks/:id/:tab" element={<TaskRoute />} />
           <Route path="projects/:projectId" element={<ProjectRoute />} />
+          <Route path="inbox" element={<InboxRoute />} />
+          <Route path="active" element={<ActiveRoute />} />
           <Route path="memory" element={<MemoryRoute />} />
           <Route path="settings" element={<SettingsRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -9,19 +9,43 @@ import {
   type ProjectInfo,
   type TaskSummary,
 } from "../api.ts";
+import { formatProjectHeaderMeta, nextProjectSettingsTab, type ProjectPageTab } from "../lib/task-header.ts";
 import { taskPath } from "../routes.tsx";
+import { Button } from "./Button.tsx";
 import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
 import { ProjectReport } from "./ProjectReport.tsx";
 import { Select } from "./Select.tsx";
 
-const TABS = [
-  ["context", "Konteks"],
-  ["memory", "Memori project"],
-  ["tasks", "Tugas"],
-  ["recap", "Report"],
-  ["settings", "Setelan"],
+const HEADER_TABS = [
+  ["context", "Konteks", "Konteks project"],
+  ["memory", "Memori", "Memori project"],
+  ["tasks", "Tugas", "Daftar tugas project"],
+  ["recap", "Report", "Laporan & rekap project"],
 ] as const;
-type PageTab = (typeof TABS)[number][0];
+const VALID_TABS: readonly ProjectPageTab[] = ["context", "memory", "tasks", "recap", "settings"];
+
+function FolderIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted">
+      <path
+        d="M2.2 4.4A1.2 1.2 0 0 1 3.4 3.2h2.7l1.3 1.4h5.2a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4Z"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function DotsHorizontalIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="h-4 w-4">
+      <circle cx="3.25" cy="8" r="1.25" />
+      <circle cx="8" cy="8" r="1.25" />
+      <circle cx="12.75" cy="8" r="1.25" />
+    </svg>
+  );
+}
 
 function Settings({
   project,
@@ -100,13 +124,9 @@ function Settings({
       {error && <p className="rounded-lg border border-line bg-tag-red p-3 text-xs text-tag-red-ink">{error}</p>}
 
       <div className="flex items-center gap-2">
-        <button
-          onClick={() => void save()}
-          disabled={saving || !dirty}
-          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-        >
+        <Button onClick={() => void save()} disabled={saving || !dirty}>
           {saving ? "Menyimpan…" : "Simpan setelan"}
-        </button>
+        </Button>
         <button
           onClick={() => void api.patchProject(project.id, { archived: !project.archived }).then(onChanged)}
           className="rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover"
@@ -186,7 +206,7 @@ export function ProjectPage({
   const [search, setSearch] = useSearchParams();
   const [nameDraft, setNameDraft] = useState<string | undefined>(undefined);
   const tabFromUrl = search.get("tab");
-  const tab: PageTab = (TABS.find(([value]) => value === tabFromUrl)?.[0] ?? "context") as PageTab;
+  const tab: ProjectPageTab = (VALID_TABS.find((value) => value === tabFromUrl) ?? "context") as ProjectPageTab;
   // Mode baca/tulis dipakai bersama kedua editor, jadi berpindah tab tidak mengubahnya.
   const viewFromUrl = search.get("view");
   const view: EditorView = isEditorView(viewFromUrl) ? viewFromUrl : "write";
@@ -211,7 +231,7 @@ export function ProjectPage({
     load();
   }, [projectId]);
 
-  const setTab = (next: PageTab) => {
+  const setTab = (next: ProjectPageTab) => {
     const params = new URLSearchParams(search);
     params.set("tab", next);
     setSearch(params, { replace: true });
@@ -255,59 +275,107 @@ export function ProjectPage({
       .catch((cause: Error) => alert(cause.message));
   };
 
+  const meta = formatProjectHeaderMeta(project);
+
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-line px-5 py-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="shrink-0 font-mono text-xs text-muted">{project.id}</span>
-          {project.archived && (
-            <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted">arsip</span>
-          )}
-          <span className="min-w-0 flex-1 basis-0 truncate text-xs text-muted" title={project.workspaceDir}>
-            {project.workspaceDir}
-          </span>
-          {project.costUsd > 0 && <span className="shrink-0 text-xs text-faint">${project.costUsd.toFixed(4)}</span>}
-          <span className="shrink-0 text-xs text-faint">
-            {project.taskCount} tugas
-            {project.waitingCount > 0 ? ` · ${project.waitingCount} butuh Anda` : ""}
-          </span>
-        </div>
-        {nameDraft === undefined ? (
-          <h2
-            onClick={() => setNameDraft(project.name)}
-            title="Klik untuk mengganti nama"
-            className="-mx-1 mt-1 cursor-text truncate rounded px-1 text-sm font-semibold text-ink hover:bg-hover"
-          >
-            {project.name}
-          </h2>
-        ) : (
-          <input
-            autoFocus
-            value={nameDraft}
-            maxLength={80}
-            onChange={(e) => setNameDraft(e.target.value)}
-            onBlur={saveName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") saveName();
-              if (e.key === "Escape") setNameDraft(undefined);
-            }}
-            className="-mx-1 mt-1 w-full rounded border border-accent bg-page px-1 text-sm font-semibold text-ink outline-none"
-          />
-        )}
-
-        <nav className="mt-3 flex flex-wrap gap-1 text-xs">
-          {TABS.map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => setTab(value)}
-              className={`rounded-lg px-3 py-1.5 ${tab === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"}`}
+      <header data-project-header className="border-b border-line px-4">
+        <div className="flex h-12 min-w-0 items-center gap-3">
+          {/* Kiri: ikon folder + nama project (klik untuk ganti nama) + path workspace halus */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <FolderIcon />
+            {nameDraft === undefined ? (
+              <h2
+                onClick={() => setNameDraft(project.name)}
+                title={`${project.id} · ${project.workspaceDir} — klik untuk mengganti nama`}
+                className="min-w-0 cursor-text truncate rounded px-1 py-0.5 text-[13px] font-semibold text-ink hover:bg-hover"
+              >
+                {project.name}
+              </h2>
+            ) : (
+              <input
+                autoFocus
+                value={nameDraft}
+                maxLength={80}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={saveName}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveName();
+                  if (e.key === "Escape") setNameDraft(undefined);
+                }}
+                className="min-w-0 max-w-xs flex-1 rounded border border-accent bg-page px-1.5 py-0.5 text-[13px] font-semibold text-ink outline-none"
+              />
+            )}
+            {project.archived && (
+              <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10.5px] font-medium text-muted">arsip</span>
+            )}
+            <span
+              title={project.workspaceDir}
+              className="hidden min-w-0 truncate font-mono text-[11px] text-faint lg:inline"
             >
-              {label}
-              {value === "tasks" && project.taskCount > 0 ? ` (${project.taskCount})` : ""}
-              {value === "recap" && reportCount > 0 ? ` (${reportCount})` : ""}
+              {project.workspaceDir}
+            </span>
+          </div>
+
+          {/* Tengah-kanan: segmented switcher selaras dengan Task Header */}
+          <nav
+            aria-label="Tampilan project"
+            className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-xs"
+          >
+            {HEADER_TABS.map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                title={hint}
+                onClick={() => setTab(value)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
+                  tab === value ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+                }`}
+              >
+                <span>{label}</span>
+                {value === "tasks" && project.taskCount > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-faint">{project.taskCount}</span>
+                )}
+                {value === "recap" && reportCount > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-faint">{reportCount}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          {/* Kanan: ringkasan senyap + tombol ⋯ langsung ke Setelan project */}
+          <div className="flex shrink-0 items-center gap-2">
+            {(meta.waiting || meta.cost) && (
+              <div
+                data-project-meta
+                title={meta.title}
+                className="hidden items-center gap-2 text-[11px] sm:flex"
+              >
+                {meta.waiting && (
+                  <span className="flex items-center gap-1 text-tag-yellow-ink">
+                    <span className="h-1.5 w-1.5 rounded-full bg-tag-yellow-ink" />
+                    <span>{meta.waiting}</span>
+                  </span>
+                )}
+                {meta.cost && <span className="font-mono tabular-nums text-faint">{meta.cost}</span>}
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-project-settings-trigger
+              onClick={() => setTab(nextProjectSettingsTab(tab))}
+              title="Setelan project"
+              aria-label="Setelan project"
+              aria-pressed={tab === "settings"}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                tab === "settings" ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <DotsHorizontalIcon />
             </button>
-          ))}
-        </nav>
+          </div>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">

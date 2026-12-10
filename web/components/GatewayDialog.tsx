@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type GatewayView } from "../api.ts";
 import { putAccount } from "../accounts.ts";
+import { Button } from "./Button.tsx";
 
 /**
  * Tambah atau ubah gateway Claude: base URL + token API yang kompatibel dengan Anthropic, sama dengan
@@ -112,13 +113,9 @@ export function GatewayDialog({ gateway, onClose }: { gateway?: GatewayView; onC
           <button onClick={onClose} disabled={busy} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink disabled:opacity-40">
             Batal
           </button>
-          <button
-            onClick={() => void submit()}
-            disabled={!ready || busy}
-            className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-          >
+          <Button onClick={() => void submit()} disabled={!ready || busy}>
             Simpan & uji
-          </button>
+          </Button>
         </div>
       </div>
     </div>

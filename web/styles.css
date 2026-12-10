@@ -1,7 +1,23 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /*
- * Palet bergaya Notion: abu hangat, teks #37352f, aksen biru.
+ * Palet bergaya Notion + tipografi Geist: abu hangat, teks #37352f, tombol utama monokrom.
  * Semua komponen memakai token semantik di bawah ini — tidak ada warna mentah
  * di className, supaya ganti tema cukup di satu tempat.
  */
@@ -21,6 +37,11 @@
   --accent-ink: #1a6cb8;
   --accent-soft: #e7f1fb;
   --on-accent: #ffffff;
+  --primary: #1f1f1d;
+  --primary-hover: #333330;
+  --on-primary: #ffffff;
+  --bubble-user: #f3f3f0;
+  --bubble-user-border: #e5e5e0;
 
   --tag-gray-bg: #f1f1ef;
   --tag-gray-ink: #5a594f;
@@ -59,6 +80,11 @@
     --accent-ink: #6cb8f7;
     --accent-soft: #17344d;
     --on-accent: #0b1620;
+    --primary: #ededeb;
+    --primary-hover: #ffffff;
+    --on-primary: #141414;
+    --bubble-user: #262626;
+    --bubble-user-border: #343434;
 
     --tag-gray-bg: #2c2c2c;
     --tag-gray-ink: #b3b3b1;
@@ -97,6 +123,11 @@
   --accent-ink: #6cb8f7;
   --accent-soft: #17344d;
   --on-accent: #0b1620;
+  --primary: #ededeb;
+  --primary-hover: #ffffff;
+  --on-primary: #141414;
+  --bubble-user: #262626;
+  --bubble-user-border: #343434;
 
   --tag-gray-bg: #2c2c2c;
   --tag-gray-ink: #b3b3b1;
@@ -119,8 +150,8 @@
 }
 
 @theme inline {
-  --font-sans: ui-sans-serif, -apple-system, "Segoe UI", Inter, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-sans: "Geist", ui-sans-serif, -apple-system, "Segoe UI", Inter, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
   --color-page: var(--page);
   --color-panel: var(--panel);
@@ -137,6 +168,11 @@
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-bubble-user: var(--bubble-user);
+  --color-bubble-user-border: var(--bubble-user-border);
 
   --color-tag-gray: var(--tag-gray-bg);
   --color-tag-gray-ink: var(--tag-gray-ink);

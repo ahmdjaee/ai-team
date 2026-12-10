@@ -3,6 +3,7 @@ import type { LiveState, StoredEvent } from "../api.ts";
 import { isDesktop } from "../desktop.ts";
 import { playMjpeg } from "../lib/mjpeg.ts";
 import { requestControl } from "../realtime.ts";
+import { Button } from "./Button.tsx";
 import { LiveControl } from "./LiveControl.tsx";
 import { LiveOverlay } from "./LiveOverlay.tsx";
 
@@ -118,8 +119,9 @@ export const LiveView = memo(function LiveView({
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {live.active && (
-            <button
-              type="button"
+            <Button
+              variant={controlling ? "primary" : "secondary"}
+              size="xs"
               disabled={controlBusy}
               onClick={() => void toggleControl()}
               title={
@@ -127,12 +129,9 @@ export const LiveView = memo(function LiveView({
                   ? "Kembalikan browser ke bot; tool browser-nya lanjut dengan ringkasan apa yang Anda lakukan"
                   : "Klik dan ketik sendiri di browser bot; tool browser bot menunggu sampai Anda menyerahkannya kembali"
               }
-              className={`rounded-lg px-2 py-1 disabled:opacity-50 ${
-                controlling ? "bg-accent text-on-accent hover:bg-accent-hover" : "border border-line-strong text-ink hover:bg-hover"
-              }`}
             >
               {controlling ? "Serahkan ke bot" : "Ambil alih"}
-            </button>
+            </Button>
           )}
           {showStream && !isDesktop && (
             <a

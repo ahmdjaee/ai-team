@@ -166,7 +166,7 @@ function HelperRow({
   const blocked = engines && !engineInfo?.available;
   const fallback = blocked ? engines?.find((item) => item.available) : undefined;
   return (
-    <div className="grid grid-cols-2 gap-3 border-t border-line px-3 py-2.5 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_10rem_9rem] md:items-center">
+    <div className="grid grid-cols-2 gap-3 border-t border-line px-3 py-2.5 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem] md:items-center">
       <div className="col-span-2 min-w-0 md:col-span-1">
         <span className="block text-sm text-ink">{label}</span>
         {blocked ? (
@@ -241,7 +241,7 @@ export function BotSettings({
       </p>
 
       <div className="mt-3 rounded-lg border border-line bg-panel">
-        <div className="hidden gap-3 border-b border-line px-3 py-2 text-[10px] uppercase tracking-wide text-faint md:grid md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_10rem_9rem]">
+        <div className="hidden gap-3 border-b border-line px-3 py-2 text-[10px] uppercase tracking-wide text-faint md:grid md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem]">
           <span>Bot</span>
           <span>Mesin</span>
           <span>Model</span>
@@ -255,7 +255,7 @@ export function BotSettings({
           return (
             <div
               key={role.id}
-              className="grid grid-cols-2 gap-3 border-b border-line px-3 py-2.5 last:border-b-0 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_10rem_9rem] md:items-center"
+              className="grid grid-cols-2 gap-3 border-b border-line px-3 py-2.5 last:border-b-0 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem] md:items-center"
             >
               <div className="col-span-2 min-w-0 md:col-span-1">
                 <span className="block truncate text-sm text-ink" title={role.blurb}>

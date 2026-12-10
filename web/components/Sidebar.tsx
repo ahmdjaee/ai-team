@@ -1,0 +1,479 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import type { ProjectInfo, RoleId, Slots, TaskListItem, TaskStatus } from "../api.ts";
+import {
+  SIDEBAR_COLLAPSED_WIDTH,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  clampSidebarWidth,
+  type SidebarStatusTab,
+} from "../lib/sidebar.ts";
+import { THEME_LABEL, type Theme } from "../theme.ts";
+import { Button, buttonClass } from "./Button.tsx";
+import { ProjectPicker } from "./ProjectPicker.tsx";
+import {
+  ActivityIcon,
+  BookIcon,
+  ContrastIcon,
+  DoubleLeftIcon,
+  DoubleRightIcon,
+  FolderIcon,
+  InboxIcon,
+  LockIcon,
+  MoonIcon,
+  PlusIcon,
+  SearchIcon,
+  SettingsIcon,
+  SunIcon,
+} from "./SidebarIcons.tsx";
+import { TaskList } from "./TaskList.tsx";
+
+const SIDEBAR_WIDTH_KEY = "ai-team-sidebar-width";
+
+function readSidebarWidth(): number {
+  try {
+    return clampSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+}
+
+function ThemeIcon({ theme, className = "h-3 w-3" }: { theme: Theme; className?: string }) {
+  if (theme === "dark") return <MoonIcon className={className} />;
+  if (theme === "light") return <SunIcon className={className} />;
+  return <ContrastIcon className={className} />;
+}
+
+function MiniSlotDots({ inUse, max }: { inUse: number; max: number }) {
+  const total = Math.max(1, Math.min(6, max || 4));
+  return (
+    <span className="inline-flex items-center gap-[3px]" aria-hidden="true">
+      {Array.from({ length: total }, (_, index) => (
+        <span
+          key={index}
+          className={`h-[5px] w-[5px] rounded-full ${index < inUse ? "bg-accent" : "bg-line-strong"}`}
+        />
+      ))}
+    </span>
+  );
+}
+
+function RailButton({
+  onClick,
+  title,
+  active = false,
+  primary = false,
+  disabled = false,
+  badge,
+  badgeTone = "yellow",
+  children,
+}: {
+  onClick: () => void;
+  title: string;
+  active?: boolean;
+  primary?: boolean;
+  disabled?: boolean;
+  badge?: number;
+  badgeTone?: "yellow" | "red";
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-label={title}
+      className={
+        primary
+          ? buttonClass({ variant: "primary", size: "sm", className: "relative h-[34px] w-[34px] !p-0" })
+          : `relative flex h-[34px] w-[34px] items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${
+              active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
+            }`
+      }
+    >
+      {active && !primary && (
+        <span className="absolute -left-[9px] top-1.5 h-5 w-[3px] rounded-full bg-accent" aria-hidden="true" />
+      )}
+      {children}
+      {badge !== undefined && badge > 0 && (
+        <span
+          className={`absolute -top-1 -right-1 flex min-w-[16px] items-center justify-center rounded-full border border-panel px-1 font-mono text-[9px] font-bold leading-[14px] ${
+            badgeTone === "red" ? "bg-tag-red text-tag-red-ink" : "bg-tag-yellow text-tag-yellow-ink"
+          }`}
+        >
+          {badge > 99 ? "99+" : badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function Sidebar({
+  collapsed,
+  onToggleCollapse,
+  pathname,
+  selectedTaskId,
+  tasks,
+  projects,
+  activeProject,
+  hubProject,
+  filterProject,
+  filterRole,
+  statusTab,
+  exactStatus,
+  slots,
+  workspaceDir,
+  theme,
+  attentionCount,
+  activeCount,
+  newTaskBlocked,
+  onNewTask,
+  onOpenPalette,
+  onNavigatePage,
+  onSelectProject,
+  onCreateProject,
+  onSelectTask,
+  onFilterRole,
+  onSelectStatusTab,
+  onCycleTheme,
+}: {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  pathname: string;
+  selectedTaskId?: string;
+  tasks: TaskListItem[];
+  projects: ProjectInfo[];
+  activeProject?: ProjectInfo;
+  hubProject?: ProjectInfo;
+  filterProject: string;
+  filterRole: RoleId | "";
+  statusTab: SidebarStatusTab;
+  exactStatus?: TaskStatus;
+  slots?: Slots;
+  workspaceDir: string;
+  theme: Theme;
+  attentionCount: number;
+  activeCount: number;
+  newTaskBlocked?: string;
+  onNewTask: () => void;
+  onOpenPalette: () => void;
+  onNavigatePage: (path: string) => void;
+  onSelectProject: (projectId: string) => void;
+  onCreateProject: () => void;
+  onSelectTask: (id: string) => void;
+  onFilterRole: (role: RoleId | "") => void;
+  onSelectStatusTab: (tab: SidebarStatusTab) => void;
+  onCycleTheme: () => void;
+}) {
+  const [width, setWidth] = useState<number>(() => readSidebarWidth());
+  const [dragging, setDragging] = useState(false);
+  const widthRef = useRef(width);
+  widthRef.current = width;
+
+  // Simpan lebar ke localStorage setelah drag selesai atau saat reset.
+  useEffect(() => {
+    if (dragging) return;
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
+    } catch {
+      // localStorage bisa diblokir; abaikan
+    }
+  }, [width, dragging]);
+
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (collapsed || event.button !== 0 || event.detail >= 2) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = widthRef.current;
+    setDragging(true);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = clampSidebarWidth(startWidth + (moveEvent.clientX - startX));
+      setWidth(next);
+    };
+    const onUp = () => {
+      setDragging(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const resetWidth = () => {
+    setWidth(SIDEBAR_DEFAULT_WIDTH);
+  };
+
+  const effectiveWorkspace = activeProject?.workspaceDir ?? workspaceDir;
+  const inUse = slots?.inUse ?? 0;
+  const maxSlots = slots?.max ?? 0;
+
+  return (
+    <aside
+      data-sidebar
+      style={{ width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : width }}
+      className={`relative flex h-full shrink-0 flex-col border-r border-line bg-panel ${
+        dragging ? "" : "transition-[width] duration-150"
+      }`}
+    >
+      {collapsed ? (
+        <div className="flex h-full flex-col items-center gap-2 py-3">
+          <RailButton onClick={onToggleCollapse} title="Buka sidebar (Ctrl+B)">
+            <DoubleRightIcon className="h-3 w-3" />
+          </RailButton>
+
+          <RailButton
+            onClick={onNewTask}
+            disabled={Boolean(newTaskBlocked)}
+            primary
+            title={newTaskBlocked ?? "Tugas baru"}
+          >
+            <PlusIcon className="h-3 w-3" />
+          </RailButton>
+
+          <div className="my-0.5 h-px w-6 bg-line" aria-hidden="true" />
+
+          <RailButton
+            onClick={() => onNavigatePage("/inbox")}
+            active={pathname === "/inbox"}
+            badge={attentionCount}
+            badgeTone="yellow"
+            title={attentionCount > 0 ? `Kotak Masuk (${attentionCount} perlu perhatian)` : "Kotak Masuk"}
+          >
+            <InboxIcon className="h-3.5 w-3.5" />
+          </RailButton>
+
+          <RailButton
+            onClick={() => onNavigatePage("/active")}
+            active={pathname === "/active"}
+            badge={activeCount}
+            badgeTone="red"
+            title={activeCount > 0 ? `Sedang Berjalan (${activeCount} aktif)` : "Sedang Berjalan"}
+          >
+            <ActivityIcon className="h-3.5 w-3.5" />
+          </RailButton>
+
+          <RailButton
+            onClick={onOpenPalette}
+            active={pathname.startsWith("/projects/")}
+            title="Cari tugas / ganti project (Ctrl+P)"
+          >
+            <FolderIcon className="h-3.5 w-3.5" />
+          </RailButton>
+
+          <div className="flex-1" />
+
+          <RailButton onClick={() => onNavigatePage("/memory")} active={pathname === "/memory"} title="Memori Global">
+            <BookIcon className="h-3.5 w-3.5" />
+          </RailButton>
+
+          <RailButton onClick={() => onNavigatePage("/settings")} active={pathname === "/settings"} title="Pengaturan">
+            <SettingsIcon className="h-3.5 w-3.5" />
+          </RailButton>
+
+          <div className="my-0.5 h-px w-6 bg-line" aria-hidden="true" />
+
+          <div
+            title={`Slot agen: ${inUse}/${maxSlots}${slots?.workspaceBusy ? " · workspace terkunci" : ""}`}
+            className="py-1"
+          >
+            <MiniSlotDots inUse={inUse} max={maxSlots} />
+          </div>
+
+          <button
+            type="button"
+            onClick={onCycleTheme}
+            title={`Tema: ${THEME_LABEL[theme]} — klik untuk ganti`}
+            aria-label={`Tema: ${THEME_LABEL[theme]}`}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+          >
+            <ThemeIcon theme={theme} className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Area atas tenang: wordmark + ghost search/collapse + 1 tombol primary "+ Tugas baru" */}
+          <div className="space-y-2.5 px-3 pt-3 pb-2">
+            <div className="flex items-center gap-1.5 px-0.5">
+              <h1 className="text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
+              <div className="ml-auto flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={onOpenPalette}
+                  title="Cari tugas, ganti project, atau aksi cepat (Ctrl+P)"
+                  aria-label="Buka pencarian cepat"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-faint transition-colors hover:bg-hover hover:text-ink"
+                >
+                  <SearchIcon className="h-3 w-3" />
+                  <span className="font-mono text-[10.5px]">⌘P</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  title="Lipat sidebar (Ctrl+B)"
+                  aria-label="Lipat sidebar"
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+                >
+                  <DoubleLeftIcon className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+
+            <Button
+              size="sm"
+              onClick={onNewTask}
+              disabled={Boolean(newTaskBlocked)}
+              title={newTaskBlocked}
+              className="w-full"
+            >
+              <PlusIcon className="h-2.5 w-2.5" />
+              <span>Tugas baru</span>
+            </Button>
+          </div>
+
+          {/* Navigasi global tenang (ikon monokrom + angka ringkas, 1 divider tipis di bawah) */}
+          <nav aria-label="Navigasi utama" className="space-y-0.5 border-b border-line px-2 pt-0.5 pb-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigatePage("/inbox")}
+              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                pathname === "/inbox" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+              }`}
+            >
+              <InboxIcon className={`h-3.5 w-3.5 ${pathname === "/inbox" ? "text-ink" : "text-faint"}`} />
+              <span className="min-w-0 flex-1 truncate">Kotak Masuk</span>
+              {attentionCount > 0 && (
+                <span className="font-mono text-[11px] font-medium text-tag-yellow-ink">{attentionCount}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigatePage("/active")}
+              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                pathname === "/active" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+              }`}
+            >
+              <ActivityIcon className={`h-3.5 w-3.5 ${pathname === "/active" ? "text-ink" : "text-faint"}`} />
+              <span className="min-w-0 flex-1 truncate">Sedang Berjalan</span>
+              {activeCount > 0 && (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-tag-red-ink">
+                  <span className="h-1.5 w-1.5 rounded-full bg-tag-red-ink" />
+                  {activeCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigatePage("/memory")}
+              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                pathname === "/memory" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+              }`}
+            >
+              <BookIcon className={`h-3.5 w-3.5 ${pathname === "/memory" ? "text-ink" : "text-faint"}`} />
+              <span className="min-w-0 flex-1 truncate">Memori Global</span>
+            </button>
+          </nav>
+
+          {/* Pemilih Project (Select + Hub · + Baru) */}
+          <ProjectPicker
+            projects={projects}
+            value={filterProject}
+            hubProject={hubProject}
+            hubActive={pathname.startsWith("/projects/")}
+            onChange={onSelectProject}
+            onCreate={onCreateProject}
+          />
+
+          {/* Daftar tugas terkelompok */}
+          <div className="min-h-0 flex-1">
+            <TaskList
+              tasks={tasks}
+              projects={projects}
+              showProject={!filterProject}
+              selectedId={selectedTaskId}
+              filterRole={filterRole}
+              statusTab={statusTab}
+              exactStatus={exactStatus}
+              onSelect={onSelectTask}
+              onFilterRole={onFilterRole}
+              onSelectStatusTab={onSelectStatusTab}
+            />
+          </div>
+
+          {/* Footer minimal: Pengaturan + Tema + Slot & Workspace */}
+          <div className="space-y-2 border-t border-line bg-sunken px-2.5 py-2.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigatePage("/settings")}
+                className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors ${
+                  pathname === "/settings"
+                    ? "bg-hover font-medium text-ink"
+                    : "text-muted hover:bg-hover/70 hover:text-ink"
+                }`}
+              >
+                <SettingsIcon className={`h-3.5 w-3.5 ${pathname === "/settings" ? "text-ink" : "text-faint"}`} />
+                <span className="truncate">Pengaturan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onCycleTheme}
+                title="Ganti tema"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-raised px-2 py-1 text-[10.5px] text-muted transition-colors hover:border-line-strong hover:text-ink"
+              >
+                <ThemeIcon theme={theme} className="h-2.5 w-2.5" />
+                <span>{THEME_LABEL[theme]}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 px-1.5 text-[10px] text-faint">
+              <MiniSlotDots inUse={inUse} max={maxSlots} />
+              <span className="shrink-0 font-mono text-muted">
+                {inUse}/{maxSlots} slot
+              </span>
+              {slots?.workspaceBusy && (
+                <span title="Workspace sedang terkunci oleh tugas berjalan" className="inline-flex items-center text-tag-yellow-ink">
+                  <LockIcon className="h-2.5 w-2.5" />
+                </span>
+              )}
+              <span aria-hidden="true">·</span>
+              <span className="min-w-0 flex-1 truncate font-mono" title={effectiveWorkspace}>
+                {effectiveWorkspace}
+              </span>
+            </div>
+          </div>
+
+          {/* Handle resize tepi kanan (min 260px, maks 440px, double-click reset ke 292px) */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Ubah lebar sidebar"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={width}
+            title="Seret untuk mengubah lebar sidebar · Klik ganda untuk reset"
+            onPointerDown={startResize}
+            onDoubleClick={resetWidth}
+            className={`group absolute top-0 -right-[3px] z-20 h-full w-[6px] cursor-col-resize select-none`}
+          >
+            <div
+              className={`mx-auto h-full w-[2px] transition-colors ${
+                dragging ? "bg-accent" : "bg-transparent group-hover:bg-line-strong"
+              }`}
+            />
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}

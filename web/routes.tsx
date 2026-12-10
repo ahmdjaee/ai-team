@@ -6,9 +6,12 @@ import {
   type RoleId,
   type RoleInfo,
   type Settings as SettingsData,
+  type Slots,
   type TaskListItem,
   type TaskStatus,
 } from "./api.ts";
+import { ActivePage } from "./components/ActivePage.tsx";
+import { InboxPage } from "./components/InboxPage.tsx";
 import { Memory } from "./components/Memory.tsx";
 import { NewTaskChat } from "./components/NewTaskChat.tsx";
 import { ProjectPage } from "./components/ProjectPage.tsx";
@@ -50,6 +53,9 @@ export function taskPath(id: string, tab?: Tab, search?: URLSearchParams | strin
 
 export type AppContext = {
   tasks: TaskListItem[];
+  /** Semua tugas lintas project (tidak tersaring) untuk Kotak Masuk & Sedang Berjalan. */
+  allTasks: TaskListItem[];
+  slots?: Slots;
   tasksLoaded: boolean;
   roles: RoleInfo[];
   projects: ProjectInfo[];
@@ -134,6 +140,16 @@ export function ProjectRoute() {
   const { projects, refresh } = useAppContext();
   if (!projectId) return <Navigate to="/" replace />;
   return <ProjectPage projectId={projectId} projects={projects} onChanged={refresh} />;
+}
+
+export function InboxRoute() {
+  const { allTasks, projects } = useAppContext();
+  return <InboxPage tasks={allTasks} projects={projects} />;
+}
+
+export function ActiveRoute() {
+  const { allTasks, projects, slots, refresh } = useAppContext();
+  return <ActivePage tasks={allTasks} projects={projects} slots={slots} onChanged={refresh} />;
 }
 
 export function MemoryRoute() {

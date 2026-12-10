@@ -3,6 +3,7 @@ import { commandOf, formatElapsed, toolLabel, toolTitle } from "../activity.ts";
 import { api, ApiError, type UiEvent } from "../api.ts";
 import { useNow } from "../lib/clock.ts";
 import type { ToolState } from "../thread-items.ts";
+import { Button } from "./Button.tsx";
 import { AlertCircleIcon, CheckCircleIcon, ChevronIcon, SpinnerIcon, StopSquareIcon } from "./ChatBits.tsx";
 
 type Approval = Extract<UiEvent, { type: "approval" }>;
@@ -78,13 +79,9 @@ export function ApprovalCard({ event }: { event: Approval }) {
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          disabled={locked}
-          onClick={() => act("allow")}
-          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
-        >
+        <Button disabled={locked} onClick={() => act("allow")}>
           Izinkan
-        </button>
+        </Button>
         {event.canRemember && (
           <button
             disabled={locked}
@@ -148,13 +145,13 @@ export function QuestionCard({ event }: { event: Question }) {
           />
         </div>
       ))}
-      <button
+      <Button
         disabled={locked || !complete}
         onClick={() => submit(() => api.answer(event.questionId, answers))}
-        className="mt-3 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+        className="mt-3"
       >
         Kirim jawaban
-      </button>
+      </Button>
       <DecisionStatus phase={phase} error={error} />
     </div>
   );

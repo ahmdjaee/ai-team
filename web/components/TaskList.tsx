@@ -1,26 +1,116 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   ROLE_SHORT,
   STATUS_LABEL,
-  STATUS_STYLE,
   type ProjectInfo,
   type RoleId,
   type TaskListItem,
   type TaskStatus,
 } from "../api.ts";
+import {
+  ROLE_CODE,
+  formatRelativeAge,
+  groupSidebarTasks,
+  taskStatusSummary,
+  type SidebarStatusTab,
+} from "../lib/sidebar.ts";
 import { Select } from "./Select.tsx";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "./SidebarIcons.tsx";
 
-function age(iso: string): string {
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-  if (minutes < 1) return "baru saja";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours}j` : `${Math.round(hours / 24)}h`;
+const DONE_PREVIEW_COUNT = 6;
+
+const TONE_DOT: Record<"yellow" | "orange" | "red" | "blue" | "muted", string> = {
+  yellow: "bg-tag-yellow-ink",
+  orange: "bg-tag-orange-ink",
+  red: "bg-tag-red-ink",
+  blue: "bg-accent",
+  muted: "bg-faint",
+};
+
+const TONE_TEXT: Record<"yellow" | "orange" | "red" | "blue" | "muted", string> = {
+  yellow: "text-tag-yellow-ink",
+  orange: "text-tag-orange-ink",
+  red: "text-tag-red-ink",
+  blue: "text-accent-ink",
+  muted: "text-muted",
+};
+
+function TaskRow({
+  task,
+  projectName,
+  selected,
+  onSelect,
+}: {
+  task: TaskListItem;
+  projectName?: string;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const summary = taskStatusSummary(task);
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(task.id)}
+      className={`block w-full border-l-2 py-2 pr-3 pl-2.5 text-left transition-colors ${
+        selected ? "border-accent bg-hover" : "border-transparent hover:bg-hover/70"
+      }`}
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[summary.tone]} ${task.live ? "animate-pulse" : ""}`}
+        />
+        <span className={`min-w-0 flex-1 truncate text-xs ${selected ? "font-medium text-ink" : "text-ink"}`}>
+          {task.title}
+        </span>
+      </div>
+      <div className="mt-0.5 flex items-center gap-1.5 pl-3.5 text-[10.5px] text-faint">
+        <span className="shrink-0 font-mono">{task.id}</span>
+        <span aria-hidden="true">·</span>
+        <span className="shrink-0 font-mono font-medium text-muted">{ROLE_CODE[task.role]}</span>
+        <span aria-hidden="true">·</span>
+        <span className={`min-w-0 truncate ${TONE_TEXT[summary.tone]}`}>{summary.text}</span>
+        {projectName && <span className="min-w-0 truncate text-faint">· {projectName}</span>}
+        <span className="ml-auto shrink-0 font-mono text-[10px] text-faint">{formatRelativeAge(task.updatedAt)}</span>
+      </div>
+    </button>
+  );
+}
+
+function DoneTaskRow({
+  task,
+  selected,
+  onSelect,
+}: {
+  task: TaskListItem;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const cancelled = task.status === "cancelled";
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(task.id)}
+      className={`flex w-full items-center gap-2 border-l-2 py-1.5 pr-3 pl-2.5 text-left transition-colors ${
+        selected ? "border-accent bg-hover" : "border-transparent hover:bg-hover/70"
+      }`}
+    >
+      {cancelled ? (
+        <span className="flex h-3 w-3 shrink-0 items-center justify-center text-[10px] text-faint">—</span>
+      ) : (
+        <CheckIcon className="h-3 w-3 shrink-0 text-tag-green-ink" />
+      )}
+      <span className={`min-w-0 flex-1 truncate text-[11.5px] ${selected ? "font-medium text-ink" : "text-muted"}`}>
+        {task.title}
+      </span>
+      <span className="shrink-0 font-mono text-[9.5px] text-faint">{ROLE_CODE[task.role]}</span>
+      <span className="shrink-0 font-mono text-[10px] text-faint">{formatRelativeAge(task.updatedAt)}</span>
+    </button>
+  );
 }
 
 /**
- * Daftar hanya render ulang kalau props-nya berubah (App membandingkan payload dulu).
- * Umur relatif ("3m") tetap bergerak lewat detak satu menit.
+ * Daftar tugas Opsi D: filter tenang 1 baris (`Semua  Butuh Anda  Aktif  ···  Semua bot ▾`)
+ * diikuti daftar terkelompok per urgensi (`BUTUH ANDA` → `SEDANG BERJALAN` → `SELESAI`).
  */
 export const TaskList = memo(function TaskList({
   tasks,
@@ -28,91 +118,175 @@ export const TaskList = memo(function TaskList({
   showProject,
   selectedId,
   filterRole,
-  filterStatus,
+  statusTab,
+  exactStatus,
   onSelect,
   onFilterRole,
-  onFilterStatus,
+  onSelectStatusTab,
 }: {
   tasks: TaskListItem[];
   projects: ProjectInfo[];
-  /** Nama project hanya perlu tampil saat daftar memuat beberapa project sekaligus. */
+  /** Nama project hanya tampil saat "Semua project" dipilih. */
   showProject: boolean;
   selectedId?: string;
   filterRole: RoleId | "";
-  filterStatus: TaskStatus | "";
+  statusTab: SidebarStatusTab;
+  exactStatus?: TaskStatus;
   onSelect: (id: string) => void;
   onFilterRole: (role: RoleId | "") => void;
-  onFilterStatus: (status: TaskStatus | "") => void;
+  onSelectStatusTab: (tab: SidebarStatusTab) => void;
 }) {
   const [, setTick] = useState(0);
+  const [doneOpen, setDoneOpen] = useState(true);
+  const [showAllDone, setShowAllDone] = useState(false);
+
   useEffect(() => {
     const timer = setInterval(() => setTick((value) => value + 1), 60_000);
     return () => clearInterval(timer);
   }, []);
-  const names = new Map(projects.map((item) => [item.id, item.name]));
-  const nameOf = (projectId: string): string | undefined => names.get(projectId);
+
+  const names = useMemo(() => new Map(projects.map((item) => [item.id, item.name])), [projects]);
+  const groups = useMemo(() => groupSidebarTasks(tasks), [tasks]);
+
+  // Kalau tugas yang sedang dibuka ada di ekor daftar selesai, bentangkan otomatis supaya sorotannya kelihatan.
+  const selectedInTail = Boolean(
+    selectedId && groups.done.slice(DONE_PREVIEW_COUNT).some((task) => task.id === selectedId),
+  );
+  const expandedDone = showAllDone || selectedInTail;
+  const visibleDone = expandedDone ? groups.done : groups.done.slice(0, DONE_PREVIEW_COUNT);
+  const hiddenDoneCount = groups.done.length - visibleDone.length;
+
+  const tabs: readonly { id: SidebarStatusTab; label: string }[] = [
+    { id: "all", label: "Semua" },
+    { id: "attention", label: "Butuh Anda" },
+    { id: "active", label: "Aktif" },
+  ];
+
   return (
     <div className="flex h-full flex-col">
-      <div className="flex gap-2 border-b border-line px-3 py-2">
-        <Select
-          value={filterRole}
-          onChange={(value) => onFilterRole(value as RoleId | "")}
-          ariaLabel="Saring menurut bot"
-          className="flex-1"
-          options={[
-            { value: "", label: "semua bot" },
-            ...(Object.entries(ROLE_SHORT) as [RoleId, string][]).map(([value, label]) => ({ value, label })),
-          ]}
-        />
-        <Select
-          value={filterStatus}
-          onChange={(value) => onFilterStatus(value as TaskStatus | "")}
-          ariaLabel="Saring menurut status"
-          className="flex-1"
-          options={[
-            { value: "", label: "semua status" },
-            ...(Object.keys(STATUS_LABEL) as TaskStatus[]).map((status) => ({ value: status, label: STATUS_LABEL[status] })),
-          ]}
-        />
+      {/* Baris filter tenang tanpa kotak bertumpuk */}
+      <div data-sidebar-filters className="flex items-center gap-2.5 px-3.5 pt-1.5 pb-2">
+        {tabs.map((tab) => {
+          const active = !exactStatus && statusTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onSelectStatusTab(tab.id)}
+              className={`inline-flex items-center py-0.5 text-[11px] leading-4 transition-colors ${
+                active ? "font-semibold text-ink" : "text-faint hover:text-muted"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+
+        <div className="ml-auto flex shrink-0 items-center">
+          <Select
+            variant="chip"
+            size="sm"
+            value={filterRole}
+            onChange={(value) => onFilterRole(value as RoleId | "")}
+            ariaLabel="Saring menurut bot"
+            className="!gap-1 !px-1 !py-0.5 !text-[11px] !leading-4 text-faint hover:text-muted"
+            options={[
+              { value: "", label: "Semua bot" },
+              ...(Object.entries(ROLE_SHORT) as [RoleId, string][]).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        {tasks.length === 0 && <p className="px-4 py-6 text-sm text-faint">Belum ada tugas.</p>}
-        {tasks.map((task) => (
-          <button
-            key={task.id}
-            onClick={() => onSelect(task.id)}
-            className={`block w-full border-l-2 px-4 py-3 text-left ${
-              selectedId === task.id ? "border-accent bg-hover" : "border-transparent hover:bg-hover"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] text-muted">{task.id}</span>
-              <span className={`rounded px-1.5 py-0.5 text-[10px] ${STATUS_STYLE[task.status]}`}>
-                {STATUS_LABEL[task.status]}
-              </span>
-              {task.live && (
-                <span className="flex items-center gap-1 text-[10px] text-tag-red-ink">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-tag-red-ink" />
-                  live
-                </span>
-              )}
-              <span className="ml-auto text-[10px] text-faint">{age(task.updatedAt)}</span>
-            </div>
-            <p className="mt-1 line-clamp-2 text-sm text-ink">{task.title}</p>
-            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] whitespace-nowrap text-muted">
-              <span>
-                {ROLE_SHORT[task.role]}
-                {task.assignments.at(-1)?.engine === "antigravity" && <span title="Berjalan di Gemini (Antigravity)"> · Gemini</span>}
-              </span>
-              {showProject && nameOf(task.projectId) && <span className="truncate">· {nameOf(task.projectId)}</span>}
-              {task.assignments.length > 1 && <span>· {task.assignments.length} penugasan</span>}
-              {task.assetCount > 0 && <span>· {task.assetCount} bukti</span>}
-              {task.costUsd > 0 && <span>· ${task.costUsd.toFixed(3)}</span>}
-              {task.suggestedNext && <span className="text-tag-orange-ink">· usul operan</span>}
-            </p>
+      {/* Penanda ringan bila URL membawa status spesifik lama (mis. ?status=failed) */}
+      {exactStatus && (
+        <div className="flex items-center justify-between px-3.5 pb-1.5 text-[10.5px] text-muted">
+          <span>Status: {STATUS_LABEL[exactStatus]}</span>
+          <button type="button" onClick={() => onSelectStatusTab("all")} className="text-faint hover:text-ink">
+            Reset
           </button>
-        ))}
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto pb-3">
+        {tasks.length === 0 && <p className="px-3.5 py-6 text-xs text-faint">Belum ada tugas yang cocok.</p>}
+
+        {groups.attention.length > 0 && (
+          <section aria-label="Tugas butuh perhatian">
+            <div className="flex items-center gap-1.5 px-3 pt-2 pb-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-tag-yellow-ink" />
+              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-faint">BUTUH ANDA</span>
+              <span className="font-mono text-[9.5px] text-faint">{groups.attention.length}</span>
+            </div>
+            {groups.attention.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                projectName={showProject ? names.get(task.projectId) : undefined}
+                selected={selectedId === task.id}
+                onSelect={onSelect}
+              />
+            ))}
+          </section>
+        )}
+
+        {groups.active.length > 0 && (
+          <section aria-label="Tugas sedang berjalan">
+            <div className="flex items-center gap-1.5 px-3 pt-2.5 pb-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-tag-red-ink" />
+              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-faint">SEDANG BERJALAN</span>
+              <span className="font-mono text-[9.5px] text-faint">{groups.active.length}</span>
+            </div>
+            {groups.active.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                projectName={showProject ? names.get(task.projectId) : undefined}
+                selected={selectedId === task.id}
+                onSelect={onSelect}
+              />
+            ))}
+          </section>
+        )}
+
+        {groups.done.length > 0 && (
+          <section aria-label="Tugas selesai">
+            <button
+              type="button"
+              onClick={() => setDoneOpen((value) => !value)}
+              className="flex w-full items-center gap-1.5 px-3 pt-2.5 pb-1 text-left hover:text-ink"
+            >
+              {doneOpen ? (
+                <ChevronDownIcon className="h-2.5 w-2.5 text-faint" />
+              ) : (
+                <ChevronRightIcon className="h-2.5 w-2.5 text-faint" />
+              )}
+              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-faint">SELESAI</span>
+              <span className="font-mono text-[9.5px] text-faint">{groups.done.length}</span>
+            </button>
+            {doneOpen && (
+              <>
+                {visibleDone.map((task) => (
+                  <DoneTaskRow
+                    key={task.id}
+                    task={task}
+                    selected={selectedId === task.id}
+                    onSelect={onSelect}
+                  />
+                ))}
+                {hiddenDoneCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllDone(true)}
+                    className="w-full px-7 py-1.5 text-left text-[11px] text-faint hover:text-muted"
+                  >
+                    + {hiddenDoneCount} tugas selesai lainnya…
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

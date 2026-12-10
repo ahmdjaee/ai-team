@@ -1,11 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { deriveActivity, formatElapsed, formatTokens, showThreadActivity, type Activity } from "../activity.ts";
+import { copyImageFromUrl } from "../lib/clipboard.ts";
 import { useNow } from "../lib/clock.ts";
+import { formatComposerTelemetry } from "../lib/task-header.ts";
 import {
+  MODE_LABEL,
+  MODE_NOTE,
   ROLE_SHORT,
   api,
   attachmentUrl,
   isImageFile,
+  type AutonomyMode,
+  type ContextUsage,
   type EngineId,
   type RoleId,
   type RoleInfo,
@@ -44,6 +50,79 @@ import {
 } from "./ChatComposer.tsx";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Select } from "./Select.tsx";
+
+function ModeIcon({ mode }: { mode: AutonomyMode }) {
+  return (
+    <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted" aria-hidden="true">
+      {mode === "auto" ? (
+        <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
+          <path
+            d="M8.8 2 3.8 9h4l-.6 5 5-7h-4l.6-5Z"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : mode === "ask" ? (
+        <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
+          <path
+            d="M8 2.2 13 4.2v3.7c0 3-2.1 5.1-5 6-2.9-.9-5-3-5-6V4.2L8 2.2Z"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
+          <path
+            d="M2.2 8s2.2-3.5 5.8-3.5S13.8 8 13.8 8s-2.2 3.5-5.8 3.5S2.2 8 2.2 8Z"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          <circle cx="8" cy="8" r="1.6" stroke="currentColor" strokeWidth="1.35" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+/** Pemilih mode otonomi tugas di toolbar kotak chat, berdampingan dengan pemilih bot. */
+function ModeChip({
+  mode,
+  onChange,
+  disabled,
+}: {
+  mode: AutonomyMode;
+  onChange: (next: AutonomyMode) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Select
+      variant="chip"
+      value={mode}
+      onChange={(value) => onChange(value as AutonomyMode)}
+      ariaLabel="Mode tugas"
+      title={`Mode: ${MODE_LABEL[mode]} — ${MODE_NOTE[mode]}`}
+      disabled={disabled}
+      listWidth={300}
+      className="py-1 pl-2 pr-2 !text-xs font-medium text-muted hover:bg-hover hover:text-ink"
+      trigger={
+        <>
+          <ModeIcon mode={mode} />
+          <span className="truncate">{MODE_LABEL[mode]}</span>
+        </>
+      }
+      options={(["auto", "ask", "readonly"] as AutonomyMode[]).map((item) => ({
+        value: item,
+        label: MODE_LABEL[item],
+        description: MODE_NOTE[item],
+        leading: <ModeIcon mode={item} />,
+      }))}
+    />
+  );
+}
 
 /** Teks bot. Teks live dan pesan tersimpan memakai komponen dan tampilan yang sama, jadi pergantiannya tidak terlihat. */
 const BotText = memo(function BotText({ text, streaming }: { text: string; streaming?: boolean }) {
@@ -54,20 +133,44 @@ const BotText = memo(function BotText({ text, streaming }: { text: string; strea
   );
 });
 
+function CopyImageBadge({ src }: { src: string }) {
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void copyImageFromUrl(src).then((ok) => {
+          setState(ok ? "done" : "error");
+          setTimeout(() => setState("idle"), 1600);
+        });
+      }}
+      title="Salin gambar ke clipboard"
+      className="absolute top-1.5 right-1.5 rounded-md border border-line-strong bg-raised/90 px-1.5 py-0.5 text-[10px] font-medium text-ink opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-hover"
+    >
+      {state === "done" ? "Tersalin" : state === "error" ? "Gagal" : "Salin"}
+    </button>
+  );
+}
+
 /** Lampiran di gelembung pesan Anda: gambar sebagai pratinjau, berkas lain sebagai chip nama. */
 function MessageAttachments({ taskId, files }: { taskId: string; files: string[] }) {
   return (
     <div className="mt-1.5 flex max-w-[85%] flex-wrap items-start justify-end gap-2">
       {files.map((file) =>
         isImageFile(file) ? (
-          <a key={file} href={attachmentUrl(taskId, file)} target="_blank" rel="noreferrer" title={attachmentLabel(file)}>
-            <img
-              src={attachmentUrl(taskId, file)}
-              alt={attachmentLabel(file)}
-              loading="lazy"
-              className="max-h-40 max-w-[240px] cursor-zoom-in rounded-lg border border-line object-cover"
-            />
-          </a>
+          <div key={file} className="group relative">
+            <a href={attachmentUrl(taskId, file)} target="_blank" rel="noreferrer" title={attachmentLabel(file)}>
+              <img
+                src={attachmentUrl(taskId, file)}
+                alt={attachmentLabel(file)}
+                loading="lazy"
+                className="max-h-40 max-w-[240px] cursor-zoom-in rounded-lg border border-line object-cover"
+              />
+            </a>
+            <CopyImageBadge src={attachmentUrl(taskId, file)} />
+          </div>
         ) : (
           <a
             key={file}
@@ -85,12 +188,15 @@ function MessageAttachments({ taskId, files }: { taskId: string; files: string[]
   );
 }
 
-/** Pesan Anda: gelembung kanan. Dipakai juga untuk pesan pembuka yang belum tersimpan (chat tugas baru). */
+/** Pesan Anda: gelembung kanan yang tenang (permukaan netral + garis tipis, selaras Geist). */
 export function OwnerMessage({ text, attachments, taskId }: { text: string; attachments?: string[]; taskId: string }) {
   return (
     <div className="flex flex-col items-end">
       {text && (
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm text-on-accent">
+        <div
+          data-owner-bubble
+          className="max-w-[82%] break-words whitespace-pre-wrap rounded-[18px] rounded-br-[6px] border border-bubble-user-border bg-bubble-user px-4 py-2.5 text-[14px] leading-relaxed text-ink"
+        >
           {text}
         </div>
       )}
@@ -319,6 +425,10 @@ export function TaskThread({
   task,
   roles,
   defaultTargetUrl = "",
+  mode,
+  onChangeMode,
+  contextUsage,
+  costUsd,
   onChanged,
   events,
   status,
@@ -337,6 +447,13 @@ export function TaskThread({
   roles: RoleInfo[];
   /** URL uji bawaan (project, lalu `.env`) kalau tugasnya belum punya. */
   defaultTargetUrl?: string;
+  /** Mode otonomi tugas untuk pemilih di kotak chat. */
+  mode?: AutonomyMode;
+  onChangeMode?: (next: AutonomyMode) => void;
+  /** Pemakaian konteks sesi bot terkini untuk telemetri senyap di kotak chat. */
+  contextUsage?: ContextUsage;
+  /** Total biaya tugas (USD) untuk telemetri senyap di kotak chat. */
+  costUsd?: number;
   /** Dipanggil setelah tugas dioper dari kotak chat. */
   onChanged?: () => void;
   events: StoredEvent[];
@@ -696,6 +813,7 @@ export function TaskThread({
     })),
   ];
   const handoffTo = choiceLabel(roles, choice);
+  const telemetry = formatComposerTelemetry(contextUsage, costUsd);
 
   return (
     <div className="flex h-full flex-col">
@@ -767,8 +885,30 @@ export function TaskThread({
               </>
             ) : undefined
           }
-          toolbarLeft={<RoleChip roles={roles} choice={choice} disabled={!canSend} highlight={choice.handoff} />}
-          toolbarRight={<ModelChip roles={roles} choice={choice} disabled={!canSend} />}
+          toolbarLeft={
+            <>
+              <RoleChip roles={roles} choice={choice} disabled={!canSend} highlight={choice.handoff} />
+              {mode && onChangeMode && <ModeChip mode={mode} onChange={onChangeMode} disabled={!canSend} />}
+            </>
+          }
+          toolbarRight={
+            <>
+              {telemetry && (
+                <span
+                  data-composer-telemetry
+                  title={telemetry.title}
+                  className={`shrink-0 font-mono text-[11px] tabular-nums ${
+                    telemetry.warn
+                      ? "rounded bg-tag-yellow px-1.5 py-0.5 text-tag-yellow-ink"
+                      : "px-1 text-faint"
+                  }`}
+                >
+                  {telemetry.label}
+                </span>
+              )}
+              <ModelChip roles={roles} choice={choice} disabled={!canSend} />
+            </>
+          }
           canSend={canSend}
           canSubmit={canSubmit}
           sending={sending}

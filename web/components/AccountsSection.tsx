@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type AccountView, type AgentUsage, type ClaudeSource, type ProviderId, type TaskListItem } from "../api.ts";
 import { putAccount, useAccounts } from "../accounts.ts";
 import { AccountUsage } from "./AccountUsage.tsx";
+import { Button } from "./Button.tsx";
 import { GatewayDialog } from "./GatewayDialog.tsx";
 import { LoginDialog } from "./LoginDialog.tsx";
 
@@ -163,13 +164,13 @@ function AccountCard({
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {loginActive(account) ? (
-            <button onClick={onLogin} className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover">
+            <Button size="sm" onClick={onLogin}>
               Lanjutkan login
-            </button>
+            </Button>
           ) : account.state === "none" ? (
-            <button onClick={onLogin} className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover">
+            <Button size="sm" onClick={onLogin}>
               Tambah akun
-            </button>
+            </Button>
           ) : account.state === "unavailable" ? null : (
             <>
               {twoClaude && !inUse && (account.state === "ok" || account.state === "error") && (
@@ -186,9 +187,9 @@ function AccountCard({
                 </button>
               )}
               {account.state !== "ok" && (
-                <button onClick={onLogin} className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover">
+                <Button size="sm" onClick={onLogin}>
                   Login ulang
-                </button>
+                </Button>
               )}
               <button
                 onClick={() => void run("check")}
@@ -277,9 +278,9 @@ function GatewayCard({ account, tasks, onEdit }: { account: AccountView; tasks: 
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {!gateway ? (
-            <button onClick={onEdit} className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover">
+            <Button size="sm" onClick={onEdit}>
               Tambah gateway
-            </button>
+            </Button>
           ) : (
             <>
               {!active && (
@@ -288,9 +289,9 @@ function GatewayCard({ account, tasks, onEdit }: { account: AccountView; tasks: 
                 </button>
               )}
               {gateway.state === "expired" ? (
-                <button onClick={onEdit} className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover">
+                <Button size="sm" onClick={onEdit}>
                   Perbarui token
-                </button>
+                </Button>
               ) : (
                 <button onClick={onEdit} disabled={busy !== undefined} className={SECONDARY_BUTTON}>
                   Ubah

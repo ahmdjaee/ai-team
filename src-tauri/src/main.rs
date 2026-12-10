@@ -152,6 +152,8 @@ fn main() {
             commands::start_service,
             commands::notify,
             commands::browse,
+            commands::read_clipboard_image,
+            commands::write_clipboard_image,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

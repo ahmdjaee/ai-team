@@ -1,6 +1,7 @@
 import { useLoginFlow, type LoginActions } from "ai-agent-auth/react";
 import { api, type AccountView, type ProviderId } from "../api.ts";
 import { putAccount, useAccount } from "../accounts.ts";
+import { Button, buttonClass } from "./Button.tsx";
 import { GeminiRiskNote } from "./EnginePicker.tsx";
 
 const HINT: Record<ProviderId, { page: string; code: string }> = {
@@ -79,7 +80,7 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
                         href={login.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover"
+                        className={buttonClass({ variant: "primary", size: "md" })}
                       >
                         Buka halaman login ↗
                       </a>
@@ -138,24 +139,17 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
               Batal
             </button>
           ) : phase === "done" ? (
-            <button
-              onClick={() => void close(false)}
-              className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover"
-            >
+            <Button onClick={() => void close(false)}>
               Selesai
-            </button>
+            </Button>
           ) : (
             <>
               <button onClick={() => void close(false)} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink">
                 Tutup
               </button>
-              <button
-                onClick={() => void flow.start()}
-                disabled={busy}
-                className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-              >
+              <Button onClick={() => void flow.start()} disabled={busy}>
                 Coba lagi
-              </button>
+              </Button>
             </>
           )}
         </div>

@@ -8,21 +8,29 @@ import {
   type Settings as SettingsData,
   type Slots,
   type TaskListItem,
-  type TaskStatus,
 } from "./api.ts";
 import { accountReady, useAccounts } from "./accounts.ts";
+import { Button } from "./components/Button.tsx";
+import { CommandPalette } from "./components/CommandPalette.tsx";
 import { NewProjectDialog } from "./components/NewProjectDialog.tsx";
-import { ProjectPicker } from "./components/ProjectPicker.tsx";
-import { TaskList } from "./components/TaskList.tsx";
+import { Sidebar } from "./components/Sidebar.tsx";
+import {
+  countGlobalActive,
+  countGlobalAttention,
+  filterSidebarTasks,
+  resolveHubProject,
+  resolveStatusFilter,
+  type SidebarStatusTab,
+} from "./lib/sidebar.ts";
 import { maybeNotify, setTitleBadge, startAttentionStream } from "./notifications.ts";
-import { ROLE_IDS, STATUSES, keepFilters, newTaskPath, taskPath, type AppContext } from "./routes.tsx";
-import { THEME_LABEL, applyTheme, nextTheme, readTheme, type Theme } from "./theme.ts";
+import { ROLE_IDS, keepFilters, newTaskPath, taskPath, type AppContext } from "./routes.tsx";
+import { applyTheme, nextTheme, readTheme, type Theme } from "./theme.ts";
 import { watchForUpdate } from "./version.ts";
 
 const SIDEBAR_KEY = "ai-team-sidebar";
 
 export function App() {
-  const [tasks, setTasks] = useState<TaskListItem[]>([]);
+  const [allTasks, setAllTasks] = useState<TaskListItem[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [slots, setSlots] = useState<Slots>();
   const [roles, setRoles] = useState<RoleInfo[]>([]);
@@ -32,6 +40,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsData>();
   const settingsRef = useRef<SettingsData | undefined>(undefined);
   const [creatingProject, setCreatingProject] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [theme, setTheme] = useState<Theme>(() => readTheme());
   // Rilis UI baru saat halaman ini sedang dipakai (lihat version.ts).
@@ -52,13 +61,34 @@ export function App() {
   const selected = taskMatch?.params.id;
   const [search, setSearch] = useSearchParams();
   const roleParam = search.get("role") as RoleId | null;
-  const statusParam = search.get("status") as TaskStatus | null;
+  const statusFilter = resolveStatusFilter(search.get("status"));
   const projectParam = search.get("project");
-  const filterRole = roleParam && ROLE_IDS.includes(roleParam) ? roleParam : "";
-  const filterStatus = statusParam && STATUSES.includes(statusParam) ? statusParam : "";
+  const filterRole: RoleId | "" = roleParam && ROLE_IDS.includes(roleParam) ? roleParam : "";
   // Project yang sudah tidak ada (mis. bookmark lama) dianggap "semua project".
   const filterProject = projectParam && projects.some((project) => project.id === projectParam) ? projectParam : "";
   const activeProject = projects.find((project) => project.id === filterProject);
+  const selectedTaskProjectId = useMemo(
+    () => (selected ? allTasks.find((task) => task.id === selected)?.projectId : undefined),
+    [allTasks, selected],
+  );
+  const hubProject = useMemo(
+    () => resolveHubProject(projects, filterProject, selectedTaskProjectId),
+    [projects, filterProject, selectedTaskProjectId],
+  );
+
+  const tasks = useMemo(
+    () =>
+      filterSidebarTasks(allTasks, {
+        project: filterProject,
+        role: filterRole,
+        tab: statusFilter.tab,
+        exactStatus: statusFilter.exact,
+      }),
+    [allTasks, filterProject, filterRole, statusFilter.tab, statusFilter.exact],
+  );
+
+  const attentionCount = useMemo(() => countGlobalAttention(allTasks), [allTasks]);
+  const activeCount = useMemo(() => countGlobalActive(allTasks), [allTasks]);
 
   const setFilter = useCallback(
     (key: "project" | "role" | "status", value: string) => {
@@ -77,23 +107,28 @@ export function App() {
     [search, location.pathname, navigate, setSearch],
   );
 
-  // Tombol Memori/Pengaturan bisa diklik lagi untuk kembali ke tugas yang tadi dibuka.
+  // Tombol navigasi (Kotak Masuk / Sedang Berjalan / Memori / Pengaturan) bisa diklik lagi untuk kembali ke tugas terakhir.
   const lastTaskPath = useRef("/");
   useEffect(() => {
     if (location.pathname.startsWith("/tasks/")) lastTaskPath.current = `${location.pathname}${location.search}`;
   }, [location]);
-  // Filter daftar hidup di alamat, jadi pindah halaman harus membawanya — kalau tidak,
-  // daftar tugas melompat kembali ke "semua project" begitu Anda mendarat.
-  const togglePage = (path: string) =>
-    navigate(location.pathname === path ? lastTaskPath.current : `${path}${keepFilters(search)}`);
+  const togglePage = useCallback(
+    (path: string) => navigate(location.pathname === path ? lastTaskPath.current : `${path}${keepFilters(search)}`),
+    [location.pathname, navigate, search],
+  );
 
-  // Ctrl+B (atau Cmd+B) melipat/membuka sidebar dari mana saja, termasuk saat
-  // kursor sedang di kotak arahan — sama seperti kebiasaan editor kode.
+  // Ctrl+B / Cmd+B melipat sidebar; Ctrl+P / Cmd+P membuka Command Palette (Ctrl+K tetap milik panel Tanya).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "b") return;
-      event.preventDefault();
-      setCollapsed((value) => !value);
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "b") {
+        event.preventDefault();
+        setCollapsed((value) => !value);
+      } else if (key === "p") {
+        event.preventDefault();
+        setPaletteOpen((value) => !value);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -112,19 +147,18 @@ export function App() {
   const lastTasksJson = useRef("");
   const lastSlotsJson = useRef("");
   const lastProjectsJson = useRef("");
-  // Respons filter lama yang datang terlambat tidak boleh menimpa daftar filter baru.
   const tasksRequest = useRef(0);
 
   const loadTasks = useCallback(() => {
     const requestId = (tasksRequest.current += 1);
     void api
-      .tasks({ role: filterRole, status: filterStatus, project: filterProject })
+      .tasks({})
       .then((data) => {
         if (requestId !== tasksRequest.current) return;
         const tasksJson = JSON.stringify(data.tasks);
         if (tasksJson !== lastTasksJson.current) {
           lastTasksJson.current = tasksJson;
-          setTasks(data.tasks);
+          setAllTasks(data.tasks);
         }
         const slotsJson = JSON.stringify(data.slots);
         if (slotsJson !== lastSlotsJson.current) {
@@ -134,7 +168,7 @@ export function App() {
         setTasksLoaded(true);
       })
       .catch(() => undefined);
-  }, [filterRole, filterStatus, filterProject]);
+  }, []);
 
   const loadProjects = useCallback(() => {
     void api
@@ -147,13 +181,6 @@ export function App() {
       })
       .catch(() => undefined);
   }, []);
-
-  // Filter berganti → daftar yang lama sudah basi. Tandai belum siap supaya halaman
-  // utama tidak melompat ke tugas dari project sebelumnya.
-  useEffect(() => {
-    setTasksLoaded(false);
-    lastTasksJson.current = "";
-  }, [filterRole, filterStatus, filterProject]);
 
   // Pembaruan daftar datang dari event `tasks_changed` (WebSocket, di bawah) — termasuk saat
   // sambungan pulih. Tab yang terlihat lagi tetap memuat ulang, kalau-kalau sambungannya sedang putus.
@@ -196,7 +223,6 @@ export function App() {
         maybeNotify(event, prefs, (taskId) => navigateRef.current(taskPath(taskId)));
       },
       () => {
-        // Angka di pemilih project (menunggu, biaya) ikut turunan dari tugas.
         loadTasksRef.current();
         loadProjects();
       },
@@ -205,8 +231,8 @@ export function App() {
 
   // Penanda jumlah tugas yang menunggu keputusan di judul tab.
   useEffect(() => {
-    setTitleBadge(tasks.filter((task) => task.status === "waiting").length);
-  }, [tasks]);
+    setTitleBadge(allTasks.filter((task) => task.status === "waiting").length);
+  }, [allTasks]);
 
   const refresh = useCallback(() => {
     loadTasks();
@@ -221,8 +247,8 @@ export function App() {
 
   // Objek yang stabil: konsumen useOutletContext hanya render ulang kalau isinya memang berubah.
   const context = useMemo<AppContext>(
-    () => ({ tasks, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
-    [tasks, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
+    () => ({ tasks, allTasks, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
+    [tasks, allTasks, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
   );
 
   // Mesin mengikuti akun: tanpa satu pun akun siap, tugas baru tidak bisa dibuat.
@@ -232,155 +258,64 @@ export function App() {
   const openSettings = () => navigate(`/settings${keepFilters(search)}`);
 
   const onSelectTask = useCallback((id: string) => navigate(taskPath(id, undefined, search)), [navigate, search]);
-  const onFilterRole = useCallback((value: string) => setFilter("role", value), [setFilter]);
-  const onFilterStatus = useCallback((value: string) => setFilter("status", value), [setFilter]);
+  const onSelectProject = useCallback((value: string) => setFilter("project", value), [setFilter]);
+  const onFilterRole = useCallback((value: RoleId | "") => setFilter("role", value), [setFilter]);
+  const onSelectStatusTab = useCallback(
+    (tab: SidebarStatusTab) => setFilter("status", tab === "all" ? "" : tab),
+    [setFilter],
+  );
+  const onCycleTheme = useCallback(() => {
+    setTheme((current) => {
+      const next = nextTheme(current);
+      applyTheme(next);
+      return next;
+    });
+  }, []);
 
   return (
     <div className="flex h-full">
-      <aside
-        className={`flex shrink-0 flex-col border-r border-line bg-panel transition-[width] duration-150 ${
-          collapsed ? "w-12" : "w-80"
-        }`}
-      >
-        {collapsed ? (
-          <div className="flex flex-col items-center gap-1 px-2 py-3">
-            <button
-              onClick={() => setCollapsed(false)}
-              title="Buka sidebar (Ctrl+B)"
-              aria-label="Buka sidebar"
-              className="rounded-lg px-2 py-1 text-muted hover:bg-hover hover:text-ink"
-            >
-              »
-            </button>
-            <button
-              onClick={() => navigate(newTaskPath(search))}
-              disabled={Boolean(newTaskBlocked)}
-              title={newTaskBlocked ?? "Tugas baru"}
-              aria-label="Tugas baru"
-              className="rounded-lg bg-accent px-2.5 py-1 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-            >
-              +
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 px-4 py-3">
-            <button
-              onClick={() => setCollapsed(true)}
-              title="Lipat sidebar (Ctrl+B)"
-              aria-label="Lipat sidebar"
-              className="-ml-1 rounded-lg px-1.5 py-1 text-muted hover:bg-hover hover:text-ink"
-            >
-              «
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-sm font-semibold tracking-wide text-ink">AI TEAM</h1>
-            </div>
-            <button
-              onClick={() => navigate(newTaskPath(search))}
-              disabled={Boolean(newTaskBlocked)}
-              title={newTaskBlocked}
-              className="ml-auto rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-            >
-              + Tugas
-            </button>
-          </div>
-        )}
-
-        {!collapsed && (
-          <>
-            <ProjectPicker
-              projects={projects}
-              value={filterProject}
-              onChange={(value) => setFilter("project", value)}
-              onCreate={() => setCreatingProject(true)}
-            />
-
-            <div className="min-h-0 flex-1">
-              <TaskList
-                tasks={tasks}
-                projects={projects}
-                showProject={!filterProject}
-                selectedId={selected}
-                filterRole={filterRole}
-                filterStatus={filterStatus}
-                onSelect={onSelectTask}
-                onFilterRole={onFilterRole}
-                onFilterStatus={onFilterStatus}
-              />
-            </div>
-
-            <div className="border-t border-line px-2 py-2">
-              {(
-                [
-                  ["/memory", "Memori global"],
-                  ["/settings", "Pengaturan"],
-                ] as const
-              ).map(([path, label]) => (
-                <button
-                  key={path}
-                  onClick={() => togglePage(path)}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-sm ${
-                    location.pathname === path ? "bg-hover text-ink" : "text-muted hover:bg-hover"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-1 px-4 py-3 text-[11px] text-faint">
-              <p className="truncate" title={activeProject?.workspaceDir ?? workspaceDir}>
-                workspace: {activeProject?.workspaceDir ?? workspaceDir}
-              </p>
-              <p className="flex items-center gap-2">
-                <span>
-                  slot agen: {slots?.inUse ?? 0}/{slots?.max ?? 0}
-                  {slots?.workspaceBusy ? " · workspace terkunci" : ""}
-                </span>
-                <button
-                  onClick={() => {
-                    const next = nextTheme(theme);
-                    setTheme(next);
-                    applyTheme(next);
-                  }}
-                  title="Ganti tema"
-                  className="ml-auto rounded px-1.5 py-0.5 text-muted hover:bg-hover hover:text-ink"
-                >
-                  {THEME_LABEL[theme]}
-                </button>
-              </p>
-            </div>
-          </>
-        )}
-
-        {collapsed && (
-          <button
-            onClick={() => {
-              const next = nextTheme(theme);
-              setTheme(next);
-              applyTheme(next);
-            }}
-            title={`Tema: ${THEME_LABEL[theme]} — klik untuk ganti`}
-            aria-label={`Tema: ${THEME_LABEL[theme]}`}
-            className="mt-auto px-2 py-3 text-sm text-faint hover:text-ink"
-          >
-            {theme === "dark" ? "☾" : theme === "light" ? "☀" : "◐"}
-          </button>
-        )}
-      </aside>
+      <Sidebar
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((value) => !value)}
+        pathname={location.pathname}
+        selectedTaskId={selected}
+        tasks={tasks}
+        projects={projects}
+        activeProject={activeProject}
+        hubProject={hubProject}
+        filterProject={filterProject}
+        filterRole={filterRole}
+        statusTab={statusFilter.tab}
+        exactStatus={statusFilter.exact}
+        slots={slots}
+        workspaceDir={workspaceDir}
+        theme={theme}
+        attentionCount={attentionCount}
+        activeCount={activeCount}
+        newTaskBlocked={newTaskBlocked}
+        onNewTask={() => navigate(newTaskPath(search))}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onNavigatePage={togglePage}
+        onSelectProject={onSelectProject}
+        onCreateProject={() => setCreatingProject(true)}
+        onSelectTask={onSelectTask}
+        onFilterRole={onFilterRole}
+        onSelectStatusTab={onSelectStatusTab}
+        onCycleTheme={onCycleTheme}
+      />
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {updateReady && (
-          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-accent-soft px-4 py-2 text-sm text-accent-ink">
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-accent-soft px-4 py-2 text-sm text-accent-ink"
+          >
             <span className="min-w-0 flex-1">
               Versi baru AI Team sudah dirilis. Muat ulang untuk memakainya; draf Anda tetap tersimpan.
             </span>
-            <button
-              onClick={() => window.location.reload()}
-              className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover"
-            >
+            <Button size="sm" onClick={() => window.location.reload()}>
               Muat ulang
-            </button>
+            </Button>
           </div>
         )}
         {noAccount && location.pathname !== "/settings" && (
@@ -388,18 +323,33 @@ export function App() {
             <span className="min-w-0 flex-1">
               Belum ada akun AI. Tambahkan akun Claude atau Gemini untuk mulai menugaskan bot.
             </span>
-            <button
-              onClick={openSettings}
-              className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover"
-            >
+            <Button size="sm" onClick={openSettings}>
               Tambah akun
-            </button>
+            </Button>
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-hidden">
           <Outlet context={context} />
         </div>
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        tasks={allTasks}
+        projects={projects}
+        activeProjectId={filterProject}
+        attentionCount={attentionCount}
+        activeCount={activeCount}
+        canCreateTask={!newTaskBlocked}
+        onSelectTask={onSelectTask}
+        onSelectProject={onSelectProject}
+        onNewTask={() => navigate(newTaskPath(search))}
+        onCreateProject={() => setCreatingProject(true)}
+        onOpenInbox={() => navigate(`/inbox${keepFilters(search)}`)}
+        onOpenActive={() => navigate(`/active${keepFilters(search)}`)}
+        onToggleCollapse={() => setCollapsed((value) => !value)}
+      />
 
       {creatingProject && (
         <NewProjectDialog
@@ -411,7 +361,6 @@ export function App() {
           }}
         />
       )}
-
     </div>
   );
 }

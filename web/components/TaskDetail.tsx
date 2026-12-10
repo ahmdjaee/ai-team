@@ -1,24 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  MODE_LABEL,
-  MODE_NOTE,
   ROLE_SHORT,
   STATUS_LABEL,
-  STATUS_STYLE,
   api,
   type AutonomyMode,
   type EngineId,
-  type ContextUsage,
   type RoleInfo,
   type TaskDetail as TaskDetailData,
 } from "../api.ts";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { formatTokens } from "../activity.ts";
 import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
+import { nextSettingsTab, statusDotClass } from "../lib/task-header.ts";
 import { projectPath, type Tab } from "../routes.tsx";
 import { useTaskThread } from "../useTaskThread.ts";
 import { AskPanel } from "./AskPanel.tsx";
-import { ENGINE_SHORT, modelName, useEngines } from "./EnginePicker.tsx";
+import { Button } from "./Button.tsx";
+import { ENGINE_SHORT, useEngines } from "./EnginePicker.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { Diff } from "./Diff.tsx";
 import { LiveView, lastBrowserAction } from "./LiveView.tsx";
@@ -27,37 +24,45 @@ import { TaskReport } from "./TaskReport.tsx";
 import { TaskSettings } from "./TaskSettings.tsx";
 import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
 import { OwnerMessage, TaskThread } from "./TaskThread.tsx";
-import { Select } from "./Select.tsx";
 
 const ASK_KEY = "ai-team-ask";
 
-/**
- * Mesin penugasan yang sedang berjalan. Claude tanpa lencana supaya header tugas lama tidak
- * berubah, kecuali akunnya bermasalah — lencananya lalu memberi tahu kenapa tugas tertahan.
- */
-function EngineBadge({ engine = "claude", model }: { engine?: EngineId; model?: string }) {
+/** Peringatan ringkas di header hanya jika akun mesin penugasan bermasalah. */
+function EngineWarning({ engine = "claude" }: { engine?: EngineId }) {
   const { engines } = useEngines();
   const info = engines?.find((item) => item.id === engine);
-  const name = modelName(info?.models, model);
-  if (info && !info.available) {
-    return (
-      <Link
-        to="/settings"
-        title={info.reason}
-        className="rounded bg-tag-yellow px-1.5 py-0.5 text-[11px] text-tag-yellow-ink hover:underline"
-      >
-        {ENGINE_SHORT[engine]} · akun belum siap
-      </Link>
-    );
-  }
-  if (engine === "claude") return null;
+  if (!info || info.available) return null;
   return (
-    <span
-      title={`Penugasan ini berjalan di ${ENGINE_SHORT[engine]} (Antigravity CLI)${name ? ` · model ${name}` : " · model bawaan agy"}`}
-      className="rounded bg-tag-blue px-1.5 py-0.5 text-[11px] text-tag-blue-ink"
+    <Link
+      to="/settings"
+      title={info.reason}
+      className="shrink-0 rounded bg-tag-yellow px-1.5 py-0.5 text-[11px] text-tag-yellow-ink hover:underline"
     >
-      {ENGINE_SHORT[engine]}
-    </span>
+      {ENGINE_SHORT[engine]} · akun belum siap
+    </Link>
+  );
+}
+
+function SparkIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-3.5 w-3.5 shrink-0">
+      <path
+        d="M8 2.2 9.4 6.1 13.3 7.5 9.4 8.9 8 12.8 6.6 8.9 2.7 7.5 6.6 6.1 8 2.2Z"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function DotsHorizontalIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="h-4 w-4">
+      <circle cx="3.25" cy="8" r="1.25" />
+      <circle cx="8" cy="8" r="1.25" />
+      <circle cx="12.75" cy="8" r="1.25" />
+    </svg>
   );
 }
 
@@ -104,7 +109,7 @@ function ReviewDialog({ detail, onClose, onDone }: { detail: TaskDetailData; onC
           <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink">
             Batal
           </button>
-          <button
+          <Button
             disabled={sending || (status === "changes_requested" && !comment.trim())}
             onClick={async () => {
               setSending(true);
@@ -117,29 +122,12 @@ function ReviewDialog({ detail, onClose, onDone }: { detail: TaskDetailData; onC
                 setSending(false);
               }
             }}
-            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
           >
             Simpan review
-          </button>
+          </Button>
         </div>
       </div>
     </div>
-  );
-}
-
-/** Mulai dari sini bot sudah dekat dengan batas tempat konteksnya diringkas otomatis. */
-const CONTEXT_WARN_PERCENT = 80;
-
-function ContextMeter({ usage }: { usage?: ContextUsage }) {
-  if (!usage) return null;
-  return (
-    <span
-      data-context-meter
-      title="Pemakaian konteks sesi bot. Di batas ini bot meringkas konteksnya otomatis (auto-compact) dan bisa kehilangan detail lama."
-      className={`shrink-0 text-xs ${usage.percentage >= CONTEXT_WARN_PERCENT ? "rounded bg-tag-yellow px-1.5 py-0.5 text-tag-yellow-ink" : "text-faint"}`}
-    >
-      Konteks {usage.percentage}% · {formatTokens(usage.usedTokens)}/{formatTokens(usage.maxTokens)}
-    </span>
   );
 }
 
@@ -319,12 +307,6 @@ export function TaskDetail({
   }
   const { task } = detail;
   const busy = status === "working" || status === "starting" || status === "waiting";
-  const closed = task.status === "done" || task.status === "cancelled";
-
-  // Tugas yang dioper berkali-kali (T-015 sudah 10 penugasan) tidak boleh mendorong tombol keluar layar.
-  const chain = task.assignments.map((assignment) => ROLE_SHORT[assignment.role]);
-  const chainLabel =
-    chain.length > 5 ? `${chain[0]} → … → ${chain[chain.length - 1]} (${chain.length})` : chain.join(" → ");
 
   const saveTitle = () => {
     const next = titleDraft?.trim() ?? "";
@@ -339,101 +321,143 @@ export function TaskDetail({
   return (
     <div className="flex h-full min-w-0">
       <div className="flex min-w-0 flex-1 flex-col">
-      <header className="border-b border-line px-5 py-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <span className="shrink-0 font-mono text-xs text-muted">{task.id}</span>
-          <span
-            className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[task.status]}`}
-          >
-            {STATUS_LABEL[task.status]}
-          </span>
-          {detail.project && (
-            <Link
-              to={projectPath(detail.project.id, search)}
-              title={`Project ${detail.project.name} · workspace ${detail.project.workspaceDir}`}
-              className="shrink-0 max-w-[12rem] truncate rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted hover:text-ink"
-            >
-              {detail.project.name}
-            </Link>
-          )}
-          <span className="min-w-0 flex-1 basis-0 truncate text-xs text-muted" title={chain.join(" → ")}>
-            {chainLabel}
-          </span>
-          {task.costUsd > 0 && <span className="shrink-0 text-xs text-faint">${task.costUsd.toFixed(4)}</span>}
-          <ContextMeter usage={liveContext ?? task.assignments.at(-1)?.context} />
-          <div className="ml-auto flex shrink-0 items-center gap-2 text-xs">
-            <EngineBadge engine={task.assignments.at(-1)?.engine} model={task.assignments.at(-1)?.model} />
-            <Select
-              value={detail.mode}
-              onChange={(value) => void api.setMode(task.id, value as AutonomyMode).then(onChanged)}
-              ariaLabel="Mode tugas"
-              title={MODE_NOTE[detail.mode]}
-              muted
-              options={(["auto", "ask", "readonly"] as AutonomyMode[]).map((mode) => ({
-                value: mode,
-                label: `Mode: ${MODE_LABEL[mode]}`,
-                description: MODE_NOTE[mode],
-              }))}
-            />
-            {busy && (
-              <button
-                onClick={() => void api.interrupt(task.id).then(onChanged)}
-                className="rounded-lg border border-tag-red-ink px-2 py-1 text-tag-red-ink hover:bg-tag-red"
-              >
-                Stop
-              </button>
+      <header data-task-header className="border-b border-line px-4">
+        <div className="flex h-12 min-w-0 items-center gap-3">
+          {/* Kiri: project / titik status + judul tugas (klik untuk ganti nama) */}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {detail.project && (
+              <>
+                <Link
+                  to={projectPath(detail.project.id, search)}
+                  title={`Project ${detail.project.name} · workspace ${detail.project.workspaceDir}`}
+                  className="max-w-[9rem] shrink-0 truncate text-xs font-medium text-muted transition-colors hover:text-ink"
+                >
+                  {detail.project.name}
+                </Link>
+                <span aria-hidden="true" className="shrink-0 text-xs text-faint">
+                  /
+                </span>
+              </>
             )}
+            <span
+              data-status-dot
+              title={`${task.id} · ${STATUS_LABEL[task.status]}`}
+              aria-label={`Status: ${STATUS_LABEL[task.status]}`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass(task.status)}`}
+            />
+            {titleDraft === undefined ? (
+              <h2
+                onClick={() => setTitleDraft(task.title)}
+                title={`${task.id} · ${task.title} — klik untuk mengganti nama`}
+                className="min-w-0 cursor-text truncate rounded px-1 py-0.5 text-[13px] font-semibold text-ink hover:bg-hover"
+              >
+                {task.title}
+              </h2>
+            ) : (
+              <input
+                autoFocus
+                value={titleDraft}
+                maxLength={140}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={saveTitle}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveTitle();
+                  if (e.key === "Escape") setTitleDraft(undefined);
+                }}
+                className="min-w-0 flex-1 rounded border border-accent bg-page px-1.5 py-0.5 text-[13px] font-semibold text-ink outline-none"
+              />
+            )}
+            <EngineWarning engine={task.assignments.at(-1)?.engine} />
+          </div>
+
+          {/* Tengah-kanan: segmented view switcher */}
+          <nav
+            aria-label="Tampilan tugas"
+            className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-xs"
+          >
+            {(
+              [
+                ["work", "Kerja"],
+                ["live", "Live"],
+                ["report", "Laporan"],
+                ["docs", "Lampiran"],
+                ["notes", "Catatan"],
+                ["diff", "Diff"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => onTab(value)}
+                className={`flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors ${
+                  tab === value ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+                }`}
+              >
+                {value === "live" && live.active && (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-tag-red-ink" />
+                )}
+                {value === "notes" && detail.hasNotes && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+                <span>{label}</span>
+                {value === "report" && detail.assets.length > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-faint">{detail.assets.length}</span>
+                )}
+                {value === "docs" && detail.docs.length > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-faint">{detail.docs.length}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          {/* Kanan: Tanya · Stop/Review · Setelan (⋯) */}
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
+              type="button"
               onClick={() => setAsking((value) => !value)}
               title="Tanya soal tugas ini tanpa mengganggu percakapan utama (Ctrl+K)"
-              className={`rounded-lg border px-2 py-1 ${
-                asking ? "border-accent bg-accent-soft text-accent-ink" : "border-line-strong text-ink hover:bg-hover"
+              aria-pressed={asking}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                asking ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-hover hover:text-ink"
               }`}
             >
-              Tanya
+              <SparkIcon />
+              <span>Tanya</span>
             </button>
-            <button
-              onClick={() => setReview(true)}
-              className="rounded-lg border border-line-strong px-2 py-1 text-ink hover:bg-hover"
-            >
-              Review
-            </button>
-            {!closed && (
+
+            {busy ? (
               <button
-                onClick={() => confirm("Batalkan tugas ini?") && void api.cancel(task.id).then(onChanged)}
-                className="rounded-lg px-2 py-1 text-muted hover:text-tag-red-ink"
+                type="button"
+                onClick={() => void api.interrupt(task.id).then(onChanged)}
+                title="Hentikan giliran agen (Esc)"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-tag-red-ink/40 bg-tag-red px-2.5 text-xs font-medium text-tag-red-ink transition-colors hover:border-tag-red-ink"
               >
-                Batalkan
+                <span className="h-2 w-2 rounded-[2px] bg-current" aria-hidden="true" />
+                <span>Stop</span>
               </button>
+            ) : (
+              <Button size="xs" onClick={() => setReview(true)} className="px-3">
+                Review
+              </Button>
             )}
+
+            <button
+              type="button"
+              data-task-settings-trigger
+              onClick={() => onTab(nextSettingsTab(tab))}
+              title="Setelan tugas"
+              aria-label="Setelan tugas"
+              aria-pressed={tab === "settings"}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                tab === "settings" ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <DotsHorizontalIcon />
+            </button>
           </div>
         </div>
-        {titleDraft === undefined ? (
-          <h2
-            onClick={() => setTitleDraft(task.title)}
-            title="Klik untuk mengganti nama"
-            className="-mx-1 mt-1 cursor-text truncate rounded px-1 text-sm font-semibold text-ink hover:bg-hover"
-          >
-            {task.title}
-          </h2>
-        ) : (
-          <input
-            autoFocus
-            value={titleDraft}
-            maxLength={140}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={saveTitle}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") saveTitle();
-              if (e.key === "Escape") setTitleDraft(undefined);
-            }}
-            className="-mx-1 mt-1 w-full rounded border border-accent bg-page px-1 text-sm font-semibold text-ink outline-none"
-          />
-        )}
 
         {task.review && (
           <div
-            className={`mt-2 rounded-lg border px-3 py-2 text-xs ${
+            className={`mb-2.5 rounded-lg border px-3 py-2 text-xs ${
               task.review.status === "approved"
                 ? "border-line bg-tag-green text-tag-green-ink"
                 : "border-line bg-tag-yellow text-tag-yellow-ink"
@@ -443,35 +467,6 @@ export function TaskDetail({
             {task.review.comment ? ` — ${task.review.comment}` : ""}
           </div>
         )}
-
-        <nav className="mt-3 flex flex-wrap gap-1 text-xs">
-          {(
-            [
-              ["work", "Kerja"],
-              ["live", "Live"],
-              ["report", `Laporan${detail.assets.length ? ` (${detail.assets.length})` : ""}`],
-              ["docs", `Lampiran${detail.docs.length ? ` (${detail.docs.length})` : ""}`],
-              ["notes", "Catatan"],
-              ["diff", "Perubahan"],
-              ["settings", "Setelan"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => onTab(value)}
-              // Setelan di ujung kanan, terpisah dari tab kerja — seperti Settings di GitHub.
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${value === "settings" ? "ml-auto" : ""} ${
-                tab === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"
-              }`}
-            >
-              {value === "live" && live.active && (
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-tag-red-ink" />
-              )}
-              {value === "notes" && detail.hasNotes && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-              {label}
-            </button>
-          ))}
-        </nav>
       </header>
 
       <div className="min-h-0 flex-1">
@@ -481,6 +476,10 @@ export function TaskDetail({
             task={task}
             roles={roles}
             defaultTargetUrl={targetUrlFor?.(task.projectId)}
+            mode={detail.mode}
+            onChangeMode={(next: AutonomyMode) => void api.setMode(task.id, next).then(onChanged)}
+            contextUsage={liveContext ?? task.assignments.at(-1)?.context}
+            costUsd={task.costUsd}
             onChanged={onChanged}
             events={events}
             status={status}

@@ -4,14 +4,36 @@ import type { SettingsPatch } from "../../server/settings.ts";
 import { useEngines } from "../accounts.ts";
 import { AccountsSection } from "./AccountsSection.tsx";
 import { BotSettings } from "./BotSettings.tsx";
+import { Button } from "./Button.tsx";
+import { Switch } from "./Switch.tsx";
 import { isDesktop } from "../desktop.ts";
 import { permissionState, requestPermission, secureAddresses } from "../notifications.ts";
 
-const NOTIF_LABEL: Array<[keyof SettingsView["notifications"], string]> = [
-  ["approval", "Kartu persetujuan muncul"],
-  ["question", "Agen bertanya"],
-  ["needsReview", "Tugas selesai & perlu dibaca"],
-  ["failed", "Tugas gagal"],
+const NOTIF_ITEMS: Array<{
+  key: keyof SettingsView["notifications"];
+  label: string;
+  description: string;
+}> = [
+  {
+    key: "approval",
+    label: "Kartu persetujuan muncul",
+    description: "Saat agen meminta izin menjalankan perintah atau perubahan penting.",
+  },
+  {
+    key: "question",
+    label: "Agen bertanya",
+    description: "Saat agen membutuhkan jawaban Anda sebelum melanjutkan.",
+  },
+  {
+    key: "needsReview",
+    label: "Tugas selesai & perlu dibaca",
+    description: "Saat hasil tugas siap ditinjau.",
+  },
+  {
+    key: "failed",
+    label: "Tugas gagal",
+    description: "Saat tugas berhenti karena galat.",
+  },
 ];
 
 export function Settings({
@@ -59,24 +81,24 @@ export function Settings({
         <BotSettings roles={roles} settings={settings} engines={engines} saving={saving} save={(patch) => void save(patch)} />
       </div>
 
-      <section className="mt-7">
-        <div className="flex items-center gap-3">
+      <section className="mt-7 pb-6">
+        <div className="flex items-center gap-2.5">
           <h3 className="text-xs uppercase tracking-wide text-muted">{isDesktop ? "Notifikasi desktop" : "Notifikasi browser"}</h3>
           {permission === "granted" ? (
-            <span className="rounded bg-tag-green px-2 py-0.5 text-[11px] text-tag-green-ink">izin diberikan</span>
+            <span className="inline-flex items-center gap-1.5 rounded bg-tag-green px-2 py-0.5 text-[11px] font-medium text-tag-green-ink">
+              <span className="h-1.5 w-1.5 rounded-full bg-tag-green-ink" aria-hidden="true" />
+              Izin diberikan
+            </span>
           ) : permission === "unsupported" ? (
-            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">tidak didukung browser</span>
+            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">Tidak didukung browser</span>
           ) : permission === "insecure" ? (
-            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">butuh alamat aman</span>
+            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">Butuh alamat aman</span>
           ) : permission === "denied" ? (
-            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">diblokir di browser</span>
+            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">Diblokir di browser</span>
           ) : (
-            <button
-              onClick={async () => setPermission(await requestPermission())}
-              className="rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover"
-            >
+            <Button size="xs" onClick={async () => setPermission(await requestPermission())}>
               Izinkan notifikasi
-            </button>
+            </Button>
           )}
         </div>
         {permission === "insecure" && (
@@ -101,29 +123,43 @@ export function Settings({
           </p>
         )}
 
-        <div className="mt-3 space-y-1.5">
-          {NOTIF_LABEL.map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                checked={settings.notifications[key]}
-                onChange={(e) =>
-                  void save({ notifications: { ...settings.notifications, [key]: e.target.checked } })
-                }
-              />
-              {label}
+        <div data-notif-card className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+          {NOTIF_ITEMS.map(({ key, label, description }) => {
+            const id = `notif-${key}`;
+            const checked = settings.notifications[key];
+            return (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-4 px-3.5 py-2.5 transition-colors hover:bg-hover/40"
+              >
+                <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+                  <span className="block text-[13px] font-medium text-ink">{label}</span>
+                  <span className="mt-0.5 block text-xs text-faint">{description}</span>
+                </label>
+                <Switch
+                  id={id}
+                  checked={checked}
+                  disabled={saving}
+                  onChange={(next) => void save({ notifications: { ...settings.notifications, [key]: next } })}
+                />
+              </div>
+            );
+          })}
+
+          <div className="flex items-center justify-between gap-4 bg-sunken/50 px-3.5 py-2.5 transition-colors hover:bg-hover/40">
+            <label htmlFor="notif-onlyWhenHidden" className="min-w-0 flex-1 cursor-pointer">
+              <span className="block text-[13px] font-medium text-ink">Hanya saat AI Team tidak sedang dilihat</span>
+              <span className="mt-0.5 block text-xs text-faint">
+                Kirim notifikasi hanya ketika jendela atau tab sedang tidak aktif.
+              </span>
             </label>
-          ))}
-          <label className="flex items-center gap-2 border-t border-line pt-2 text-sm text-ink">
-            <input
-              type="checkbox"
+            <Switch
+              id="notif-onlyWhenHidden"
               checked={settings.notifications.onlyWhenHidden}
-              onChange={(e) =>
-                void save({ notifications: { ...settings.notifications, onlyWhenHidden: e.target.checked } })
-              }
+              disabled={saving}
+              onChange={(next) => void save({ notifications: { ...settings.notifications, onlyWhenHidden: next } })}
             />
-            Hanya saat AI Team tidak sedang dilihat
-          </label>
+          </div>
         </div>
         <p className="mt-2 text-xs text-faint">
           Jumlah tugas yang menunggu keputusan Anda selalu tampil di judul tab, mis. “(2) AI Team”.

@@ -5,6 +5,7 @@ import { api, type AskDefaults, type AskMessage, type EngineId } from "../api.ts
 import { subscribe } from "../realtime.ts";
 import { NO_STREAM, type Streaming } from "../useTaskThread.ts";
 import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits.tsx";
+import { Button } from "./Button.tsx";
 import { useNow } from "../lib/clock.ts";
 import { EngineModelChip } from "./ChatComposer.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -389,7 +390,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
           {messages.map((message, index) =>
             message.role === "user" ? (
               <div key={`${message.ts}-${index}`} className="flex justify-end">
-                <div className="max-w-[90%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-3 py-2 text-sm text-on-accent">
+                <div className="max-w-[90%] break-words whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-bubble-user-border bg-bubble-user px-3.5 py-2 text-[13.5px] leading-relaxed text-ink">
                   {message.text}
                 </div>
               </div>
@@ -482,17 +483,18 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                 {stopping ? <SpinnerIcon className="h-4 w-4" /> : <StopSquareIcon className="h-4 w-4" />}
               </button>
             ) : (
-              <button
+              <Button
+                shape="pill"
                 onClick={() => void send()}
                 disabled={noEngine || !text.trim()}
                 aria-label="Kirim pertanyaan"
                 title="Kirim (Enter)"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-faint"
+                className="h-8 w-8 disabled:bg-hover disabled:text-faint disabled:opacity-100"
               >
                 <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-4 w-4">
                   <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-              </button>
+              </Button>
             )}
           </div>
         </div>

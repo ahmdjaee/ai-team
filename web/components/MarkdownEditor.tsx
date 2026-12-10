@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { renderMarkdown } from "../markdown.ts";
+import { Button } from "./Button.tsx";
 
 export type EditorView = "write" | "preview";
 
@@ -82,13 +83,9 @@ export function MarkdownEditor({
           </span>
         )}
         <p className="min-w-0 flex-1 basis-40 text-xs text-muted">{note}</p>
-        <button
-          onClick={() => void save()}
-          disabled={saving || !dirty}
-          className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-        >
+        <Button onClick={() => void save()} disabled={saving || !dirty}>
           {saving ? "Menyimpan…" : dirty ? "Simpan" : "Tersimpan"}
-        </button>
+        </Button>
       </div>
 
       {view === "write" ? (

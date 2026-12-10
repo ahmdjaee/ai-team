@@ -225,7 +225,12 @@ export function Select({
     if (!event.ctrlKey && !event.metaKey && !event.altKey && typeahead(key)) event.preventDefault();
   };
 
-  const pad = size === "sm" ? "px-2 py-0.5 text-[11px]" : size === "lg" ? "px-3 py-2 text-[13px] font-medium" : "px-2 py-1 text-xs";
+  const pad =
+    size === "sm"
+      ? "h-7 rounded-md px-2 text-[11px]"
+      : size === "lg"
+        ? "h-9 rounded-lg px-3 text-[13px] font-medium"
+        : "h-8 rounded-lg px-2.5 text-xs";
   const itemText = size === "lg" ? "text-[13px]" : "text-xs";
   const listId = `${id}-list`;
   const optionId = (index: number) => `${id}-option-${index}`;
@@ -249,16 +254,26 @@ export function Select({
             ? `inline-flex min-w-0 items-center gap-1.5 rounded-full text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 ${
                 open ? "bg-hover" : ""
               } ${className}`
-            : `inline-flex min-w-0 items-center gap-1.5 rounded-lg border bg-page text-left outline-none disabled:opacity-40 ${
+            : `group inline-flex min-w-0 items-center gap-2 border bg-raised text-left shadow-xs outline-none transition-colors disabled:opacity-40 ${
                 muted ? "text-muted" : "text-ink"
-              } ${pad} ${open ? "border-accent" : "border-line hover:border-line-strong focus-visible:border-accent"} ${className}`
+              } ${pad} ${
+                open
+                  ? "border-line-strong bg-hover/60 ring-2 ring-line-strong/40"
+                  : "border-line hover:border-line-strong hover:bg-hover/50 focus-visible:border-line-strong focus-visible:ring-2 focus-visible:ring-line-strong/40"
+              } ${className}`
         }
       >
         {triggerContent ?? (
           <span className={`min-w-0 flex-1 truncate ${selected ? "" : "text-muted"}`}>{selected?.label ?? placeholder}</span>
         )}
-        <svg viewBox="0 0 12 12" aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}>
-          <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        <svg
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+          className={`shrink-0 transition-transform ${
+            variant === "chip" ? "h-2.5 w-2.5 text-muted" : "h-3 w-3 text-faint group-hover:text-muted"
+          } ${open ? "rotate-180" : ""}`}
+        >
+          <path d="M3 4.75 6 7.75l3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
 
@@ -283,8 +298,8 @@ export function Select({
               maxHeight: position?.maxHeight ?? MAX_HEIGHT,
               visibility: position ? "visible" : "hidden",
             }}
-            className={`z-50 overflow-y-auto rounded-xl border border-line bg-raised shadow-2xl outline-none ${
-              variant === "chip" ? "p-1.5" : "w-max py-1"
+            className={`z-50 overflow-y-auto rounded-xl border border-line-strong/80 bg-raised shadow-2xl shadow-black/25 outline-none ${
+              variant === "chip" ? "p-1.5" : "w-max p-1"
             }`}
           >
             {options.map((option, index) => {
@@ -346,15 +361,26 @@ export function Select({
                   onMouseDown={(event) => event.preventDefault()}
                   onMouseMove={() => option.disabled || active === index || setActive(index)}
                   onClick={() => pick(index)}
-                  className={`flex cursor-default items-start gap-2 px-3 py-1.5 ${
+                  className={`flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition-colors ${
                     option.disabled ? "opacity-40" : index === active ? "bg-hover" : ""
                   }`}
                 >
-                  <span className={`w-3 shrink-0 text-xs ${isSelected ? "text-accent-ink" : "text-transparent"}`}>✓</span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block truncate ${itemText} text-ink ${isSelected ? "font-medium" : ""}`}>{option.label}</span>
-                    {option.description && <span className="line-clamp-2 block text-[10px] text-faint">{option.description}</span>}
+                    <span className={`block truncate ${itemText} ${isSelected ? "font-medium text-ink" : "text-ink/90"}`}>
+                      {option.label}
+                    </span>
+                    {option.description && (
+                      <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-muted">{option.description}</span>
+                    )}
                   </span>
+                  <svg
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 shrink-0 ${isSelected ? "text-ink" : "text-transparent"}`}
+                  >
+                    <path d="M2.5 6.2 5 8.7 9.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </div>
               );
             })}

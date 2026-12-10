@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.ts";
+import { Button } from "./Button.tsx";
 
 /** Project baru: hanya nama yang wajib; target & workspace bisa diisi belakangan di halaman Project. */
 export function NewProjectDialog({
@@ -85,13 +86,9 @@ export function NewProjectDialog({
           <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink">
             Batal
           </button>
-          <button
-            onClick={() => void submit()}
-            disabled={sending || !name.trim()}
-            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-40"
-          >
+          <Button onClick={() => void submit()} disabled={sending || !name.trim()}>
             {sending ? "Membuat…" : "Buat project"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

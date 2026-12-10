@@ -188,9 +188,9 @@ export function Combobox({
             ? `inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1.5 text-left text-[13px] text-muted outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:hover:bg-transparent ${
                 open ? "bg-hover text-ink" : ""
               }`
-            : `flex w-full items-center gap-1.5 rounded-lg border border-line bg-page ${pad} text-left ${
+            : `flex w-full items-center gap-1.5 rounded-lg border border-line bg-raised ${pad} text-left ${
                 compact ? "text-xs" : "text-sm"
-              } text-ink hover:border-line-strong disabled:opacity-40`
+              } text-ink transition-colors hover:border-line-strong disabled:opacity-40`
         }
       >
         {triggerContent ?? (
@@ -203,13 +203,9 @@ export function Combobox({
             )}
           </>
         )}
-        {chip ? (
-          <svg viewBox="0 0 12 12" aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 text-faint transition-transform ${open ? "rotate-180" : ""}`}>
-            <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        ) : (
-          <span className="shrink-0 text-muted">▾</span>
-        )}
+        <svg viewBox="0 0 12 12" aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 text-faint transition-transform ${open ? "rotate-180" : ""}`}>
+          <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
 
       {open && (

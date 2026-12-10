@@ -36,6 +36,30 @@ export function openExternal(url: string): Promise<boolean> {
   return call("browse", { url });
 }
 
+export type NativeClipboardImage = { name: string; mime: string; dataBase64: string };
+
+/**
+ * Baca gambar langsung dari clipboard sistem lewat Tauri (`wl-paste`/`xclip`).
+ * Mengembalikan `null` kalau bukan di desktop, perintah belum tersedia, atau clipboard bukan gambar.
+ */
+export async function readNativeClipboardImage(): Promise<NativeClipboardImage | null> {
+  const invoke = invoker();
+  if (!invoke) return null;
+  try {
+    const result = (await invoke("read_clipboard_image")) as NativeClipboardImage | null | undefined;
+    if (!result || !result.dataBase64 || !result.mime) return null;
+    return result;
+  } catch (error) {
+    console.warn("desktop: read_clipboard_image gagal", error);
+    return null;
+  }
+}
+
+/** Tulis gambar (base64) ke clipboard sistem lewat Tauri (`wl-copy`/`xclip`). */
+export function writeNativeClipboardImage(dataBase64: string, mime: string): Promise<boolean> {
+  return call("write_clipboard_image", { dataBase64, mime });
+}
+
 /**
  * Webview hanya punya satu halaman: tautan `target="_blank"` dan tautan ke situs lain dibuka di
  * browser sistem supaya jendela aplikasi tidak berpindah halaman.

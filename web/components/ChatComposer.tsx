@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ROLE_SHORT, api, type EngineId, type EngineInfo, type RoleId, type RoleInfo, type SettingsView } from "../api.ts";
+import { extractClipboardFiles, readImageFromClipboard, shouldFallbackToNativePaste } from "../lib/clipboard.ts";
 import { ENGINE_SHORT, botDefaultModel, modelName, usableEngine, useEngines } from "./EnginePicker.tsx";
 import { Combobox, type ComboOption } from "./Combobox.tsx";
+import { Button } from "./Button.tsx";
 import { SpinnerIcon } from "./ChatBits.tsx";
 import { Select } from "./Select.tsx";
 
@@ -483,6 +485,10 @@ export function ComposerCard({
   const [mention, setMention] = useState<Mention>();
   const [active, setActive] = useState(0);
   const caretAfter = useRef<number | undefined>(undefined);
+  // WebKitGTK di desktop Linux bisa menelan Ctrl+V tanpa memicu `onPaste` saat clipboard hanya berisi gambar.
+  const pasteHandled = useRef(false);
+  const pasteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pasteTimer.current), []);
 
   const matches = useMemo(() => {
     if (!mention) return [];
@@ -684,13 +690,36 @@ export function ComposerCard({
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               onSend();
+              return;
+            }
+            // Cadangan untuk WebKitGTK desktop: kalau Ctrl/Cmd+V tidak memicu event paste sama sekali
+            // (khas clipboard hanya gambar tanpa text/plain), baca gambar lewat jembatan native / Clipboard API.
+            if (canSend && !sending && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "v") {
+              pasteHandled.current = false;
+              clearTimeout(pasteTimer.current);
+              pasteTimer.current = setTimeout(() => {
+                if (pasteHandled.current) return;
+                void readImageFromClipboard().then((file) => {
+                  if (file) onAddFiles([file]);
+                });
+              }, 50);
             }
           }}
           onPaste={(e) => {
+            pasteHandled.current = true;
+            clearTimeout(pasteTimer.current);
             // Screenshot atau berkas dari clipboard jadi lampiran; teks biasa ditempel seperti biasa.
-            if (e.clipboardData.files.length === 0) return;
-            e.preventDefault();
-            onAddFiles([...e.clipboardData.files]);
+            const files = extractClipboardFiles(e.clipboardData);
+            if (files.length > 0) {
+              e.preventDefault();
+              onAddFiles(files);
+              return;
+            }
+            if (shouldFallbackToNativePaste(e.clipboardData)) {
+              void readImageFromClipboard().then((file) => {
+                if (file) onAddFiles([file]);
+              });
+            }
           }}
           rows={1}
           disabled={!canSend}
@@ -730,14 +759,15 @@ export function ComposerCard({
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {toolbarRight}
-            <button
+            <Button
+              shape="pill"
               onClick={onSend}
               disabled={!canSubmit}
               aria-label={sendLabel}
               aria-busy={sending || undefined}
               title={sending ? "Mengirim…" : (sendTitle ?? sendLabel)}
-              className={`flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover ${
-                sending ? "disabled:bg-accent-soft disabled:text-accent-ink" : "disabled:bg-hover disabled:text-faint"
+              className={`h-8 disabled:opacity-100 ${
+                sending ? "disabled:bg-hover disabled:text-ink" : "disabled:bg-hover disabled:text-faint"
               } ${sendText ? "pl-3.5 pr-3 text-[13px] font-semibold" : "w-8"}`}
             >
               {sending ? (
@@ -755,7 +785,7 @@ export function ComposerCard({
                   <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               )}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

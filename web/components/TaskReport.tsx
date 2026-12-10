@@ -14,6 +14,7 @@ import {
   type TaskUnlinkedFinding,
 } from "../api.ts";
 import { renderMarkdown } from "../markdown.ts";
+import { copyImageFromUrl } from "../lib/clipboard.ts";
 import { subscribe } from "../realtime.ts";
 import { SEVERITY_STYLE, STATUS_STYLE } from "./ProjectReport.tsx";
 
@@ -327,6 +328,27 @@ function EvidenceCaption({ item, className }: { item: EvidenceItem; className: s
   );
 }
 
+function CopyEvidenceButton({ src }: { src: string }) {
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void copyImageFromUrl(src).then((ok) => {
+          setState(ok ? "done" : "error");
+          setTimeout(() => setState("idle"), 1600);
+        });
+      }}
+      title="Salin gambar ke clipboard"
+      className="absolute top-1.5 right-1.5 rounded-md border border-line-strong bg-raised/90 px-2 py-0.5 text-[10.5px] font-medium text-ink opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-hover"
+    >
+      {state === "done" ? "Tersalin" : state === "error" ? "Gagal" : "Salin gambar"}
+    </button>
+  );
+}
+
 /** Gambar bukti: grid ringkas, atau list penuh seperti gambar di dalam temuan. */
 function EvidenceGallery({ items, taskId, mode }: { items: EvidenceItem[]; taskId: string; mode: EvidenceView }) {
   const url = (name: string): string => `/api/tasks/${encodeURIComponent(taskId)}/assets/${encodeURIComponent(name)}`;
@@ -334,17 +356,13 @@ function EvidenceGallery({ items, taskId, mode }: { items: EvidenceItem[]; taskI
     return (
       <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-3">
         {items.map((item) => (
-          <a
-            key={item.name}
-            href={url(item.name)}
-            target="_blank"
-            rel="noreferrer"
-            data-evidence-item={item.name}
-            className="block overflow-hidden rounded-lg border border-line"
-          >
-            <img src={url(item.name)} alt={item.name} loading="lazy" className="h-32 w-full object-cover object-top" />
-            <EvidenceCaption item={item} className="px-2 py-1" />
-          </a>
+          <div key={item.name} className="group relative overflow-hidden rounded-lg border border-line">
+            <a href={url(item.name)} target="_blank" rel="noreferrer" data-evidence-item={item.name} className="block">
+              <img src={url(item.name)} alt={item.name} loading="lazy" className="h-32 w-full object-cover object-top" />
+              <EvidenceCaption item={item} className="px-2 py-1" />
+            </a>
+            <CopyEvidenceButton src={url(item.name)} />
+          </div>
         ))}
       </div>
     );
@@ -352,15 +370,18 @@ function EvidenceGallery({ items, taskId, mode }: { items: EvidenceItem[]; taskI
   return (
     <div className="mt-2 space-y-4">
       {items.map((item) => (
-        <a key={item.name} href={url(item.name)} target="_blank" rel="noreferrer" data-evidence-item={item.name} className="block">
-          <img
-            src={url(item.name)}
-            alt={item.name}
-            loading="lazy"
-            className="block h-auto max-w-full cursor-zoom-in rounded-lg border border-line"
-          />
-          <EvidenceCaption item={item} className="mt-1" />
-        </a>
+        <div key={item.name} className="group relative inline-block max-w-full">
+          <a href={url(item.name)} target="_blank" rel="noreferrer" data-evidence-item={item.name} className="block">
+            <img
+              src={url(item.name)}
+              alt={item.name}
+              loading="lazy"
+              className="block h-auto max-w-full cursor-zoom-in rounded-lg border border-line"
+            />
+            <EvidenceCaption item={item} className="mt-1" />
+          </a>
+          <CopyEvidenceButton src={url(item.name)} />
+        </div>
       ))}
     </div>
   );

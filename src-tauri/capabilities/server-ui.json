@@ -7,5 +7,5 @@
     "urls": ["http://127.0.0.1:*", "http://localhost:*", "http://ai-team.localhost"]
   },
   "windows": ["main"],
-  "permissions": ["allow-notify", "allow-browse"]
+  "permissions": ["allow-notify", "allow-browse", "allow-read-clipboard-image", "allow-write-clipboard-image"]
 }
