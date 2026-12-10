@@ -173,11 +173,14 @@ export const TaskList = memo(function TaskList({
               key={tab.id}
               type="button"
               onClick={() => onSelectStatusTab(tab.id)}
-              className={`inline-flex items-center py-0.5 text-[11px] leading-4 transition-colors ${
+              className={`inline-flex items-center gap-1 py-0.5 text-[11px] leading-4 transition-colors ${
                 active ? "font-semibold text-ink" : "text-faint hover:text-muted"
               }`}
             >
-              {tab.label}
+              {tab.id === "active" && groups.active.length > 0 && (
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-live-dot" aria-hidden="true" />
+              )}
+              <span>{tab.label}</span>
             </button>
           );
         })}

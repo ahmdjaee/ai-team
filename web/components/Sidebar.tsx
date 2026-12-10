@@ -299,73 +299,81 @@ export function Sidebar({
         </div>
       ) : (
         <>
-          {/* Area atas tenang: wordmark + ghost search/collapse + 1 tombol primary "+ Tugas baru" */}
-          <div className="space-y-2.5 px-3 pt-3 pb-2">
-            <div className="flex items-center gap-1.5 px-0.5">
-              <h1 className="text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
-              <div className="ml-auto flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={onOpenPalette}
-                  title="Cari tugas, ganti project, atau aksi cepat (Ctrl+P)"
-                  aria-label="Buka pencarian cepat"
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-faint transition-colors hover:bg-hover hover:text-ink"
-                >
-                  <SearchIcon className="h-3 w-3" />
-                  <span className="font-mono text-[10.5px]">⌘P</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  title="Lipat sidebar (Ctrl+B)"
-                  aria-label="Lipat sidebar"
-                  className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
-                >
-                  <DoubleLeftIcon className="h-3 w-3" />
-                </button>
-              </div>
+          {/* Baris atas 48px (sejajar header kanan): wordmark + ⌘P + tombol primary "+" + lipat */}
+          <div data-sidebar-topbar className="flex h-[49px] shrink-0 items-center gap-1.5 border-b border-line px-3">
+            <h1 className="text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
+            <div className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onOpenPalette}
+                title="Cari tugas, ganti project, atau aksi cepat (Ctrl+P)"
+                aria-label="Buka pencarian cepat"
+                className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-faint transition-colors hover:bg-hover hover:text-ink"
+              >
+                <SearchIcon className="h-3 w-3" />
+                <span className="font-mono text-[10.5px]">⌘P</span>
+              </button>
+              <Button
+                size="xs"
+                onClick={onNewTask}
+                disabled={Boolean(newTaskBlocked)}
+                title={newTaskBlocked ?? "Tugas baru"}
+                aria-label="Tugas baru"
+                className="!h-6 !w-6 !p-0"
+              >
+                <PlusIcon className="h-3 w-3" />
+              </Button>
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title="Lipat sidebar (Ctrl+B)"
+                aria-label="Lipat sidebar"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+              >
+                <DoubleLeftIcon className="h-3 w-3" />
+              </button>
             </div>
-
-            <Button
-              size="sm"
-              onClick={onNewTask}
-              disabled={Boolean(newTaskBlocked)}
-              title={newTaskBlocked}
-              className="w-full"
-            >
-              <PlusIcon className="h-2.5 w-2.5" />
-              <span>Tugas baru</span>
-            </Button>
           </div>
 
-          {/* Navigasi global tenang (ikon monokrom + angka ringkas, 1 divider tipis di bawah) */}
-          <nav aria-label="Navigasi utama" className="space-y-0.5 border-b border-line px-2 pt-0.5 pb-2.5">
+          {/* Navigasi global 1 baris ringkas: Masuk · Aktif · Memori */}
+          <nav
+            data-sidebar-nav
+            aria-label="Navigasi utama"
+            className="grid shrink-0 grid-cols-3 gap-1 border-b border-line px-2 py-1.5"
+          >
             <button
               type="button"
               onClick={() => onNavigatePage("/inbox")}
-              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+              title="Kotak Masuk"
+              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors ${
                 pathname === "/inbox" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
               }`}
             >
-              <InboxIcon className={`h-3.5 w-3.5 ${pathname === "/inbox" ? "text-ink" : "text-faint"}`} />
-              <span className="min-w-0 flex-1 truncate">Kotak Masuk</span>
+              <span className="truncate">Masuk</span>
               {attentionCount > 0 && (
-                <span className="font-mono text-[11px] font-medium text-tag-yellow-ink">{attentionCount}</span>
+                <span className="shrink-0 font-mono text-[10.5px] font-medium tabular-nums text-tag-yellow-ink">
+                  {attentionCount > 99 ? "99+" : attentionCount}
+                </span>
               )}
             </button>
 
             <button
               type="button"
               onClick={() => onNavigatePage("/active")}
-              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+              title={activeCount > 0 ? `Sedang Berjalan (${activeCount} aktif)` : "Sedang Berjalan"}
+              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors ${
                 pathname === "/active" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
               }`}
             >
-              <ActivityIcon className={`h-3.5 w-3.5 ${pathname === "/active" ? "text-ink" : "text-faint"}`} />
-              <span className="min-w-0 flex-1 truncate">Sedang Berjalan</span>
               {activeCount > 0 && (
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-tag-red-ink">
-                  <span className="h-1.5 w-1.5 rounded-full bg-tag-red-ink" />
+                <span data-active-dot className="relative flex h-2 w-2 shrink-0 items-center justify-center" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-live-dot opacity-60" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-live-dot" />
+                </span>
+              )}
+              <span className="truncate">Aktif</span>
+              {activeCount > 0 && (
+                <span className="shrink-0 font-mono text-[10.5px] font-medium tabular-nums text-tag-red-ink">
                   {activeCount}
                 </span>
               )}
@@ -374,12 +382,12 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => onNavigatePage("/memory")}
-              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+              title="Memori Global"
+              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors ${
                 pathname === "/memory" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
               }`}
             >
-              <BookIcon className={`h-3.5 w-3.5 ${pathname === "/memory" ? "text-ink" : "text-faint"}`} />
-              <span className="min-w-0 flex-1 truncate">Memori Global</span>
+              <span className="truncate">Memori</span>
             </button>
           </nav>
 

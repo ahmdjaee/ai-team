@@ -2,10 +2,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { ProjectInfo } from "../api.ts";
 import { projectPath } from "../routes.tsx";
 import { Combobox, type ComboOption } from "./Combobox.tsx";
-import { FolderIcon } from "./SidebarIcons.tsx";
+import { FolderIcon, PlusIcon } from "./SidebarIcons.tsx";
 
 /**
- * Pemilih project Opsi D: header tenang (`PROJECT  ···  Hub · + Baru`) + 1 Select/Combobox penuh.
+ * Pemilih project 1 baris ringkas: `[ 📁 Project ▾ ] [ Hub ] [ + ]`.
  * Pilihannya disimpan di alamat (`?project=…`) oleh pemanggil, jadi tahan refresh.
  */
 export function ProjectPicker({
@@ -40,41 +40,10 @@ export function ProjectPicker({
   ];
 
   return (
-    <div className="px-3 pt-2.5 pb-1">
-      <div className="mb-1.5 flex items-center gap-2 px-0.5">
-        <span className="font-mono text-[10px] font-semibold tracking-wider text-faint">PROJECT</span>
-        <div className="ml-auto flex items-center gap-1.5 text-[11px]">
-          {targetHub && (
-            <>
-              <Link
-                to={projectPath(targetHub.id, search)}
-                title={`Buka Hub ${targetHub.name}`}
-                aria-label={`Buka Hub project ${targetHub.name}`}
-                className={`transition-colors ${
-                  hubActive ? "font-semibold text-ink" : "font-medium text-muted hover:text-ink"
-                }`}
-              >
-                Hub
-              </Link>
-              <span className="text-line-strong" aria-hidden="true">
-                ·
-              </span>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={onCreate}
-            title="Buat project baru"
-            className="font-medium text-muted transition-colors hover:text-ink"
-          >
-            + Baru
-          </button>
-        </div>
-      </div>
-
+    <div data-project-picker className="flex shrink-0 items-center gap-1.5 px-2.5 pt-2 pb-1">
       <Combobox
         compact
-        className="w-full"
+        className="min-w-0 flex-1"
         value={value}
         options={options}
         onChange={onChange}
@@ -83,14 +52,37 @@ export function ProjectPicker({
         emptyText="Tidak ada project yang cocok."
         action={{ label: "+ Project baru…", onSelect: onCreate }}
         trigger={
-          <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
-            <FolderIcon className="h-3.5 w-3.5 text-muted" />
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <FolderIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
             <span className="min-w-0 flex-1 truncate font-medium text-ink">
               {active ? (active.archived ? `${active.name} (arsip)` : active.name) : "Semua project"}
             </span>
           </span>
         }
       />
+      {targetHub && (
+        <Link
+          to={projectPath(targetHub.id, search)}
+          title={`Buka Hub ${targetHub.name}`}
+          aria-label={`Buka Hub project ${targetHub.name}`}
+          className={`inline-flex h-[30px] shrink-0 items-center rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+            hubActive
+              ? "border-line-strong bg-hover text-ink"
+              : "border-line bg-raised text-muted hover:border-line-strong hover:text-ink"
+          }`}
+        >
+          Hub
+        </Link>
+      )}
+      <button
+        type="button"
+        onClick={onCreate}
+        title="Buat project baru"
+        aria-label="Buat project baru"
+        className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-muted transition-colors hover:border-line-strong hover:text-ink"
+      >
+        <PlusIcon className="h-3 w-3" />
+      </button>
     </div>
   );
 }

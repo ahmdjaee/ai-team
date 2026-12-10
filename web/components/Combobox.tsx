@@ -163,7 +163,7 @@ export function Combobox({
     }
   };
 
-  const pad = compact ? "px-2 py-1" : "px-3 py-2";
+  const pad = compact ? "h-[30px] px-2" : "px-3 py-2";
   const chip = variant === "chip";
 
   return (

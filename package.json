@@ -20,6 +20,8 @@
     "check:approvals": "bun scripts/check-approvals.ts",
     "check:activity": "bun scripts/check-activity.ts",
     "check:thread-items": "bun scripts/check-thread-items.ts",
+    "check:thread-scroll": "bun scripts/check-thread-scroll.ts",
+    "check:text-quote": "bun scripts/check-text-quote.ts",
     "check:escape-stop": "bun scripts/check-escape-stop.ts",
     "check:sidebar": "bun scripts/check-sidebar.ts",
     "check:task-header": "bun scripts/check-task-header.ts",

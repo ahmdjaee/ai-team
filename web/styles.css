@@ -55,11 +55,14 @@
   --tag-green-ink: #2a6b43;
   --tag-red-bg: #fdebec;
   --tag-red-ink: #b1322e;
+  --live-dot: #dc2626;
   --tag-purple-bg: #f4f0f7;
   --tag-purple-ink: #6b3fa0;
 
   --scrim: rgba(15, 15, 15, 0.5);
   --code-ink: #c4554d;
+  --selection-bg: rgba(35, 131, 226, 0.28);
+  --selection-ink: #1a1917;
   color-scheme: light;
 }
 
@@ -98,11 +101,14 @@
     --tag-green-ink: #8fc9a4;
     --tag-red-bg: #3b1d1d;
     --tag-red-ink: #ef9a97;
+    --live-dot: #ef4444;
     --tag-purple-bg: #2c2040;
     --tag-purple-ink: #c9a8ef;
 
     --scrim: rgba(0, 0, 0, 0.62);
     --code-ink: #e78e86;
+    --selection-bg: rgba(77, 166, 255, 0.42);
+    --selection-ink: #ffffff;
     color-scheme: dark;
   }
 }
@@ -141,11 +147,14 @@
   --tag-green-ink: #8fc9a4;
   --tag-red-bg: #3b1d1d;
   --tag-red-ink: #ef9a97;
+  --live-dot: #ef4444;
   --tag-purple-bg: #2c2040;
   --tag-purple-ink: #c9a8ef;
 
   --scrim: rgba(0, 0, 0, 0.62);
   --code-ink: #e78e86;
+  --selection-bg: rgba(77, 166, 255, 0.42);
+  --selection-ink: #ffffff;
   color-scheme: dark;
 }
 
@@ -186,6 +195,7 @@
   --color-tag-green-ink: var(--tag-green-ink);
   --color-tag-red: var(--tag-red-bg);
   --color-tag-red-ink: var(--tag-red-ink);
+  --color-live-dot: var(--live-dot);
   --color-tag-purple: var(--tag-purple-bg);
   --color-tag-purple-ink: var(--tag-purple-ink);
 
@@ -206,7 +216,8 @@ body {
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection-bg);
+  color: var(--selection-ink);
 }
 
 /* Scrollbar ikut tenang seperti Notion */
@@ -235,12 +246,8 @@ body {
 .markdown > .contents:first-child > :first-child { margin-top: 0; }
 .markdown > .contents:last-child > :last-child { margin-bottom: 0; }
 
-/* Thread panjang (ribuan baris, mis. T-015): baris di luar layar tidak di-layout/paint. `auto` mengingat
-   tinggi terakhir yang sudah dirender, jadi scroll dan "ikut turun" tetap stabil. */
-.thread-rows > * {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 48px;
-}
+/* Thread sudah dipaginasi per 300 event di useTaskThread; hindari `content-visibility: auto` pada grup
+   turn besar karena tinggi taksiran 48px vs tinggi asli ribuan piksel membuat scrollbar melompat saat digulir naik. */
 
 /* Chat: kartu status, blok berpikir live, dan kartu tool masuk dengan lembut, bukan muncul mendadak. */
 .chat-in { animation: chat-in 160ms ease-out both; }

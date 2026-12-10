@@ -7,6 +7,7 @@ import { NO_STREAM, type Streaming } from "../useTaskThread.ts";
 import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits.tsx";
 import { Button } from "./Button.tsx";
 import { useNow } from "../lib/clock.ts";
+import { RE_STICK_THRESHOLD, nextStickState } from "../lib/thread-scroll.ts";
 import { EngineModelChip } from "./ChatComposer.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ENGINE_SHORT, modelName, usableEngine, useEngines } from "./EnginePicker.tsx";
@@ -234,18 +235,53 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
   // Ikut turun hanya kalau Anda memang sedang di dasar — membaca jawaban lama tidak boleh ditarik ke bawah.
   const viewport = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const holding = useRef(false);
+  const prevScrollTop = useRef(0);
   const onScroll = () => {
     const el = viewport.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+    if (!el) return;
+    const next = nextStickState({
+      metrics: { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight },
+      prevScrollTop: prevScrollTop.current,
+      prevStick: stick.current,
+      holding: holding.current,
+    });
+    prevScrollTop.current = el.scrollTop;
+    stick.current = next.stick;
   };
-  // Dipaku ke dasar sebelum paint setiap render (jawaban mengalir, status, error) selama Anda di dasar, juga saat
-  // tinggi isi berubah tanpa render (panel dilebarkan, blok berpikir dibuka).
+  useEffect(() => {
+    const release = () => {
+      if (!holding.current) return;
+      holding.current = false;
+      const el = viewport.current;
+      if (el && Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight) <= RE_STICK_THRESHOLD) {
+        stick.current = true;
+      }
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("mouseup", release);
+    window.addEventListener("touchend", release);
+    window.addEventListener("touchcancel", release);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("mouseup", release);
+      window.removeEventListener("touchend", release);
+      window.removeEventListener("touchcancel", release);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
+  // Dipaku ke dasar sebelum paint saat jawaban mengalir/berubah selama Anda di dasar & tidak menahan scrollbar.
   const content = useRef<HTMLDivElement>(null);
   const pin = () => {
     const el = viewport.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !stick.current || holding.current) return;
+    el.scrollTop = el.scrollHeight;
+    prevScrollTop.current = el.scrollTop;
   };
-  useLayoutEffect(pin);
+  useLayoutEffect(pin, [taskId, messages.length, streaming.text, streaming.thinking, busy, error]);
   useEffect(() => {
     const observer = new ResizeObserver(pin);
     if (viewport.current) observer.observe(viewport.current);
@@ -361,7 +397,20 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         server dimulai ulang.
       </p>
 
-      <div ref={viewport} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={viewport}
+        onScroll={onScroll}
+        onWheel={(e) => {
+          if (e.deltaY < 0) stick.current = false;
+        }}
+        onPointerDown={() => {
+          holding.current = true;
+        }}
+        onTouchStart={() => {
+          holding.current = true;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         <div ref={content} className="space-y-3 px-4 py-3">
           {messages.length === 0 && !streaming.text && !busy && (
             <div data-ask-empty className="pt-2">

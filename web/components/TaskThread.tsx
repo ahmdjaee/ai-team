@@ -1,8 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { deriveActivity, formatElapsed, formatTokens, showThreadActivity, type Activity } from "../activity.ts";
 import { copyImageFromUrl } from "../lib/clipboard.ts";
 import { useNow } from "../lib/clock.ts";
 import { formatComposerTelemetry } from "../lib/task-header.ts";
+import { appendQuoteToDraft, computeSelectionPopover } from "../lib/text-quote.ts";
+import { RE_STICK_THRESHOLD, nextStickState, restorePrependScrollTop } from "../lib/thread-scroll.ts";
 import {
   MODE_LABEL,
   MODE_NOTE,
@@ -488,46 +491,89 @@ export function TaskThread({
   const usesBrowser = roles.find((item) => item.id === choice.role)?.usesBrowser ?? false;
   // Boleh ikut turun atau tidak — di ref supaya efek di bawah tidak membaca nilai basi.
   const stick = useRef(true);
+  const holding = useRef(false);
+  const prevScrollTop = useRef(0);
+  const prevScrollHeight = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
   const [hasNew, setHasNew] = useState(false);
-  // Seq event terakhir, bukan panjang array: memuat event lama (prepend) bukan "pesan baru".
+  const [selectionQuote, setSelectionQuote] = useState<{ text: string; left: number; top: number } | null>(null);
+  // Seq event paling awal & akhir: prepend riwayat lama menurunkan `headSeq`, pesan baru menaikkan `tailSeq`.
+  const headSeq = events.length > 0 ? events[0]!.seq : 0;
   const tailSeq = events.length > 0 ? events[events.length - 1]!.seq : 0;
+  const prevTaskId = useRef(taskId);
+  const prevHeadSeq = useRef(headSeq);
   const lastTail = useRef(tailSeq);
 
-  // Toleransi supaya "hampir di dasar" tetap dihitung sedang mengikuti.
-  const NEAR_BOTTOM = 80;
   // Jarak dari atas tempat riwayat lama mulai dimuat, sebelum Anda benar-benar sampai di ujung.
   const LOAD_OLDER_THRESHOLD = 200;
   // Event scroll datang beruntun sebelum `loadingOlder` sempat berubah: cegah permintaan ganda.
   const fetchingOlder = useRef(false);
 
+  const releaseHold = () => {
+    if (!holding.current) return;
+    holding.current = false;
+    const el = viewport.current;
+    if (!el) return;
+    const distance = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
+    if (distance <= RE_STICK_THRESHOLD) {
+      stick.current = true;
+      setAtBottom(true);
+      setHasNew(false);
+    }
+  };
+
+  useEffect(() => {
+    window.addEventListener("pointerup", releaseHold);
+    window.addEventListener("pointercancel", releaseHold);
+    window.addEventListener("mouseup", releaseHold);
+    window.addEventListener("touchend", releaseHold);
+    window.addEventListener("touchcancel", releaseHold);
+    window.addEventListener("blur", releaseHold);
+    return () => {
+      window.removeEventListener("pointerup", releaseHold);
+      window.removeEventListener("pointercancel", releaseHold);
+      window.removeEventListener("mouseup", releaseHold);
+      window.removeEventListener("touchend", releaseHold);
+      window.removeEventListener("touchcancel", releaseHold);
+      window.removeEventListener("blur", releaseHold);
+    };
+  }, []);
+
   const onScroll = () => {
     const el = viewport.current;
     if (!el) return;
-    const bottomNow = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM;
-    stick.current = bottomNow;
-    setAtBottom(bottomNow);
-    if (bottomNow) setHasNew(false);
+    setSelectionQuote(null);
+    const next = nextStickState({
+      metrics: { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight },
+      prevScrollTop: prevScrollTop.current,
+      prevStick: stick.current,
+      holding: holding.current,
+    });
+    prevScrollTop.current = el.scrollTop;
+    prevScrollHeight.current = el.scrollHeight;
+    stick.current = next.stick;
+    setAtBottom(next.atBottom);
+    if (next.stick) setHasNew(false);
     // Hanya dipicu oleh guliran Anda — kalau gagal, guliran berikutnya yang mencoba lagi.
     if (hasMore && !loadingOlder && el.scrollTop < LOAD_OLDER_THRESHOLD) void loadOlder();
   };
 
-  /** Paku ke dasar, langsung (tanpa animasi): dipanggil sebelum paint, jadi isi baru tidak pernah terlihat melompat. */
+  /** Paku ke dasar, langsung (tanpa animasi): dipanggil sebelum paint hanya bila pengguna sedang mengikuti & tidak sedang menahan scrollbar. */
   const pin = () => {
     const el = viewport.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !stick.current || holding.current) return;
+    el.scrollTop = el.scrollHeight;
+    prevScrollTop.current = el.scrollTop;
+    prevScrollHeight.current = el.scrollHeight;
   };
 
   const jumpToBottom = (behavior: ScrollBehavior = "smooth") => {
+    holding.current = false;
     stick.current = true;
     setHasNew(false);
     setAtBottom(true);
     bottom.current?.scrollIntoView({ behavior, block: "end" });
   };
-
-  // Setiap render (event baru, flush teks live, blok berpikir, kartu status) dipaku ke dasar sebelum paint selama
-  // Anda mengikuti. Kalau Anda sedang membaca ke atas, tampilan tidak disentuh sama sekali.
-  useLayoutEffect(pin);
 
   // Agen boleh terus menulis selagi Anda membaca ke atas; yang muncul hanya tombol "Pesan baru".
   useEffect(() => {
@@ -541,10 +587,91 @@ export function TaskThread({
 
   // Membuka tugas lain selalu mendarat di pesan terbaru.
   useEffect(() => {
-    stick.current = true;
+    if (prevTaskId.current === taskId) return;
     setHasNew(false);
     setAtBottom(true);
+    setSelectionQuote(null);
   }, [taskId]);
+
+  const readSelectionQuote = useCallback(() => {
+    if (!canSend) {
+      setSelectionQuote(null);
+      return;
+    }
+    const container = content.current;
+    const sel = window.getSelection();
+    if (!container || !sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setSelectionQuote(null);
+      return;
+    }
+    const selected = sel.toString();
+    if (!selected.trim()) {
+      setSelectionQuote(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const inside =
+      container.contains(range.startContainer) && container.contains(range.endContainer);
+    if (!inside) {
+      setSelectionQuote(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setSelectionQuote(null);
+      return;
+    }
+    const coords = computeSelectionPopover(
+      { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    setSelectionQuote({ text: selected, left: coords.left, top: coords.top });
+  }, [canSend]);
+
+  useEffect(() => {
+    const onSelectionEnd = () => {
+      requestAnimationFrame(readSelectionQuote);
+    };
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+        setSelectionQuote(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectionQuote(null);
+    };
+    document.addEventListener("mouseup", onSelectionEnd);
+    document.addEventListener("touchend", onSelectionEnd);
+    document.addEventListener("keyup", onSelectionEnd);
+    document.addEventListener("selectionchange", onSelectionChange);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onSelectionChange);
+    return () => {
+      document.removeEventListener("mouseup", onSelectionEnd);
+      document.removeEventListener("touchend", onSelectionEnd);
+      document.removeEventListener("keyup", onSelectionEnd);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onSelectionChange);
+    };
+  }, [readSelectionQuote]);
+
+  /** Tempelkan teks yang diblok sebagai kutipan ke kotak chat lalu fokus ke textarea. */
+  const quoteSelectionToChat = () => {
+    if (!selectionQuote) return;
+    const next = appendQuoteToDraft(draft.current.text, selectionQuote.text);
+    onType(next);
+    setSelectionQuote(null);
+    window.getSelection()?.removeAllRanges();
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.length, next.length);
+      el.scrollTop = el.scrollHeight;
+    });
+  };
 
   // Draf (teks + lampiran yang sudah terunggah) disimpan di server per tugas: tetap ada saat pindah
   // tugas, halaman, atau browser. Pola simpannya sama dengan TaskNotes — `saved` = JSON terakhir
@@ -670,10 +797,17 @@ export function TaskThread({
   };
 
 
-  // Tinggi berubah tanpa render baru: kotak ketik dan kartu status (area pesan), baris yang baru selesai di-layout
-  // (`content-visibility`), gambar yang selesai dimuat, font. Selama Anda di dasar, tetap dipaku ke dasar.
+  // Tinggi berubah tanpa render baru: kotak ketik, gambar selesai dimuat, font. Selama di dasar & tidak sedang di-hold, tetap paku ke dasar.
   useEffect(() => {
-    const observer = new ResizeObserver(pin);
+    const observer = new ResizeObserver(() => {
+      const el = viewport.current;
+      if (!el) return;
+      if (stick.current && !holding.current) {
+        pin();
+      } else {
+        prevScrollHeight.current = el.scrollHeight;
+      }
+    });
     if (viewport.current) observer.observe(viewport.current);
     if (content.current) observer.observe(content.current);
     return () => observer.disconnect();
@@ -683,16 +817,12 @@ export function TaskThread({
     if (fetchingOlder.current || !onLoadOlder) return;
     fetchingOlder.current = true;
     const el = viewport.current;
-    const before = el?.scrollHeight ?? 0;
+    if (el) prevScrollHeight.current = el.scrollHeight;
     try {
       await onLoadOlder();
     } finally {
       fetchingOlder.current = false;
     }
-    // Baris lama masuk di atas: pertahankan apa yang sedang Anda baca di tempatnya.
-    requestAnimationFrame(() => {
-      if (el) el.scrollTop += el.scrollHeight - before;
-    });
   };
 
   // Thread yang belum cukup panjang untuk digulir tidak akan pernah memicu guliran: muat langsung.
@@ -729,6 +859,37 @@ export function TaskThread({
     [status, taskStatus, streamingNow, events],
   );
   const showActivity = showThreadActivity(activity, Boolean(tail), disconnected);
+
+  // Sinkronkan posisi scroll tepat sebelum paint hanya saat isi thread berubah (bukan setiap ketikan/tick jam):
+  // - jika riwayat lama disisipkan di atas (`headSeq` turun), pertahankan baris yang sedang dibaca;
+  // - selain itu, paku ke dasar hanya jika pengguna sedang mengikuti dan tidak menahan scrollbar.
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    if (prevTaskId.current !== taskId) {
+      prevTaskId.current = taskId;
+      holding.current = false;
+      stick.current = true;
+      prevHeadSeq.current = headSeq;
+      prevScrollTop.current = 0;
+      prevScrollHeight.current = 0;
+      pin();
+      return;
+    }
+    const prepended = prevHeadSeq.current > 0 && headSeq > 0 && headSeq < prevHeadSeq.current;
+    prevHeadSeq.current = headSeq;
+    if (prepended && !stick.current && prevScrollHeight.current > 0) {
+      el.scrollTop = restorePrependScrollTop(
+        { scrollTop: el.scrollTop, scrollHeight: prevScrollHeight.current },
+        el.scrollHeight,
+      );
+      prevScrollTop.current = el.scrollTop;
+      prevScrollHeight.current = el.scrollHeight;
+      return;
+    }
+    pin();
+    prevScrollHeight.current = el.scrollHeight;
+  }, [taskId, headSeq, tailSeq, events.length, streaming.text, streaming.thinking, showActivity]);
 
   const uploading = uploads.some((item) => !item.error);
   // Oper boleh tanpa catatan: bot baru tetap menerima instruksi asli dan ringkasan serah terima.
@@ -818,7 +979,26 @@ export function TaskThread({
   return (
     <div className="flex h-full flex-col">
       <div className="relative min-h-0 flex-1">
-        <div ref={viewport} onScroll={onScroll} data-thread-viewport className="h-full overflow-y-auto [overflow-anchor:none]">
+        <div
+          ref={viewport}
+          onScroll={onScroll}
+          onWheel={(e) => {
+            if (e.deltaY < 0) {
+              stick.current = false;
+              setAtBottom(false);
+            }
+          }}
+          onPointerDown={() => {
+            holding.current = true;
+            setSelectionQuote(null);
+          }}
+          onTouchStart={() => {
+            holding.current = true;
+            setSelectionQuote(null);
+          }}
+          data-thread-viewport
+          className="h-full overflow-y-auto [overflow-anchor:none]"
+        >
           <div ref={content} className="thread-rows space-y-4 px-5 py-4">
             {error && (
               <div className="rounded-lg border border-line bg-tag-red p-3 text-sm text-tag-red-ink">{error}</div>
@@ -851,6 +1031,30 @@ export function TaskThread({
             {status === "waiting" ? "Menunggu keputusan Anda ↓" : "Pesan baru ↓"}
           </button>
         )}
+
+        {selectionQuote &&
+          createPortal(
+            <button
+              type="button"
+              data-selection-quote
+              style={{ position: "fixed", left: selectionQuote.left, top: selectionQuote.top }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={quoteSelectionToChat}
+              className="z-50 inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-xs font-medium text-ink shadow-xl shadow-black/30 transition-colors hover:bg-hover"
+            >
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted">
+                <path
+                  d="M6.5 5.5 3 8.5l3.5 3M3.5 8.5h6a3.5 3.5 0 0 1 3.5 3.5v.5"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Tambahkan ke chat</span>
+            </button>,
+            document.body,
+          )}
       </div>
 
       <div className="px-4 pb-4 pt-2">
