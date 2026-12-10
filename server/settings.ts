@@ -22,6 +22,8 @@ export type Settings = {
   engines: Record<RoleId, EngineId>;
   /** Mesin kurator memori; kalau akunnya belum siap, kurator memakai mesin lain yang siap. */
   curatorEngine: EngineId;
+  /** true = kurator berjalan otomatis setelah tugas selesai/disetujui; false = hanya lewat tombol Sync. */
+  curatorAuto: boolean;
   /** Mesin bawaan panel Tanya (bisa diganti per pertanyaan); kalau akunnya belum siap, mesin lain yang siap. */
   askEngine: EngineId;
   /** Model Antigravity per bot, kurator, dan Tanya (id dari daftar model `agy`); kosong = model bawaan agy. */
@@ -67,6 +69,7 @@ function defaults(): Settings {
     },
     engines: { qa: "claude", engineer: "claude", devops: "claude", uiux: "claude", reviewer: "claude" },
     curatorEngine: "claude",
+    curatorAuto: CONFIG.curatorAuto,
     askEngine: "claude",
     geminiModels: {},
     claudeModels: {},
@@ -82,6 +85,7 @@ function sanitize(settings: Settings): Settings {
     if (!ENGINE_IDS.includes(settings.engines[role])) settings.engines[role] = "claude";
   }
   if (!ENGINE_IDS.includes(settings.curatorEngine)) settings.curatorEngine = "claude";
+  if (typeof settings.curatorAuto !== "boolean") settings.curatorAuto = CONFIG.curatorAuto;
   if (!ENGINE_IDS.includes(settings.askEngine)) settings.askEngine = "claude";
   for (const key of Object.keys(settings.geminiModels)) {
     if (!MODEL_KEYS.includes(key as ModelKey) || !validModelId(settings.geminiModels[key as ModelKey])) {
@@ -116,6 +120,7 @@ export function getSettings(): Settings {
         modes: { ...base.modes, ...(stored.modes ?? {}) },
         engines: { ...base.engines, ...(stored.engines ?? {}) },
         curatorEngine: stored.curatorEngine ?? base.curatorEngine,
+        curatorAuto: typeof stored.curatorAuto === "boolean" ? stored.curatorAuto : base.curatorAuto,
         askEngine: stored.askEngine ?? base.askEngine,
         geminiModels: record<string>(stored.geminiModels),
         claudeModels: record<string>(stored.claudeModels),
@@ -153,6 +158,7 @@ export function updateSettings(patch: SettingsPatch): Settings {
     modes: { ...current.modes, ...(patch.modes ?? {}) },
     engines: { ...current.engines, ...(patch.engines ?? {}) },
     curatorEngine: patch.curatorEngine ?? current.curatorEngine,
+    curatorAuto: typeof patch.curatorAuto === "boolean" ? patch.curatorAuto : current.curatorAuto,
     askEngine: patch.askEngine ?? current.askEngine,
     geminiModels: merge(current.geminiModels, patch.geminiModels, validModelId),
     claudeModels: merge(current.claudeModels, patch.claudeModels, validModelId),
@@ -195,6 +201,11 @@ export function modelFor(key: ModelKey, engine: EngineId, override?: string): st
 /** Tingkat penalaran: Pengaturan, lalu `.env`. */
 export function effortFor(key: ModelKey): Effort {
   return getSettings().efforts[key] ?? CONFIG.effort[key];
+}
+
+/** Apakah kurator memori berjalan otomatis setelah tugas selesai/disetujui (Pengaturan, awal dari `.env`). */
+export function curatorAutoEnabled(): boolean {
+  return getSettings().curatorAuto;
 }
 
 export function modelDefaults(): ModelDefaults {

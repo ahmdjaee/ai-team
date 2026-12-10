@@ -151,6 +151,7 @@ function HelperRow({
   saving,
   save,
   onPickEngine,
+  modeControl,
 }: {
   label: string;
   blurb: string;
@@ -161,6 +162,7 @@ function HelperRow({
   saving: boolean;
   save: (patch: SettingsPatch) => void;
   onPickEngine: (engine: EngineId) => void;
+  modeControl?: ReactNode;
 }) {
   const engineInfo = engines?.find((item) => item.id === engine);
   const blocked = engines && !engineInfo?.available;
@@ -200,7 +202,11 @@ function HelperRow({
           onChange={(effort) => save({ efforts: { [modelKey]: effort } })}
         />
       </Cell>
-      <span className="hidden text-xs text-faint md:block">—</span>
+      {modeControl ? (
+        <Cell label="Mode">{modeControl}</Cell>
+      ) : (
+        <span className="hidden text-xs text-faint md:block">—</span>
+      )}
     </div>
   );
 }
@@ -318,6 +324,32 @@ export function BotSettings({
           saving={saving}
           save={save}
           onPickEngine={(id) => save({ curatorEngine: id })}
+          modeControl={
+            <Select
+              value={settings.curatorAuto ? "auto" : "manual"}
+              disabled={saving}
+              onChange={(next) => save({ curatorAuto: next === "auto" })}
+              ariaLabel="Mode kurator memori"
+              title={
+                settings.curatorAuto
+                  ? "Kurator berjalan otomatis setelah tugas selesai atau disetujui."
+                  : "Kurator hanya berjalan saat Anda menekan tombol Sync di halaman Report project."
+              }
+              className="w-full"
+              options={[
+                {
+                  value: "auto",
+                  label: "Otomatis",
+                  description: "Jalan otomatis setelah tugas selesai atau disetujui.",
+                },
+                {
+                  value: "manual",
+                  label: "Manual (Sync)",
+                  description: "Hanya berjalan saat Anda menekan tombol Sync di halaman Report project.",
+                },
+              ]}
+            />
+          }
         />
         <HelperRow
           label="Panel Tanya"

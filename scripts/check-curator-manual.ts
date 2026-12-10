@@ -28,6 +28,7 @@ const { readCuration, writeCuration } = await import("../server/findings.ts");
 const { auth } = await import("../server/accounts/index.ts");
 const { tasksRouter } = await import("../server/routes/tasks.ts");
 const { projectsRouter } = await import("../server/routes/projects.ts");
+const { settingsRouter } = await import("../server/routes/settings.ts");
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown): void {
@@ -44,7 +45,7 @@ curator.run = async (projectId: string, force = false) => {
 
 const app = express();
 app.use(express.json());
-app.use("/api", tasksRouter, projectsRouter);
+app.use("/api", tasksRouter, projectsRouter, settingsRouter);
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));
 const port = (server.address() as AddressInfo).port;
@@ -125,6 +126,27 @@ try {
     "M5d Sync menjalankan kurator tepat sekali, dipaksa",
     runs.length === 1 && runs[0]?.projectId === P && runs[0]?.force === true,
     runs,
+  );
+
+  // ---------- ubah mode kurator lewat Pengaturan (tanpa restart) ----------
+  const initialSettings = await call("GET", "/api/settings");
+  check("M6a Pengaturan awal mewarisi CURATOR=0 (curatorAuto=false)", initialSettings.json?.curatorAuto === false, initialSettings.json);
+
+  const enabled = await call("PUT", "/api/settings", { curatorAuto: true });
+  check("M6b PUT /api/settings curatorAuto=true tersimpan", enabled.status === 200 && enabled.json?.curatorAuto === true, enabled);
+
+  bus.publishAttention({ kind: "needs_review", taskId: task.id, role: "qa", title: task.title, at: new Date().toISOString() });
+  await wait(120);
+  check("M6c setelah curatorAuto=true, tugas selesai otomatis memicu kurator", runs.length === 2 && runs[1]?.force === false, runs);
+
+  // Jadwalkan dengan debounce panjang lalu matikan lagi ke manual — jadwal wajib langsung dibatalkan.
+  curator.schedule(P, 5_000);
+  check("M6d jadwal sementara tercatat sebelum dimatikan", curator.status(P).scheduledAt !== undefined, curator.status(P));
+  const disabled = await call("PUT", "/api/settings", { curatorAuto: false });
+  check(
+    "M6e PUT /api/settings curatorAuto=false membatalkan jadwal pending",
+    disabled.status === 200 && disabled.json?.curatorAuto === false && curator.status(P).scheduledAt === undefined,
+    { disabled, status: curator.status(P) },
   );
 } finally {
   server.close();

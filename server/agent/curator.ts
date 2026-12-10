@@ -16,7 +16,7 @@ import { notifyProject } from "../changes.ts";
 import { claudeEnv, claudeSettings, pickEngine } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
 import { AgyChat, type ChatOptions } from "../engines/antigravity/chat.ts";
-import { effortFor, getSettings, modelFor } from "../settings.ts";
+import { curatorAutoEnabled, effortFor, getSettings, modelFor } from "../settings.ts";
 import type { EngineId } from "../types.ts";
 import {
   COVERAGE_STATES,
@@ -405,13 +405,25 @@ export class Curator {
   private readonly chats = new Set<AgyChat>();
 
   /** Tugas selesai → kurasi setelah jeda, supaya tugas yang selesai berdekatan digabung. */
+  private watching = false;
   watch(): void {
-    if (!CONFIG.curatorAuto) return;
+    if (this.watching) return;
+    this.watching = true;
     bus.subscribeAll((event) => {
+      if (!curatorAutoEnabled()) return;
       if (event.kind !== "needs_review" && event.kind !== "failed") return;
       const projectId = getTask(event.taskId)?.projectId;
       if (projectId) this.schedule(projectId);
     });
+  }
+
+  /** Batalkan semua kurasi otomatis yang masih menunggu jeda debounce (mis. saat mode diubah ke Manual). */
+  cancelScheduled(): void {
+    for (const [projectId, entry] of this.timers) {
+      clearTimeout(entry.timer);
+      this.timers.delete(projectId);
+      notifyProject(projectId);
+    }
   }
 
   /**
@@ -429,7 +441,7 @@ export class Curator {
   }
 
   schedule(projectId: string, delayMs = CONFIG.curatorDebounceMs): void {
-    if (!CONFIG.curatorAuto && delayMs > 0) return;
+    if (!curatorAutoEnabled() && delayMs > 0) return;
     const existing = this.timers.get(projectId);
     if (existing) clearTimeout(existing.timer);
     const at = new Date(Date.now() + delayMs).toISOString();

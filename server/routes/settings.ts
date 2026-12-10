@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { curator } from "../agent/curator.ts";
 import { getSettings, modelDefaults, updateSettings, type SettingsPatch } from "../settings.ts";
 
 export const settingsRouter = Router();
@@ -14,5 +15,7 @@ settingsRouter.put("/settings", (req, res) => {
     res.status(400).json({ error: "body tidak valid" });
     return;
   }
-  res.json({ ...updateSettings(body), defaults: modelDefaults() });
+  const next = updateSettings(body);
+  if (!next.curatorAuto) curator.cancelScheduled();
+  res.json({ ...next, defaults: modelDefaults() });
 });
