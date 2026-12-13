@@ -9,7 +9,7 @@ import {
   type SidebarStatusTab,
 } from "../lib/sidebar.ts";
 import { THEME_LABEL, type Theme } from "../theme.ts";
-import { Button, buttonClass } from "./Button.tsx";
+import { buttonClass } from "./Button.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import {
   ActivityIcon,
@@ -18,6 +18,7 @@ import {
   DoubleLeftIcon,
   DoubleRightIcon,
   FolderIcon,
+  FolderPlusIcon,
   InboxIcon,
   LockIcon,
   MoonIcon,
@@ -299,30 +300,31 @@ export function Sidebar({
         </div>
       ) : (
         <>
-          {/* Baris atas 48px (sejajar header kanan): wordmark + ⌘P + tombol primary "+" + lipat */}
+          {/* Baris atas 49px (sejajar header kanan): wordmark + cari (isi ruang) + tambah project + lipat */}
           <div data-sidebar-topbar className="flex h-[49px] shrink-0 items-center gap-1.5 border-b border-line px-3">
-            <h1 className="text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
-            <div className="ml-auto flex items-center gap-1">
+            <h1 className="shrink-0 text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
+            <button
+              type="button"
+              onClick={onOpenPalette}
+              title="Cari tugas, ganti project, atau aksi cepat (Ctrl+P)"
+              aria-label="Buka pencarian cepat"
+              className="flex h-6 min-w-0 flex-1 items-center gap-1 rounded-md border border-line bg-sunken px-1.5 text-faint transition-colors hover:border-line-strong hover:text-ink"
+            >
+              <SearchIcon className="h-3 w-3 shrink-0" />
+              <span className="truncate text-[11px]">Cari</span>
+              <span className="ml-auto shrink-0 font-mono text-[10px] text-faint">⌘P</span>
+            </button>
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                onClick={onOpenPalette}
-                title="Cari tugas, ganti project, atau aksi cepat (Ctrl+P)"
-                aria-label="Buka pencarian cepat"
-                className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-faint transition-colors hover:bg-hover hover:text-ink"
+                onClick={onCreateProject}
+                title="Buat project baru"
+                aria-label="Buat project baru"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-raised px-1.5 text-[11px] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
               >
-                <SearchIcon className="h-3 w-3" />
-                <span className="font-mono text-[10.5px]">⌘P</span>
+                <FolderPlusIcon className="h-3 w-3" />
+                <span>Project</span>
               </button>
-              <Button
-                size="xs"
-                onClick={onNewTask}
-                disabled={Boolean(newTaskBlocked)}
-                title={newTaskBlocked ?? "Tugas baru"}
-                aria-label="Tugas baru"
-                className="!h-6 !w-6 !p-0"
-              >
-                <PlusIcon className="h-3 w-3" />
-              </Button>
               <button
                 type="button"
                 onClick={onToggleCollapse}
@@ -391,14 +393,16 @@ export function Sidebar({
             </button>
           </nav>
 
-          {/* Pemilih Project (Select + Hub · + Baru) */}
+          {/* Pemilih Project (Select + Hub + tombol primary Tugas baru) */}
           <ProjectPicker
             projects={projects}
             value={filterProject}
             hubProject={hubProject}
             hubActive={pathname.startsWith("/projects/")}
             onChange={onSelectProject}
-            onCreate={onCreateProject}
+            onCreateProject={onCreateProject}
+            onNewTask={onNewTask}
+            newTaskBlocked={newTaskBlocked}
           />
 
           {/* Daftar tugas terkelompok */}

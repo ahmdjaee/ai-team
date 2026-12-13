@@ -84,6 +84,15 @@ export function FolderIcon({ className = "h-3.5 w-3.5" }: { className?: string }
   );
 }
 
+export function FolderPlusIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M12 11v6M9 14h6" />
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+    </Svg>
+  );
+}
+
 export function SettingsIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <Svg className={className}>

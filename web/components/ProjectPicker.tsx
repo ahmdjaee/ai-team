@@ -5,7 +5,7 @@ import { Combobox, type ComboOption } from "./Combobox.tsx";
 import { FolderIcon, PlusIcon } from "./SidebarIcons.tsx";
 
 /**
- * Pemilih project 1 baris ringkas: `[ 📁 Project ▾ ] [ Hub ] [ + ]`.
+ * Pemilih project 1 baris ringkas: `[ 📁 Project ▾ ] [ Hub ] [ + Tugas baru ]`.
  * Pilihannya disimpan di alamat (`?project=…`) oleh pemanggil, jadi tahan refresh.
  */
 export function ProjectPicker({
@@ -14,7 +14,9 @@ export function ProjectPicker({
   hubProject,
   hubActive = false,
   onChange,
-  onCreate,
+  onCreateProject,
+  onNewTask,
+  newTaskBlocked,
 }: {
   projects: ProjectInfo[];
   value: string;
@@ -23,7 +25,9 @@ export function ProjectPicker({
   /** True saat sedang berada di halaman `/projects/:id`. */
   hubActive?: boolean;
   onChange: (projectId: string) => void;
-  onCreate: () => void;
+  onCreateProject: () => void;
+  onNewTask: () => void;
+  newTaskBlocked?: string;
 }) {
   const [search] = useSearchParams();
   const active = projects.find((project) => project.id === value);
@@ -50,7 +54,7 @@ export function ProjectPicker({
         ariaLabel="Pilih project"
         searchPlaceholder="Cari project…"
         emptyText="Tidak ada project yang cocok."
-        action={{ label: "+ Project baru…", onSelect: onCreate }}
+        action={{ label: "+ Project baru…", onSelect: onCreateProject }}
         trigger={
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
             <FolderIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -76,10 +80,11 @@ export function ProjectPicker({
       )}
       <button
         type="button"
-        onClick={onCreate}
-        title="Buat project baru"
-        aria-label="Buat project baru"
-        className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-muted transition-colors hover:border-line-strong hover:text-ink"
+        onClick={onNewTask}
+        disabled={Boolean(newTaskBlocked)}
+        title={newTaskBlocked ?? "Tugas baru"}
+        aria-label="Tugas baru"
+        className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-muted transition-colors hover:border-line-strong hover:text-ink disabled:pointer-events-none disabled:opacity-40"
       >
         <PlusIcon className="h-3 w-3" />
       </button>
