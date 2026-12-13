@@ -389,6 +389,17 @@ Memindahkan tugas antar project: halaman Project → tab **Tugas** → pemilih "
 
 **Folder workspace per project** diperiksa sebelum disimpan: harus folder yang ada, bukan folder sistem (`/etc`, `/usr`, `/var/lib`, …), bukan folder `data/` aplikasi ini, dan bukan folder yang memuat sesi login Claude (`~/.claude`). Aturan deny QA (`Edit(//<workspace>/**)`) dan pagar perintah shell ikut memakai workspace project tugas itu, bukan satu folder global.
 
+### Papan temuan
+
+Buka **Hub → Report → Register temuan**. Pilih **Papan** untuk melihat empat kolom atau **Daftar** untuk tampilan ringkas. Klik judul kartu untuk melihat bukti dan mengubah status. Menyeret kartu membuka konfirmasi. Status Diperbaiki, Tidak diperbaiki, dan Bukan masalah memerlukan bukti atau alasan.
+
+- Klik ID untuk menyalinnya. Menu **•••** menyediakan salinan perintah seperti `Fix temuan F-128`, detail temuan, dan pilihan tugas tujuan.
+- **Kirim ke Kerja** menambahkan instruksi ke draf tugas terakhir di project yang sama, sambil mempertahankan teks dan lampirannya. Jika hanya ada satu tugas yang tersedia, aplikasi memilihnya. Jika tujuannya belum jelas, pilih tugas. Jika belum ada tugas, tinjau panel tugas baru. Pesan di draf baru dikirim setelah Anda menekan **Kirim**.
+- **Perbaiki** menyiapkan tugas Engineer. **Uji ulang** menyiapkan tugas QA. Centang beberapa kartu dalam satu kolom untuk mengerjakannya dalam satu tugas. Periksa agen, model, instruksi, dan URL uji sebelum membuat tugas.
+- Klik kode temuan dalam draf tab **Kerja** untuk membuka detail di register project.
+
+Jalankan `bun run check:kanban` untuk menguji alur di Chromium dengan data sementara tanpa panggilan model.
+
 ## Memori global
 
 `data/memory.md` dibaca **setiap** tugas di **semua** project — isinya hal yang benar-benar berlaku di mana saja (mis. "jangan mengubah berkas di luar workspace"). Panel **Memori global** di sidebar menyuntingnya.

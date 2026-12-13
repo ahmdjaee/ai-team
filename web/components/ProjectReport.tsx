@@ -14,7 +14,9 @@ import { renderMarkdown } from "../markdown.ts";
 import { subscribe } from "../realtime.ts";
 import { taskPath } from "../routes.tsx";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
+import { Button } from "./Button.tsx";
 import { Select } from "./Select.tsx";
+import { FindingBoard } from "./FindingBoard.tsx";
 import { ProjectRecap } from "./ProjectRecap.tsx";
 
 export const SEVERITY_STYLE: Record<FindingSeverity, string> = {
@@ -106,6 +108,13 @@ type Filter = "open" | "closed" | "all";
 export function ProjectReport({ projectId, search }: { projectId: string; search: URLSearchParams }) {
   const [report, setReport] = useState<ReportData>();
   const [error, setError] = useState<string>();
+  const [moved, setMoved] = useState<Finding>();
+  useEffect(() => {
+    if (!moved) return;
+    const timer = setTimeout(() => setMoved(undefined), 6000);
+    return () => clearTimeout(timer);
+  }, [moved]);
+  const [board, setBoard] = useState(true);
   const [filter, setFilter] = useState<Filter>("open");
   const [area, setArea] = useState<string>("");
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -191,6 +200,9 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
   if (!report) return <p className={BOX}>Membaca report project…</p>;
 
   const { curator, counts } = report;
+  const undo = moved && active.some(f => f.id === moved.id && f.updatedAt === moved.updatedAt)
+    ? report.log.find(e => e.target === moved.id && e.action === "status" && e.by === "owner" && e.revertible)
+    : undefined;
   const verdict = verdictOf(report.state);
   const sync = (): void => {
     void api
@@ -287,53 +299,91 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
       </section>
 
       {/* ---------- register ---------- */}
-      <section className={SECTION}>
-        <div className={H}>
-          <span>Register temuan</span>
-          <span className="ml-auto flex items-center gap-1 text-xs font-normal">
-            {(["open", "closed", "all"] as Filter[]).map((value) => (
-              <button
-                key={value}
-                onClick={() => setFilter(value)}
-                className={`rounded px-2 py-0.5 ${filter === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"}`}
-              >
-                {value === "open" ? "terbuka" : value === "closed" ? "ditutup" : "semua"}
-              </button>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-ink">Register temuan <span className="ml-1 rounded-md bg-hover px-2 py-0.5 text-xs">{active.length}</span></h2>
+          <div className="flex rounded-lg border border-line bg-panel p-0.5 text-sm">
+            {["Papan", "Daftar"].map(label => (
+              <button key={label} aria-pressed={board === (label === "Papan")}
+                onClick={() => setBoard(label === "Papan")}
+                className="rounded-md px-3 py-1 text-muted hover:text-ink aria-pressed:bg-hover aria-pressed:font-medium aria-pressed:text-ink">{label}</button>
             ))}
-            {areas.length > 0 && (
-              <Select
-                value={area}
-                onChange={setArea}
-                ariaLabel="Saring menurut area"
-                size="sm"
-                className="ml-1"
-                options={[{ value: "", label: "semua area" }, ...areas.map((name) => ({ value: name, label: name }))]}
-              />
-            )}
-          </span>
+          </div>
         </div>
-        {visible.length === 0 ? (
-          <p className="px-3 py-3 text-sm text-muted">
-            {active.length === 0 ? "Register masih kosong — terisi setelah kurator membaca laporan." : "Tidak ada temuan di saringan ini."}
-          </p>
+        {board ? (
+          <FindingBoard findings={active} projectId={projectId} areas={areas} search={search}
+            renderDetail={(item, status, close) => (
+              <ul>
+                <FindingRow key={item.id} finding={item} expanded onToggle={close} projectId={projectId}
+                  others={active} search={search} deleted={report.deletedTasks} proposed={status}
+                  drawer
+                  onChanged={updated => {
+                    close();
+                    if (updated.id === item.id && !updated.mergedInto) setMoved(updated);
+                    void load();
+                  }} />
+              </ul>
+            )} />
         ) : (
-          <ul>
-            {visible.map((finding) => (
-              <FindingRow
-                key={finding.id}
-                finding={finding}
-                expanded={open.has(finding.id)}
-                onToggle={() => toggle(finding.id)}
-                projectId={projectId}
-                others={active}
-                search={search}
-                onChanged={() => void load()}
-                deleted={report.deletedTasks}
-              />
-            ))}
-          </ul>
+          <div className={SECTION}>
+            <div className={H}>
+              <span className="flex flex-wrap items-center gap-1 text-xs font-normal">
+                {(["open", "closed", "all"] as Filter[]).map((value) => (
+                  <button
+                    key={value}
+                    onClick={() => setFilter(value)}
+                    className={`rounded px-2 py-0.5 ${filter === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"}`}
+                  >
+                    {value === "open" ? "terbuka" : value === "closed" ? "ditutup" : "semua"}
+                  </button>
+                ))}
+                {areas.length > 0 && (
+                  <Select
+                    value={area}
+                    onChange={setArea}
+                    ariaLabel="Saring menurut area"
+                    size="sm"
+                    className="ml-1"
+                    options={[{ value: "", label: "semua area" }, ...areas.map((name) => ({ value: name, label: name }))]}
+                  />
+                )}
+              </span>
+            </div>
+            {visible.length === 0 ? (
+              <p className="px-3 py-3 text-sm text-muted">
+                {active.length === 0 ? "Register masih kosong — terisi setelah kurator membaca laporan." : "Tidak ada temuan di saringan ini."}
+              </p>
+            ) : (
+              <ul>
+                {visible.map((finding) => (
+                  <FindingRow
+                    key={finding.id}
+                    finding={finding}
+                    expanded={open.has(finding.id)}
+                    onToggle={() => toggle(finding.id)}
+                    projectId={projectId}
+                    others={active}
+                    search={search}
+                    onChanged={() => void load()}
+                    deleted={report.deletedTasks}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </section>
+
+      {moved && undo && (
+        <div role="status" className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-xl border border-line-strong bg-raised px-5 py-3 text-sm text-ink shadow-xl">
+          {moved.id} · {STATUS_LABEL[moved.status]}
+          <button className="font-medium text-accent-ink hover:underline" onClick={() => {
+            setMoved(undefined);
+            void api.revertCuration(projectId, { at: undo.at, target: moved.id, action: "status", updatedAt: moved.updatedAt })
+              .then(load).catch((cause: Error) => alert(cause.message));
+          }}>Urungkan</button>
+        </div>
+      )}
 
       {/* ---------- temuan laporan yang tidak tertaut ---------- */}
       {report.unlinked.length > 0 && (
@@ -423,41 +473,56 @@ const FindingRow = memo(function FindingRow({
   search,
   onChanged,
   deleted,
+  proposed,
+  drawer,
 }: {
+  drawer?: boolean;
+  proposed?: FindingStatus;
   finding: Finding;
   expanded: boolean;
   onToggle: () => void;
   projectId: string;
   others: Finding[];
   search: URLSearchParams;
-  onChanged: () => void;
+  onChanged: (updated: Finding) => void;
   deleted: DeletedTasks;
 }) {
-  const [status, setStatus] = useState<FindingStatus>(finding.status);
+  const [status, setStatus] = useState<FindingStatus>(proposed ?? finding.status);
   const [note, setNote] = useState("");
   const [mergeInto, setMergeInto] = useState("");
   const [error, setError] = useState<string>();
   const tasks = useMemo(() => [...new Set(finding.occurrences.map((item) => item.taskId))], [finding.occurrences]);
   // Kurator bisa mengubah status saat baris terbuka; pilihan di select harus ikut, bukan membalikkannya.
-  useEffect(() => setStatus(finding.status), [finding.status]);
+  useEffect(() => setStatus(proposed ?? finding.status), [finding.status, proposed]);
   const mergeTargets = useMemo(() => others.filter((item) => item.id !== finding.id), [others, finding.id]);
 
+  const [saving, setSaving] = useState(false);
   const save = (): void => {
+    setSaving(true);
     setError(undefined);
     const body = mergeInto ? { mergeInto } : { status, note: note.trim() || undefined };
     void api
       .patchFinding(projectId, finding.id, body)
-      .then(() => {
+      .then(({ finding: updated }) => {
         setNote("");
         setMergeInto("");
-        onChanged();
+        onChanged(updated);
       })
-      .catch((cause: Error) => setError(cause.message));
+      .catch((cause: Error) => setError(cause.message))
+      .finally(() => setSaving(false));
   };
 
   return (
     <li data-finding-row={finding.id} className="border-b border-line last:border-b-0">
-      <button
+      {drawer ? (
+        <div className="space-y-3 px-6 pb-4">
+          <div className="flex items-center gap-2 text-xs">
+            <span className={`rounded-md px-2 py-1 capitalize ${SEVERITY_STYLE[finding.severity]}`}>{finding.severity}</span>
+            <span className="text-muted">{finding.id} · {finding.area || "Tanpa area"}</span>
+          </div>
+          <h3 className="break-words text-xl font-semibold text-ink">{finding.title}</h3>
+        </div>
+      ) : <button
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
@@ -467,15 +532,15 @@ const FindingRow = memo(function FindingRow({
         <span className="shrink-0 font-mono text-[11px] text-muted">{finding.id}</span>
         <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${SEVERITY_STYLE[finding.severity]}`}>{finding.severity}</span>
         <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[finding.status]}`}>{STATUS_LABEL[finding.status]}</span>
-        <span className="min-w-0 flex-1 truncate text-sm text-ink">{finding.title}</span>
+        <span className={`min-w-0 flex-1 text-sm text-ink ${expanded ? "break-words font-medium" : "truncate"}`}>{finding.title}</span>
         {finding.area && <span className="hidden shrink-0 text-[11px] text-faint sm:inline">{finding.area}</span>}
         <span className="shrink-0 text-[11px] text-faint" title="jumlah tugas yang melaporkan">
           {tasks.length}×
         </span>
-      </button>
+      </button>}
 
       {expanded && (
-        <div className="space-y-2 px-3 pb-3 pl-8 text-sm">
+        <div className={drawer ? "space-y-5 break-words px-6 pb-6 text-sm" : "space-y-2 px-3 pb-3 pl-8 text-sm"}>
           {finding.summary && <p className="text-ink">{finding.summary}</p>}
           {finding.resolution && !OPEN.includes(finding.status) && (
             <p className="text-xs text-muted">
@@ -483,6 +548,8 @@ const FindingRow = memo(function FindingRow({
               {finding.resolution.note}
             </p>
           )}
+          {finding.fix && <p>Perbaikan · {finding.fix.note}</p>}
+          {finding.retest && <p>Uji ulang {finding.retest.passed ? "lolos" : "gagal"} · {finding.retest.note} · {finding.retest.evidence}</p>}
           {finding.lastVerifiedAt && <p className="text-xs text-muted">Terverifikasi uji ulang {stamp(finding.lastVerifiedAt)}</p>}
 
           <div>
@@ -499,8 +566,9 @@ const FindingRow = memo(function FindingRow({
             </ul>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs">
-            <span className="text-faint">Koreksi:</span>
+          <div className={drawer ? "flex flex-col gap-3 border-t border-line pt-5" : "flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs"}>
+            <span className="text-muted">{drawer ? "Status saat ini · " + STATUS_LABEL[finding.status] : "Koreksi"}</span>
+            {drawer && <strong>Status baru</strong>}
             <Select
               value={status}
               onChange={(value) => {
@@ -508,14 +576,16 @@ const FindingRow = memo(function FindingRow({
                 setMergeInto("");
               }}
               ariaLabel={`Status ${finding.id}`}
-              size="sm"
+              size={drawer ? "lg" : "sm"}
               options={STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))}
             />
+            {drawer && <strong>{OPEN.includes(status) ? "Catatan (opsional)" : "Bukti atau alasan (wajib)"}</strong>}
             <input
+              aria-label={"Catatan " + finding.id}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="bukti / alasan (wajib untuk menutup)"
-              className="min-w-48 flex-1 rounded border border-line bg-page px-1.5 py-0.5 text-ink"
+              className={drawer ? "rounded-lg border border-line bg-page p-3 text-ink" : "min-w-48 flex-1 rounded border border-line bg-page px-1.5 py-0.5 text-ink"}
             />
             <Select
               value={mergeInto}
@@ -528,13 +598,14 @@ const FindingRow = memo(function FindingRow({
                 ...mergeTargets.map((other) => ({ value: other.id, label: `${other.id} · ${other.title.slice(0, 40)}`, description: other.title.length > 40 ? other.title : undefined })),
               ]}
             />
-            <button
+            <Button
+              size={drawer ? "md" : "xs"}
+              variant={drawer ? "primary" : "secondary"}
               onClick={save}
-              disabled={!mergeInto && status === finding.status}
-              className="rounded border border-line-strong px-2 py-0.5 text-ink hover:bg-hover disabled:opacity-40"
+              disabled={saving || (!mergeInto && (status === finding.status || (!OPEN.includes(status) && !note.trim())))}
             >
               Simpan
-            </button>
+            </Button>
             {error && <span className="text-tag-red-ink">{error}</span>}
           </div>
         </div>

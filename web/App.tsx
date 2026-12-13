@@ -109,9 +109,11 @@ export function App() {
 
   // Tombol navigasi (Kotak Masuk / Sedang Berjalan / Memori / Pengaturan) bisa diklik lagi untuk kembali ke tugas terakhir.
   const lastTaskPath = useRef("/");
+  const lastTask = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (selected && selected !== "new") lastTask.current = selected;
     if (location.pathname.startsWith("/tasks/")) lastTaskPath.current = `${location.pathname}${location.search}`;
-  }, [location]);
+  }, [location, selected]);
   const togglePage = useCallback(
     (path: string) => navigate(location.pathname === path ? lastTaskPath.current : `${path}${keepFilters(search)}`),
     [location.pathname, navigate, search],
@@ -246,9 +248,10 @@ export function App() {
   }, []);
 
   // Objek yang stabil: konsumen useOutletContext hanya render ulang kalau isinya memang berubah.
+  const lastTaskId = lastTask.current;
   const context = useMemo<AppContext>(
-    () => ({ tasks, allTasks, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
-    [tasks, allTasks, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
+    () => ({ tasks, allTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
+    [tasks, allTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
   );
 
   // Mesin mengikuti akun: tanpa satu pun akun siap, tugas baru tidak bisa dibuat.

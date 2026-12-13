@@ -101,6 +101,8 @@ async function main(): Promise<void> {
     const verdict = await page.locator("[data-report-verdict]").getAttribute("data-report-verdict");
     if (report.state.includes("**Kesimpulan:**")) check("kesimpulan tampil", Boolean(verdict), verdict ?? "");
 
+    check("kartu papan sesuai register", (await page.locator("[data-finding-card]").count()) === findings.filter(f => !f.mergedInto).length);
+    await page.getByRole("button", { name: "Daftar", exact: true }).click();
     await page.getByRole("button", { name: "semua", exact: true }).click();
     const rows = page.locator("[data-finding-row]");
     const visible = findings.filter((finding) => !finding.mergedInto).length;

@@ -246,6 +246,13 @@ projectsRouter.post("/projects/:id/curation-log/revert", (req, res) => {
     return;
   }
   try {
+    if (typeof req.body.updatedAt === "string") {
+      const current = readRegister(project.id).findings.find(f => f.id === req.body.target);
+      if (current?.updatedAt !== req.body.updatedAt) {
+        res.status(409).json({ error: "Temuan sudah berubah lagi. Pembatalan tidak diterapkan." });
+        return;
+      }
+    }
     const detail = revertLog(
       project.id,
       req.body.at,

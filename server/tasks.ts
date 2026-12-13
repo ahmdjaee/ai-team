@@ -88,7 +88,7 @@ export function notesPath(id: string): string {
   return join(taskDir(id), "notes.md");
 }
 
-const NOTES_MAX = 64 * 1024;
+export const NOTES_MAX = 64 * 1024;
 
 export function readNotes(id: string): string {
   const path = notesPath(id);

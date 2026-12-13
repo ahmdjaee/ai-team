@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { projectPath } from "../routes.tsx";
 import { createPortal } from "react-dom";
 import { deriveActivity, formatElapsed, formatTokens, showThreadActivity, type Activity } from "../activity.ts";
 import { copyImageFromUrl } from "../lib/clipboard.ts";
@@ -471,6 +473,8 @@ export function TaskThread({
   canSend: boolean;
 }) {
   const [text, setText] = useState("");
+  // Referensi mengikuti isi draf, termasuk setelah draf dimuat kembali dari server.
+  const findingRefs = useMemo(() => [...new Set(text.toUpperCase().match(/\bF-\d{3,}\b/g))], [text]);
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -1076,8 +1080,19 @@ export function TaskThread({
           }
           inputRef={input}
           strips={
-            choice.handoff || usesBrowser ? (
+            choice.handoff || usesBrowser || findingRefs.length > 0 ? (
               <>
+                {findingRefs.length > 0 && (
+                  <nav aria-label="Rujukan temuan" className="flex gap-1.5 overflow-x-auto px-4 pt-3">
+                    {findingRefs.map(id => (
+                      <Link key={id} to={projectPath(task.projectId) + "?tab=recap&finding=" + id}
+                        title={"Lihat " + id + " di register project"}
+                        className="shrink-0 rounded-md border border-line-strong bg-hover px-2 py-1 font-mono text-xs text-ink hover:text-accent-ink">
+                        {id} ↗
+                      </Link>
+                    ))}
+                  </nav>
+                )}
                 {choice.handoff && (
                   <HandoffStrip
                     target={`${roleTitle(roles, choice.role)}${choice.role === task.role ? " dengan mesin/model baru" : ""}`}

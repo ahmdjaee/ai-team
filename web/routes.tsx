@@ -55,6 +55,7 @@ export type AppContext = {
   tasks: TaskListItem[];
   /** Semua tugas lintas project (tidak tersaring) untuk Kotak Masuk & Sedang Berjalan. */
   allTasks: TaskListItem[];
+  lastTaskId?: string;
   slots?: Slots;
   tasksLoaded: boolean;
   roles: RoleInfo[];

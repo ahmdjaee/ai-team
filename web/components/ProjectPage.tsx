@@ -410,7 +410,7 @@ export function ProjectPage({
             onChanged={refresh}
           />
         )}
-        {tab === "recap" && <ProjectReport projectId={project.id} search={search} />}
+        {tab === "recap" && <ProjectReport key={project.id} projectId={project.id} search={search} />}
         {tab === "settings" && <Settings project={project} projects={projects} onChanged={refresh} />}
       </div>
     </div>

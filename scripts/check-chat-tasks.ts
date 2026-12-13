@@ -165,6 +165,22 @@ try {
     const id = (await call("POST", "/api/tasks", { role: "engineer", projectId: project.id, description: "Perbaiki validasi email" })).json.task.id as string;
     const file = await upload(id, "log.txt", "error");
     await call("PUT", `/api/tasks/${id}/draft`, { text: "cek ulang validasinya", attachments: [file] });
+    const { upsertFinding, setFindingStatus } = await import("../server/findings.ts");
+    const first = upsertFinding(project.id, { title: "Validasi gagal" }, "owner");
+    const second = upsertFinding(project.id, { title: "Email kosong" }, "owner");
+    const append = (projectId: string, ids: string[]) =>
+      call("POST", `/api/tasks/${id}/draft/findings`, { projectId, ids, status: "open" });
+    const count = sent.length;
+    const batch = await append(project.id, [second.id, first.id]);
+    const saved = (await call("GET", `/api/tasks/${id}/draft`)).json;
+    check("Draf temuan mempertahankan teks, urutan dan lampiran tanpa memanggil bot",
+      batch.status === 200 && saved.text.startsWith("cek ulang validasinya\n\n") &&
+      saved.text.includes("F-002, F-001") && saved.attachments[0] === file && sent.length === count, batch);
+    await append(project.id, [second.id, first.id]);
+    check("Tujuan lintas project ditolak", (await append("lain", [first.id])).status === 409);
+    setFindingStatus(project.id, first.id, "needs_retest", undefined, "owner");
+    check("Status berubah membatalkan seluruh batch", (await append(project.id, [second.id, first.id])).status === 409);
+    check("Draf tidak ditimpa atau digandakan", (await call("GET", `/api/tasks/${id}/draft`)).json.text === saved.text);
     const handed = await call("POST", `/api/tasks/${id}/handoff`, {
       role: "qa",
       note: "cek ulang validasinya",

@@ -1,4 +1,5 @@
 /** Uji logika sidebar Opsi D (resize, grup prioritas, saringan, pencarian palette). Deterministik: bun run check:sidebar */
+import { workTargets } from "../web/lib/finding-actions.ts";
 import type { ProjectInfo, TaskListItem, TaskStatus } from "../web/api.ts";
 import {
   SIDEBAR_DEFAULT_WIDTH,
@@ -61,6 +62,13 @@ const sample: TaskListItem[] = [
   makeTask("T-088", "cancelled", { projectId: "portal", role: "devops", title: "Batal migrasi" }),
   makeTask("T-087", "failed", { projectId: "portal", role: "engineer", title: "Build staging gagal" }),
 ];
+
+// Tujuan pintasan Kirim ke Kerja dari register.
+expect("pilih tugas terakhir dalam project", workTargets(sample, "ews", "T-091").target?.id, "T-091");
+expect("tugas terakhir lintas project harus memilih ulang", workTargets(sample, "ews", "T-089").target, undefined);
+expect("tugas dibatalkan tidak bisa menerima draf", workTargets(sample, "portal", "T-088").tasks.map(t => t.id), ["T-089", "T-087"]);
+expect("satu tugas yang bisa menerima draf dipilih langsung", workTargets(sample.slice(0, 4), "portal").target?.id, "T-089");
+expect("tanpa tugas jangan lintas project", workTargets(sample, "kosong").tasks, []);
 
 // 2. Pengelompokan prioritas
 const grouped = groupSidebarTasks(sample);
