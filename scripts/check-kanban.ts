@@ -1,6 +1,6 @@
 /** Uji UI terisolasi setelah bun run build, tanpa menjalankan model. */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,7 +17,7 @@ const { CONFIG, ensureDirs } = await import("../server/config.ts");
 assert.equal(CONFIG.dataDir, sandbox);
 ensureDirs();
 const { createProject } = await import("../server/projects.ts");
-const { createTask, updateTask, writeDraft, readDraft } = await import("../server/tasks.ts");
+const { createTask, updateTask, writeDraft, readDraft, taskDir } = await import("../server/tasks.ts");
 const { upsertFinding, setFindingStatus, readRegister } = await import("../server/findings.ts");
 const { tasksRouter } = await import("../server/routes/tasks.ts");
 const { projectsRouter } = await import("../server/routes/projects.ts");
@@ -28,6 +28,22 @@ const { id: projectId } = createProject({ name: "EWS Staging", targetUrl: "https
 const { id } = createTask({ title: "Perbaikan sebelum rilis", description: "Cek", projectId, role: "engineer" });
 updateTask(id, { status: "done" });
 writeDraft(id, { text: "Draf awal" });
+writeFileSync(
+  join(taskDir(id), "report.md"),
+  [
+    "# Uji ekspor",
+    "",
+    "## Temuan",
+    "",
+    "### T-1 · Ekspor CSV gagal · blocker · ref F-001",
+    "",
+    "Langkah reproduksi: klik tombol Ekspor untuk 12.000 baris.",
+    "",
+    "### T-9 · Peringatan konsol saat buka filter · minor",
+    "",
+    "Muncul warning di console browser.",
+  ].join("\n"),
+);
 for (const [index, title] of [
   "Ekspor CSV gagal untuk lebih dari 10.000 baris",
   "Sesi berakhir saat menyimpan draf",
@@ -162,8 +178,62 @@ try {
   await card.getByText("Kirim ke Kerja").click();
   await page.waitForURL("**/tasks/" + id + "/work*");
   assert.equal(sent.length, 1);
+
+  // ---------- Kanban temuan per tugas (/tasks/:id/report) ----------
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto(base + "/tasks/" + id + "/report");
+  await page.locator("[data-report-now]").waitFor();
+  const reportTabs = await page.locator("[data-report-section]").allInnerTexts();
+  assert.deepEqual(reportTabs, ["Report utama", "Temuan (7)"]);
+  await page.locator('[data-report-section="findings"]').click();
+  await page.locator('[data-finding-card="F-001"]').waitFor();
+  assert.equal(await page.locator("[data-finding-card]").count(), 6);
+  assert.equal(await page.locator("[data-task-unlinked]").count(), 1);
+  if (process.env.TASK_BOARD_SCREEN) await page.screenshot({ path: process.env.TASK_BOARD_SCREEN });
+
+  // Klik kartu membuka drawer dengan cuplikan "Dari laporan" dari report.md tugas ini.
+  const taskCard = page.locator('[data-finding-card="F-001"]');
+  await taskCard.getByText("Ekspor CSV gagal untuk lebih dari 10.000 baris").click();
+  const detailDialog = page.getByRole("dialog", { name: "Detail temuan" });
+  await detailDialog.waitFor();
+  assert.match(await detailDialog.innerText(), /Dari laporan: T-1/);
+  assert.match(await detailDialog.innerText(), /12\.000 baris/);
+  await page.keyboard.press("Escape");
+
+  // Seret kartu di papan tugas -> butuh bukti -> simpan -> Urungkan.
+  const openCard = page.locator('[data-finding-card="F-002"]');
+  await openCard.dragTo(page.locator('[data-lane="fixed"]'));
+  assert.equal(await button("Simpan").isDisabled(), true);
+  await page.getByPlaceholder("bukti / alasan", { exact: false }).fill("Terverifikasi di tugas");
+  await button("Simpan").click();
+  await page.locator('[data-lane="fixed"] [data-finding-card="F-002"]').waitFor();
+  await button("Urungkan").click();
+  await page.locator('[data-lane="open"] [data-finding-card="F-002"]').waitFor();
+  assert.equal(readRegister(projectId).findings[1]?.status, "open");
+
+  // Pindah ke tampilan Daftar dan kembali ke Papan.
+  await button("Daftar").click();
+  assert.equal(await page.locator("[data-task-finding]").count(), 1);
+  assert.equal(await page.locator("[data-task-unlinked]").count(), 1);
+  await page.getByRole("button", { name: "selesai (5)", exact: true }).click();
+  assert.equal(await page.locator("[data-finding-badge]").count(), 5);
+  await button("Papan").click();
+  await page.locator('[data-finding-card="F-002"]').waitFor();
+
+  // Kirim ke Kerja dari papan tugas langsung masuk ke tab Kerja tugas ini.
+  await openCard.getByText("Kirim ke Kerja").click();
+  await page.waitForURL("**/tasks/" + id + "/work*");
+  assert.match(readDraft(id).text, /Perbaiki temuan F-002/i);
+  assert.equal(sent.length, 1);
+
+  // Kompatibilitas tautan lama ?section=resolved.
+  await page.goto(base + "/tasks/" + id + "/report?section=resolved");
+  await page.locator("[data-finding-badge]").first().waitFor();
+  assert.equal(await page.locator("[data-finding-badge]").count(), 5);
+
   assert.deepEqual(errors, []);
-  console.log("OK Kanban, daftar, filter, salin, pilihan massal, QA, pindah status dan draf Kerja");
+  console.log("OK Kanban project & per-tugas, daftar, filter, salin, pilihan massal, QA, pindah status dan draf Kerja");
 } finally {
   await browser.close();
   realtime.close();

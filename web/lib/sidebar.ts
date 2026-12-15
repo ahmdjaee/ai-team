@@ -118,6 +118,21 @@ export function taskStatusSummary(task: TaskListItem): { text: string; tone: "ye
   return { text: "selesai", tone: "muted" };
 }
 
+export type TaskMetaEmphasis = "yellow" | "red" | "muted" | "faint";
+
+/**
+ * Penekanan warna teks status pada baris meta sidebar agar daftar panjang tetap tenang:
+ * hanya kondisi mendesak (waiting, failed, live) yang diberi warna; sisanya netral.
+ */
+export function taskMetaEmphasis(task: TaskListItem): TaskMetaEmphasis {
+  if (task.status === "failed") return "red";
+  if (task.status === "running" && task.live) return "red";
+  if (task.status === "waiting") return "yellow";
+  if (task.status === "needs_review" && task.suggestedNext) return "muted";
+  if (task.status === "running") return "muted";
+  return "faint";
+}
+
 export function countGlobalAttention(tasks: TaskListItem[]): number {
   let count = 0;
   for (const task of tasks) if (isAttentionStatus(task.status)) count += 1;

@@ -1083,7 +1083,7 @@ export function TaskThread({
             choice.handoff || usesBrowser || findingRefs.length > 0 ? (
               <>
                 {findingRefs.length > 0 && (
-                  <nav aria-label="Rujukan temuan" className="flex gap-1.5 overflow-x-auto px-4 pt-3">
+                  <nav aria-label="Rujukan temuan" className="flex gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5">
                     {findingRefs.map(id => (
                       <Link key={id} to={projectPath(task.projectId) + "?tab=recap&finding=" + id}
                         title={"Lihat " + id + " di register project"}

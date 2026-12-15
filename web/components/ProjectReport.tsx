@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   api,
@@ -33,7 +33,7 @@ export const STATUS_STYLE: Record<FindingStatus, string> = {
   invalid: "bg-hover text-muted",
 };
 
-const STATUS_LABEL: Record<FindingStatus, string> = {
+export const STATUS_LABEL: Record<FindingStatus, string> = {
   open: "terbuka",
   needs_retest: "perlu uji ulang",
   fixed: "diperbaiki",
@@ -464,7 +464,7 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
   );
 }
 
-const FindingRow = memo(function FindingRow({
+export const FindingRow = memo(function FindingRow({
   finding,
   expanded,
   onToggle,
@@ -475,6 +475,8 @@ const FindingRow = memo(function FindingRow({
   deleted,
   proposed,
   drawer,
+  extra,
+  taskFinding,
 }: {
   drawer?: boolean;
   proposed?: FindingStatus;
@@ -484,8 +486,10 @@ const FindingRow = memo(function FindingRow({
   projectId: string;
   others: Finding[];
   search: URLSearchParams;
-  onChanged: (updated: Finding) => void;
+  onChanged: (updated: Finding, logAt?: string) => void;
   deleted: DeletedTasks;
+  extra?: ReactNode;
+  taskFinding?: boolean;
 }) {
   const [status, setStatus] = useState<FindingStatus>(proposed ?? finding.status);
   const [note, setNote] = useState("");
@@ -503,17 +507,21 @@ const FindingRow = memo(function FindingRow({
     const body = mergeInto ? { mergeInto } : { status, note: note.trim() || undefined };
     void api
       .patchFinding(projectId, finding.id, body)
-      .then(({ finding: updated }) => {
+      .then(({ finding: updated, logAt }) => {
         setNote("");
         setMergeInto("");
-        onChanged(updated);
+        onChanged(updated, logAt);
       })
       .catch((cause: Error) => setError(cause.message))
       .finally(() => setSaving(false));
   };
 
   return (
-    <li data-finding-row={finding.id} className="border-b border-line last:border-b-0">
+    <li
+      data-finding-row={finding.id}
+      data-task-finding={taskFinding ? finding.id : undefined}
+      className="border-b border-line last:border-b-0"
+    >
       {drawer ? (
         <div className="space-y-3 px-6 pb-4">
           <div className="flex items-center gap-2 text-xs">
@@ -531,7 +539,17 @@ const FindingRow = memo(function FindingRow({
         <span aria-hidden className="shrink-0 text-muted">{expanded ? "▾" : "▸"}</span>
         <span className="shrink-0 font-mono text-[11px] text-muted">{finding.id}</span>
         <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${SEVERITY_STYLE[finding.severity]}`}>{finding.severity}</span>
-        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[finding.status]}`}>{STATUS_LABEL[finding.status]}</span>
+        <span
+          data-finding-badge={finding.status !== "open" ? "" : undefined}
+          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[finding.status]}`}
+        >
+          {STATUS_LABEL[finding.status]}
+        </span>
+        {finding.status === "open" && finding.reopenedAt && (
+          <span data-finding-regression className="shrink-0 rounded bg-tag-red px-1.5 py-0.5 text-[11px] text-tag-red-ink">
+            regresi
+          </span>
+        )}
         <span className={`min-w-0 flex-1 text-sm text-ink ${expanded ? "break-words font-medium" : "truncate"}`}>{finding.title}</span>
         {finding.area && <span className="hidden shrink-0 text-[11px] text-faint sm:inline">{finding.area}</span>}
         <span className="shrink-0 text-[11px] text-faint" title="jumlah tugas yang melaporkan">
@@ -566,6 +584,8 @@ const FindingRow = memo(function FindingRow({
             </ul>
           </div>
 
+          {extra}
+
           <div className={drawer ? "flex flex-col gap-3 border-t border-line pt-5" : "flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs"}>
             <span className="text-muted">{drawer ? "Status saat ini · " + STATUS_LABEL[finding.status] : "Koreksi"}</span>
             {drawer && <strong>Status baru</strong>}
@@ -587,17 +607,19 @@ const FindingRow = memo(function FindingRow({
               placeholder="bukti / alasan (wajib untuk menutup)"
               className={drawer ? "rounded-lg border border-line bg-page p-3 text-ink" : "min-w-48 flex-1 rounded border border-line bg-page px-1.5 py-0.5 text-ink"}
             />
-            <Select
-              value={mergeInto}
-              onChange={setMergeInto}
-              ariaLabel={`Gabungkan ${finding.id} ke temuan lain`}
-              title="Gabungkan sebagai duplikat dari temuan lain"
-              size="sm"
-              options={[
-                { value: "", label: "— gabung ke…" },
-                ...mergeTargets.map((other) => ({ value: other.id, label: `${other.id} · ${other.title.slice(0, 40)}`, description: other.title.length > 40 ? other.title : undefined })),
-              ]}
-            />
+            {mergeTargets.length > 0 && (
+              <Select
+                value={mergeInto}
+                onChange={setMergeInto}
+                ariaLabel={`Gabungkan ${finding.id} ke temuan lain`}
+                title="Gabungkan sebagai duplikat dari temuan lain"
+                size="sm"
+                options={[
+                  { value: "", label: "— gabung ke…" },
+                  ...mergeTargets.map((other) => ({ value: other.id, label: `${other.id} · ${other.title.slice(0, 40)}`, description: other.title.length > 40 ? other.title : undefined })),
+                ]}
+              />
+            )}
             <Button
               size={drawer ? "md" : "xs"}
               variant={drawer ? "primary" : "secondary"}

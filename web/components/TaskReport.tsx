@@ -16,11 +16,14 @@ import {
 import { renderMarkdown } from "../markdown.ts";
 import { copyImageFromUrl } from "../lib/clipboard.ts";
 import { subscribe } from "../realtime.ts";
-import { SEVERITY_STYLE, STATUS_STYLE } from "./ProjectReport.tsx";
+import { FindingBoard } from "./FindingBoard.tsx";
+import { FindingRow, SEVERITY_STYLE, STATUS_LABEL } from "./ProjectReport.tsx";
+import { Select } from "./Select.tsx";
 
 const SEVERITIES: FindingSeverity[] = ["blocker", "major", "minor"];
 
-type Section = "main" | "findings" | "resolved";
+type Section = "main" | "findings";
+type ListFilter = "open" | "resolved" | "all";
 
 const TONE_STYLE: Record<RecapTone, string> = {
   good: "bg-tag-green text-tag-green-ink",
@@ -35,12 +38,18 @@ function stamp(iso: string): string {
   return new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Label Resolved membedakan klaim perbaikan dari perbaikan yang sudah terbukti. */
-function resolvedLabel(finding: Finding): string {
-  if (finding.status === "needs_retest") return "menunggu uji ulang";
-  if (finding.status === "wontfix") return "tidak diperbaiki";
-  if (finding.status === "invalid") return "bukan masalah";
-  return finding.lastVerifiedAt ? "terverifikasi" : "diperbaiki";
+function ReportBlocks({ blocks, taskId }: { blocks: TaskFinding["blocks"]; taskId: string }) {
+  if (blocks.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, index) => (
+        <div key={`${block.heading}-${index}`} className="rounded-lg border border-line bg-page/60 p-2.5">
+          <p className="mb-1 text-xs font-medium text-faint">Dari laporan: {block.heading}</p>
+          {block.body && <Markdown text={block.body} taskId={taskId} />}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function Markdown({ text, taskId }: { text: string; taskId: string }) {
@@ -102,55 +111,6 @@ function Round({
   );
 }
 
-function FindingCard({ item, taskId, resolved }: { item: TaskFinding; taskId: string; resolved: boolean }) {
-  const { finding, blocks } = item;
-  const [open, setOpen] = useState(false);
-  return (
-    <li data-task-finding={finding.id} className="border-b border-line last:border-b-0">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-hover">
-        <span aria-hidden className="shrink-0 text-muted">{open ? "▾" : "▸"}</span>
-        <span className="shrink-0 font-mono text-[11px] text-muted">{finding.id}</span>
-        <span className={`${TAG} ${SEVERITY_STYLE[finding.severity]}`}>{finding.severity}</span>
-        {resolved && (
-          <span data-finding-badge className={`${TAG} ${STATUS_STYLE[finding.status]}`}>
-            {resolvedLabel(finding)}
-          </span>
-        )}
-        {!resolved && finding.reopenedAt && <span data-finding-regression className={`${TAG} bg-tag-red text-tag-red-ink`}>regresi</span>}
-        <span className="min-w-0 flex-1 truncate text-sm text-ink">{finding.title}</span>
-        {finding.area && <span className="hidden shrink-0 text-[11px] text-faint sm:inline">{finding.area}</span>}
-      </button>
-      {open && (
-        <div className="space-y-2 px-3 pb-3 pl-8 text-sm">
-          {finding.summary && <p className="text-ink">{finding.summary}</p>}
-          {finding.fix && (
-            <p className="text-xs text-muted">
-              Dilaporkan diperbaiki oleh <span className="font-mono">{finding.fix.by}</span> ({stamp(finding.fix.at)}): {finding.fix.note}
-            </p>
-          )}
-          {finding.retest && (
-            <p className="text-xs text-muted">
-              Uji ulang {finding.retest.passed ? "lolos" : "gagal"} di <span className="font-mono">{finding.retest.taskId}</span> ({stamp(finding.retest.at)}):{" "}
-              {finding.retest.note} (bukti: {finding.retest.evidence})
-            </p>
-          )}
-          {resolved && finding.status !== "needs_retest" && finding.resolution && !finding.retest?.passed && (
-            <p className="text-xs text-muted">
-              Ditutup oleh <span className="font-mono">{finding.resolution.by}</span> ({stamp(finding.resolution.at)}): {finding.resolution.note}
-            </p>
-          )}
-          {blocks.map((block, index) => (
-            <div key={`${block.heading}-${index}`} className="rounded border border-line p-2">
-              <p className="mb-1 text-xs font-medium text-faint">Dari laporan: {block.heading}</p>
-              {block.body && <Markdown text={block.body} taskId={taskId} />}
-            </div>
-          ))}
-        </div>
-      )}
-    </li>
-  );
-}
-
 function UnlinkedCard({ item, taskId }: { item: TaskUnlinkedFinding; taskId: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -171,56 +131,247 @@ function UnlinkedCard({ item, taskId }: { item: TaskUnlinkedFinding; taskId: str
   );
 }
 
-function FindingsTab({ view, taskId }: { view: TaskReportView; taskId: string }) {
+function TaskFindingsSection({
+  view,
+  taskId,
+  projectId,
+  search,
+  board,
+  initialResolved,
+  onClearResolvedParam,
+  onReload,
+}: {
+  view: TaskReportView;
+  taskId: string;
+  projectId: string;
+  search: URLSearchParams;
+  board: boolean;
+  initialResolved: boolean;
+  onClearResolvedParam: () => void;
+  onReload: () => void;
+}) {
+  const [listFilter, setListFilter] = useState<ListFilter>(initialResolved ? "resolved" : "open");
+  useEffect(() => {
+    if (initialResolved) setListFilter("resolved");
+  }, [initialResolved]);
   const [severity, setSeverity] = useState<FindingSeverity | "">("");
-  const shown = SEVERITIES.filter((value) => !severity || value === severity);
-  if (view.opened.length + view.unlinked.length === 0) return <p className={BOX}>Tidak ada temuan terbuka di tugas ini.</p>;
+  const [area, setArea] = useState("");
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [moved, setMoved] = useState<{ finding: Finding; logAt: string }>();
+
+  useEffect(() => {
+    if (!moved) return;
+    const timer = setTimeout(() => setMoved(undefined), 6000);
+    return () => clearTimeout(timer);
+  }, [moved]);
+
+  const linkedItems = useMemo(() => [...view.opened, ...view.resolved], [view.opened, view.resolved]);
+  const linked = useMemo(() => linkedItems.map((item) => item.finding), [linkedItems]);
+  const blocksById = useMemo(() => new Map(linkedItems.map((item) => [item.finding.id, item.blocks])), [linkedItems]);
+  const areas = useMemo(
+    () => [...new Set(linked.map((finding) => finding.area).filter(Boolean) as string[])].sort(),
+    [linked],
+  );
+  const deletedTasks = view.deletedTasks ?? {};
+  const openCount = view.opened.length + view.unlinked.length;
+  const totalCount = linked.length + view.unlinked.length;
+
+  const visibleLinked = useMemo(
+    () =>
+      linked
+        .filter((finding) =>
+          listFilter === "all" ? true : listFilter === "open" ? finding.status === "open" : finding.status !== "open",
+        )
+        .filter((finding) => !severity || finding.severity === severity)
+        .filter((finding) => !area || finding.area === area)
+        .sort(
+          (a, b) =>
+            Number(a.status !== "open") - Number(b.status !== "open") ||
+            SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
+            a.id.localeCompare(b.id),
+        ),
+    [linked, listFilter, severity, area],
+  );
+
+  const visibleUnlinked = useMemo(
+    () =>
+      listFilter === "resolved" || area
+        ? []
+        : view.unlinked.filter((item) => !severity || item.severity === severity),
+    [view.unlinked, listFilter, severity, area],
+  );
+
+  const toggle = (id: string): void =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const undo =
+    moved && linked.some((finding) => finding.id === moved.finding.id && finding.updatedAt === moved.finding.updatedAt)
+      ? moved
+      : undefined;
+
+  if (totalCount === 0) return <p className={BOX}>Tidak ada temuan di tugas ini.</p>;
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-1 text-xs">
-        {(["", ...SEVERITIES] as const).map((value) => (
-          <button
-            key={value || "all"}
-            type="button"
-            onClick={() => setSeverity(value)}
-            className={`rounded px-2 py-0.5 ${severity === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"}`}
-          >
-            {value || "semua"}
-          </button>
-        ))}
-      </div>
-      {shown.map((value) => {
-        const items = view.opened.filter(({ finding }) => finding.severity === value);
-        const unlinked = view.unlinked.filter((item) => item.severity === value);
-        if (items.length + unlinked.length === 0) return null;
-        return (
-          <section key={value} data-severity-group={value} className="rounded-lg border border-line bg-panel">
-            <h3 className="border-b border-line px-3 py-2 text-sm font-semibold capitalize text-ink">
-              {value} ({items.length + unlinked.length})
-            </h3>
-            <ul>
-              {items.map((item) => (
-                <FindingCard key={item.finding.id} item={item} taskId={taskId} resolved={false} />
+      {board ? (
+        <div className="space-y-3">
+          {linked.length > 0 && (
+            <FindingBoard
+              findings={linked}
+              projectId={projectId}
+              areas={areas}
+              search={search}
+              defaultTaskId={taskId}
+              renderDetail={(item, status, close) => (
+                <ul>
+                  <FindingRow
+                    key={item.id}
+                    finding={item}
+                    expanded
+                    onToggle={close}
+                    projectId={projectId}
+                    others={linked}
+                    search={search}
+                    deleted={deletedTasks}
+                    proposed={status}
+                    drawer
+                    extra={<ReportBlocks blocks={blocksById.get(item.id) ?? []} taskId={taskId} />}
+                    onChanged={(updated, logAt) => {
+                      close();
+                      if (updated.id === item.id && !updated.mergedInto && logAt) {
+                        setMoved({ finding: updated, logAt });
+                      }
+                      onReload();
+                    }}
+                  />
+                </ul>
+              )}
+            />
+          )}
+          {view.unlinked.length > 0 && (
+            <section data-task-unlinked-section className="rounded-lg border border-line bg-panel">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-sm font-semibold text-ink">
+                <span>Belum masuk register</span>
+                <span className="rounded-md bg-hover px-1.5 py-0.5 text-xs font-normal text-muted">{view.unlinked.length}</span>
+                {linked.length === 0 && (
+                  <span className="text-xs font-normal text-muted">
+                    — jalankan Sync di Report project agar masuk papan Kanban
+                  </span>
+                )}
+              </div>
+              <ul>
+                {view.unlinked.map((item, index) => (
+                  <UnlinkedCard key={`${item.id ?? item.title}-${index}`} item={item} taskId={taskId} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-line bg-panel">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs">
+            <span className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  ["open", `terbuka (${openCount})`],
+                  ["resolved", `selesai (${view.resolved.length})`],
+                  ["all", `semua (${totalCount})`],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setListFilter(value);
+                    if (value !== "resolved") onClearResolvedParam();
+                  }}
+                  className={`rounded px-2 py-0.5 ${listFilter === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"}`}
+                >
+                  {label}
+                </button>
               ))}
-              {unlinked.map((item, index) => (
+            </span>
+            <Select
+              value={severity}
+              onChange={(value) => setSeverity(value as FindingSeverity | "")}
+              ariaLabel="Saring menurut tingkat"
+              size="sm"
+              options={[{ value: "", label: "semua tingkat" }, ...SEVERITIES.map((value) => ({ value, label: value }))]}
+            />
+            {areas.length > 0 && (
+              <Select
+                value={area}
+                onChange={setArea}
+                ariaLabel="Saring menurut area"
+                size="sm"
+                options={[{ value: "", label: "semua area" }, ...areas.map((name) => ({ value: name, label: name }))]}
+              />
+            )}
+          </div>
+          {visibleLinked.length + visibleUnlinked.length === 0 ? (
+            <p className="px-3 py-3 text-sm text-muted">Tidak ada temuan di saringan ini.</p>
+          ) : (
+            <ul>
+              {visibleLinked.map((finding) => (
+                <FindingRow
+                  key={finding.id}
+                  finding={finding}
+                  taskFinding
+                  expanded={open.has(finding.id)}
+                  onToggle={() => toggle(finding.id)}
+                  projectId={projectId}
+                  others={linked}
+                  search={search}
+                  deleted={deletedTasks}
+                  extra={<ReportBlocks blocks={blocksById.get(finding.id) ?? []} taskId={taskId} />}
+                  onChanged={(updated, logAt) => {
+                    if (updated.id === finding.id && !updated.mergedInto && logAt) {
+                      setMoved({ finding: updated, logAt });
+                    }
+                    onReload();
+                  }}
+                />
+              ))}
+              {visibleUnlinked.map((item, index) => (
                 <UnlinkedCard key={`${item.id ?? item.title}-${index}`} item={item} taskId={taskId} />
               ))}
             </ul>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
+          )}
+        </div>
+      )}
 
-function ResolvedTab({ view, taskId }: { view: TaskReportView; taskId: string }) {
-  if (view.resolved.length === 0) return <p className={BOX}>Belum ada temuan yang ditangani di tugas ini.</p>;
-  return (
-    <ul className="rounded-lg border border-line bg-panel">
-      {view.resolved.map((item) => (
-        <FindingCard key={item.finding.id} item={item} taskId={taskId} resolved />
-      ))}
-    </ul>
+      {undo && (
+        <div
+          role="status"
+          className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-xl border border-line-strong bg-raised px-5 py-3 text-sm text-ink shadow-xl"
+        >
+          {undo.finding.id} · {STATUS_LABEL[undo.finding.status]}
+          <button
+            type="button"
+            className="font-medium text-accent-ink hover:underline"
+            onClick={() => {
+              setMoved(undefined);
+              void api
+                .revertCuration(projectId, {
+                  at: undo.logAt,
+                  target: undo.finding.id,
+                  action: "status",
+                  updatedAt: undo.finding.updatedAt,
+                })
+                .then(onReload)
+                .catch((cause: Error) => alert(cause.message));
+            }}
+          >
+            Urungkan
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -449,7 +600,12 @@ export const TaskReport = memo(function TaskReport({
   }, [evidenceMode]);
   const evidenceView: EvidenceMode = { mode: evidenceMode, setMode: setEvidenceMode };
 
-  const section: Section = search.get("section") === "findings" ? "findings" : search.get("section") === "resolved" ? "resolved" : "main";
+  const rawSection = search.get("section");
+  const section: Section = rawSection === "findings" || rawSection === "resolved" ? "findings" : "main";
+  const [board, setBoard] = useState(rawSection !== "resolved");
+  useEffect(() => {
+    if (rawSection === "resolved") setBoard(false);
+  }, [rawSection]);
   const choose = (next: Section): void => {
     const params = new URLSearchParams(search);
     if (next === "main") params.delete("section");
@@ -512,14 +668,13 @@ export const TaskReport = memo(function TaskReport({
   if (error && !view) return <div className="px-6 py-5"><p className={BOX}>{error}</p></div>;
   if (!view) return <div className="px-6 py-5"><p className={BOX}>Membaca laporan…</p></div>;
 
-  const openCount = view.opened.length + view.unlinked.length;
+  const totalFindings = view.opened.length + view.resolved.length + view.unlinked.length;
   const count = (severity: FindingSeverity): number =>
     view.opened.filter(({ finding }) => finding.severity === severity).length + view.unlinked.filter((item) => item.severity === severity).length;
   const waiting = view.resolved.filter(({ finding }) => finding.status === "needs_retest").length;
   const tabs: Array<[Section, string]> = [
     ["main", "Report utama"],
-    ["findings", `Temuan (${openCount})`],
-    ["resolved", `Resolved (${view.resolved.length})`],
+    ["findings", `Temuan (${totalFindings})`],
   ];
   const newestFirst = view.rounds.map((round, index) => ({ round, index })).reverse();
   const evidenceOf = (index: number): EvidenceItem[] => view.evidence.filter((item) => item.round === index);
@@ -541,15 +696,36 @@ export const TaskReport = memo(function TaskReport({
             </button>
           ))}
         </div>
-        <a
-          href={api.taskFindingsMarkdownUrl(taskId)}
-          download
-          data-task-findings-download
-          title="Unduh temuan tugas ini sebagai berkas Markdown, dibagi Temuan dan Resolved"
-          className="ml-auto shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover"
-        >
-          Download temuan
-        </a>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {section === "findings" && totalFindings > 0 && (
+            <div className="flex rounded-lg border border-line bg-panel p-0.5 text-sm">
+              {["Papan", "Daftar"].map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={board === (label === "Papan")}
+                  onClick={() => {
+                    const nextBoard = label === "Papan";
+                    setBoard(nextBoard);
+                    if (nextBoard && rawSection === "resolved") choose("findings");
+                  }}
+                  className="rounded-md px-3 py-1 text-muted hover:text-ink aria-pressed:bg-hover aria-pressed:font-medium aria-pressed:text-ink"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <a
+            href={api.taskFindingsMarkdownUrl(taskId)}
+            download
+            data-task-findings-download
+            title="Unduh temuan tugas ini sebagai berkas Markdown, dibagi Temuan dan Resolved"
+            className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover"
+          >
+            Download temuan
+          </a>
+        </div>
       </div>
       {error && <p className="mb-3 text-xs text-tag-red-ink">Gagal memuat ulang: {error}</p>}
 
@@ -586,8 +762,20 @@ export const TaskReport = memo(function TaskReport({
           {untraced.length > 0 && <UntracedEvidence items={untraced} taskId={taskId} view={evidenceView} />}
         </div>
       )}
-      {section === "findings" && <FindingsTab view={view} taskId={taskId} />}
-      {section === "resolved" && <ResolvedTab view={view} taskId={taskId} />}
+      {section === "findings" && (
+        <TaskFindingsSection
+          view={view}
+          taskId={taskId}
+          projectId={projectId}
+          search={search}
+          board={board}
+          initialResolved={rawSection === "resolved"}
+          onClearResolvedParam={() => {
+            if (rawSection === "resolved") choose("findings");
+          }}
+          onReload={() => setProjectTick((value) => value + 1)}
+        />
+      )}
     </div>
   );
 });

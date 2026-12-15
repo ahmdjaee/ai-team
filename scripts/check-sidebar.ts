@@ -14,6 +14,7 @@ import {
   resolveHubProject,
   resolveStatusFilter,
   searchPalette,
+  taskMetaEmphasis,
   taskStatusSummary,
 } from "../web/lib/sidebar.ts";
 
@@ -124,6 +125,15 @@ expect("alasan waiting + Gemini", taskStatusSummary(makeTask("T-1", "waiting", {
 expect("alasan usul operan", taskStatusSummary(sample[1]!), { text: "usul operan → QA", tone: "orange" });
 expect("alasan live dengan bukti", taskStatusSummary(sample[2]!), { text: "live · 6 bukti", tone: "red" });
 expect("alasan antre", taskStatusSummary(sample[4]!), { text: "antre", tone: "muted" });
+
+// 6b. Penekanan warna teks meta sidebar (tenang untuk rutin, berwarna hanya untuk mendesak)
+expect("meta waiting kuning", taskMetaEmphasis(sample[0]!), "yellow");
+expect("meta needs_review usul operan muted", taskMetaEmphasis(sample[1]!), "muted");
+expect("meta needs_review perlu dibaca faint", taskMetaEmphasis(makeTask("T-2", "needs_review")), "faint");
+expect("meta live merah", taskMetaEmphasis(sample[2]!), "red");
+expect("meta running non-live muted", taskMetaEmphasis(sample[3]!), "muted");
+expect("meta queued faint", taskMetaEmphasis(sample[4]!), "faint");
+expect("meta failed merah", taskMetaEmphasis(sample[7]!), "red");
 
 // 7. Umur relatif
 const base = Date.parse("2026-12-09T12:00:00Z");

@@ -7,6 +7,7 @@ import { BotSettings } from "./BotSettings.tsx";
 import { Button } from "./Button.tsx";
 import { Switch } from "./Switch.tsx";
 import { isDesktop } from "../desktop.ts";
+import { playNotificationSound } from "../lib/sound.ts";
 import { permissionState, requestPermission, secureAddresses } from "../notifications.ts";
 
 const NOTIF_ITEMS: Array<{
@@ -145,6 +146,34 @@ export function Settings({
               </div>
             );
           })}
+
+          <div className="flex items-center justify-between gap-4 bg-sunken/50 px-3.5 py-2.5 transition-colors hover:bg-hover/40">
+            <label htmlFor="notif-sound" className="min-w-0 flex-1 cursor-pointer">
+              <span className="block text-[13px] font-medium text-ink">Suara notifikasi</span>
+              <span className="mt-0.5 block text-xs text-faint">
+                Putar bunyi singkat saat notifikasi masuk (nada berbeda untuk permintaan, selesai, dan gagal).
+              </span>
+            </label>
+            <div className="flex shrink-0 items-center gap-2.5">
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={!settings.notifications.sound}
+                onClick={() => playNotificationSound("approval", { force: true })}
+              >
+                Tes suara
+              </Button>
+              <Switch
+                id="notif-sound"
+                checked={settings.notifications.sound}
+                disabled={saving}
+                onChange={(next) => {
+                  if (next) playNotificationSound("approval", { force: true });
+                  void save({ notifications: { ...settings.notifications, sound: next } });
+                }}
+              />
+            </div>
+          </div>
 
           <div className="flex items-center justify-between gap-4 bg-sunken/50 px-3.5 py-2.5 transition-colors hover:bg-hover/40">
             <label htmlFor="notif-onlyWhenHidden" className="min-w-0 flex-1 cursor-pointer">

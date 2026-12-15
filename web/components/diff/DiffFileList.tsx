@@ -1,7 +1,7 @@
-import type { DiffFileEntry } from "../../lib/splitDiff.ts";
+import type { DiffFileMeta } from "../../lib/splitDiff.ts";
 import { SOURCE_BADGE, splitPath, STATUS_BADGE } from "./status.ts";
 
-function Counts({ entry }: { entry: DiffFileEntry }) {
+function Counts({ entry }: { entry: DiffFileMeta }) {
   return (
     <span className="shrink-0 font-mono text-[11px]">
       {entry.additions > 0 && <span className="text-tag-green-ink">+{entry.additions}</span>}
@@ -17,7 +17,7 @@ export function DiffFileList({
   active,
   onSelect,
 }: {
-  files: DiffFileEntry[];
+  files: DiffFileMeta[];
   active: string | undefined;
   onSelect: (key: string) => void;
 }) {

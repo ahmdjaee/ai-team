@@ -391,7 +391,7 @@ Memindahkan tugas antar project: halaman Project → tab **Tugas** → pemilih "
 
 ### Papan temuan
 
-Buka **Hub → Report → Register temuan**. Pilih **Papan** untuk melihat empat kolom atau **Daftar** untuk tampilan ringkas. Klik judul kartu untuk melihat bukti dan mengubah status. Menyeret kartu membuka konfirmasi. Status Diperbaiki, Tidak diperbaiki, dan Bukan masalah memerlukan bukti atau alasan.
+Buka **Hub → Report → Register temuan** (tingkat project) atau **Laporan → Temuan** di dalam satu tugas (temuan per tugas). Pilih **Papan** untuk melihat empat kolom atau **Daftar** untuk tampilan ringkas. Klik judul kartu untuk melihat bukti (termasuk cuplikan dari laporan tugas) dan mengubah status. Menyeret kartu membuka konfirmasi. Status Diperbaiki, Tidak diperbaiki, dan Bukan masalah memerlukan bukti atau alasan.
 
 - Klik ID untuk menyalinnya. Menu **•••** menyediakan salinan perintah seperti `Fix temuan F-128`, detail temuan, dan pilihan tugas tujuan.
 - **Kirim ke Kerja** menambahkan instruksi ke draf tugas terakhir di project yang sama, sambil mempertahankan teks dan lampirannya. Jika hanya ada satu tugas yang tersedia, aplikasi memilihnya. Jika tujuannya belum jelas, pilih tugas. Jika belum ada tugas, tinjau panel tugas baru. Pesan di draf baru dikirim setelah Anda menekan **Kirim**.

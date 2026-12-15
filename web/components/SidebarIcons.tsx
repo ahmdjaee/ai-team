@@ -168,3 +168,19 @@ export function ArrowUpRightIcon({ className = "h-3 w-3" }: { className?: string
     </Svg>
   );
 }
+
+export function ExpandIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+    </Svg>
+  );
+}
+
+export function CollapseIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
+    </Svg>
+  );
+}

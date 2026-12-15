@@ -168,17 +168,19 @@ export function FindingBoard({
   projectId,
   areas,
   search,
+  defaultTaskId,
   renderDetail,
 }: {
   findings: Finding[];
   projectId: string;
   areas: string[];
   search: URLSearchParams;
+  defaultTaskId?: string;
   renderDetail: (item: Finding, status: FindingStatus | undefined, close: () => void) => ReactNode;
 }) {
   const navigate = useNavigate();
   const { allTasks, lastTaskId, tasksLoaded } = useAppContext();
-  const { tasks, target } = workTargets(allTasks, projectId, lastTaskId);
+  const { tasks, target } = workTargets(allTasks, projectId, defaultTaskId ?? lastTaskId);
   const [panel, setPanel] = useState<Panel | undefined>(() => {
     const item = findings.find((f) => f.id === search.get("finding"));
     return item ? { kind: "detail", item } : undefined;

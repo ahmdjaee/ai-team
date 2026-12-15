@@ -9,7 +9,6 @@ import {
   type SidebarStatusTab,
 } from "../lib/sidebar.ts";
 import { THEME_LABEL, type Theme } from "../theme.ts";
-import { buttonClass } from "./Button.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import {
   ActivityIcon,
@@ -87,13 +86,17 @@ function RailButton({
       aria-label={title}
       className={
         primary
-          ? buttonClass({ variant: "primary", size: "sm", className: "relative h-[34px] w-[34px] !p-0" })
+          ? `relative flex h-[34px] w-[34px] items-center justify-center rounded-lg border transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+              active
+                ? "border-line-strong bg-hover text-ink"
+                : "border-line-strong/80 bg-raised text-ink/90 hover:border-line-strong hover:bg-hover hover:text-ink"
+            }`
           : `relative flex h-[34px] w-[34px] items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${
               active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
             }`
       }
     >
-      {active && !primary && (
+      {active && (
         <span className="absolute -left-[9px] top-1.5 h-5 w-[3px] rounded-full bg-accent" aria-hidden="true" />
       )}
       {children}
@@ -232,11 +235,12 @@ export function Sidebar({
 
           <RailButton
             onClick={onNewTask}
+            active={pathname === "/tasks/new"}
             disabled={Boolean(newTaskBlocked)}
             primary
             title={newTaskBlocked ?? "Tugas baru"}
           >
-            <PlusIcon className="h-3 w-3" />
+            <PlusIcon className="h-3.5 w-3.5" />
           </RailButton>
 
           <div className="my-0.5 h-px w-6 bg-line" aria-hidden="true" />

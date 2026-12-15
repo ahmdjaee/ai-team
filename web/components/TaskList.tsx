@@ -11,8 +11,10 @@ import {
   ROLE_CODE,
   formatRelativeAge,
   groupSidebarTasks,
+  taskMetaEmphasis,
   taskStatusSummary,
   type SidebarStatusTab,
+  type TaskMetaEmphasis,
 } from "../lib/sidebar.ts";
 import { Select } from "./Select.tsx";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "./SidebarIcons.tsx";
@@ -21,18 +23,17 @@ const DONE_PREVIEW_COUNT = 6;
 
 const TONE_DOT: Record<"yellow" | "orange" | "red" | "blue" | "muted", string> = {
   yellow: "bg-tag-yellow-ink",
-  orange: "bg-tag-orange-ink",
+  orange: "bg-tag-orange-ink/80",
   red: "bg-tag-red-ink",
   blue: "bg-accent",
-  muted: "bg-faint",
+  muted: "bg-faint/70",
 };
 
-const TONE_TEXT: Record<"yellow" | "orange" | "red" | "blue" | "muted", string> = {
+const META_TONE: Record<TaskMetaEmphasis, string> = {
   yellow: "text-tag-yellow-ink",
-  orange: "text-tag-orange-ink",
   red: "text-tag-red-ink",
-  blue: "text-accent-ink",
   muted: "text-muted",
+  faint: "text-faint",
 };
 
 function TaskRow({
@@ -47,30 +48,50 @@ function TaskRow({
   onSelect: (id: string) => void;
 }) {
   const summary = taskStatusSummary(task);
+  const metaTone = taskMetaEmphasis(task);
   return (
     <button
       type="button"
       onClick={() => onSelect(task.id)}
-      className={`block w-full border-l-2 py-2 pr-3 pl-2.5 text-left transition-colors ${
-        selected ? "border-accent bg-hover" : "border-transparent hover:bg-hover/70"
+      className={`group block w-full rounded-md px-2 py-1.5 text-left transition-colors ${
+        selected ? "bg-hover" : "hover:bg-hover/55"
       }`}
     >
       <div className="flex items-center gap-2">
         <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[summary.tone]} ${task.live ? "animate-pulse" : ""}`}
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+            task.live ? "animate-pulse bg-live-dot" : TONE_DOT[summary.tone]
+          }`}
         />
-        <span className={`min-w-0 flex-1 truncate text-xs ${selected ? "font-medium text-ink" : "text-ink"}`}>
+        <span
+          className={`min-w-0 flex-1 truncate text-[12.5px] leading-[1.35] ${
+            selected ? "font-medium text-ink" : "text-ink/90 group-hover:text-ink"
+          }`}
+        >
           {task.title}
         </span>
       </div>
-      <div className="mt-0.5 flex items-center gap-1.5 pl-3.5 text-[10.5px] text-faint">
-        <span className="shrink-0 font-mono">{task.id}</span>
-        <span aria-hidden="true">·</span>
-        <span className="shrink-0 font-mono font-medium text-muted">{ROLE_CODE[task.role]}</span>
-        <span aria-hidden="true">·</span>
-        <span className={`min-w-0 truncate ${TONE_TEXT[summary.tone]}`}>{summary.text}</span>
-        {projectName && <span className="min-w-0 truncate text-faint">· {projectName}</span>}
-        <span className="ml-auto shrink-0 font-mono text-[10px] text-faint">{formatRelativeAge(task.updatedAt)}</span>
+      <div className="mt-0.5 flex items-center gap-1.5 pl-3.5 text-[10.5px] leading-4 text-faint">
+        <span className="shrink-0 tabular-nums text-faint/80">{task.id}</span>
+        <span className="text-faint/40" aria-hidden="true">
+          ·
+        </span>
+        <span className="shrink-0 font-medium text-muted/85">{ROLE_CODE[task.role]}</span>
+        <span className="text-faint/40" aria-hidden="true">
+          ·
+        </span>
+        <span className={`min-w-0 truncate ${META_TONE[metaTone]}`}>{summary.text}</span>
+        {projectName && (
+          <>
+            <span className="shrink-0 text-faint/40" aria-hidden="true">
+              ·
+            </span>
+            <span className="min-w-0 truncate text-faint/75">{projectName}</span>
+          </>
+        )}
+        <span className="ml-auto shrink-0 tabular-nums text-[10px] text-faint/75">
+          {formatRelativeAge(task.updatedAt)}
+        </span>
       </div>
     </button>
   );
@@ -90,20 +111,24 @@ function DoneTaskRow({
     <button
       type="button"
       onClick={() => onSelect(task.id)}
-      className={`flex w-full items-center gap-2 border-l-2 py-1.5 pr-3 pl-2.5 text-left transition-colors ${
-        selected ? "border-accent bg-hover" : "border-transparent hover:bg-hover/70"
+      className={`group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
+        selected ? "bg-hover" : "hover:bg-hover/55"
       }`}
     >
       {cancelled ? (
         <span className="flex h-3 w-3 shrink-0 items-center justify-center text-[10px] text-faint">—</span>
       ) : (
-        <CheckIcon className="h-3 w-3 shrink-0 text-tag-green-ink" />
+        <CheckIcon className="h-3 w-3 shrink-0 text-tag-green-ink/80" />
       )}
-      <span className={`min-w-0 flex-1 truncate text-[11.5px] ${selected ? "font-medium text-ink" : "text-muted"}`}>
+      <span
+        className={`min-w-0 flex-1 truncate text-[12px] leading-[1.35] ${
+          selected ? "font-medium text-ink" : "text-muted group-hover:text-ink"
+        }`}
+      >
         {task.title}
       </span>
-      <span className="shrink-0 font-mono text-[9.5px] text-faint">{ROLE_CODE[task.role]}</span>
-      <span className="shrink-0 font-mono text-[10px] text-faint">{formatRelativeAge(task.updatedAt)}</span>
+      <span className="shrink-0 text-[10px] text-faint/70">{ROLE_CODE[task.role]}</span>
+      <span className="shrink-0 tabular-nums text-[10px] text-faint/70">{formatRelativeAge(task.updatedAt)}</span>
     </button>
   );
 }
@@ -165,7 +190,7 @@ export const TaskList = memo(function TaskList({
   return (
     <div className="flex h-full flex-col">
       {/* Baris filter tenang tanpa kotak bertumpuk */}
-      <div data-sidebar-filters className="flex items-center gap-2.5 px-3.5 pt-1.5 pb-2">
+      <div data-sidebar-filters className="flex items-center gap-2.5 border-b border-line/70 px-3 py-1.5">
         {tabs.map((tab) => {
           const active = !exactStatus && statusTab === tab.id;
           return (
@@ -203,7 +228,7 @@ export const TaskList = memo(function TaskList({
 
       {/* Penanda ringan bila URL membawa status spesifik lama (mis. ?status=failed) */}
       {exactStatus && (
-        <div className="flex items-center justify-between px-3.5 pb-1.5 text-[10.5px] text-muted">
+        <div className="flex items-center justify-between border-b border-line/60 px-3 py-1.5 text-[10.5px] text-muted">
           <span>Status: {STATUS_LABEL[exactStatus]}</span>
           <button type="button" onClick={() => onSelectStatusTab("all")} className="text-faint hover:text-ink">
             Reset
@@ -211,64 +236,76 @@ export const TaskList = memo(function TaskList({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto pb-3">
-        {tasks.length === 0 && <p className="px-3.5 py-6 text-xs text-faint">Belum ada tugas yang cocok.</p>}
+      <div className="flex-1 overflow-y-auto px-2 pt-1.5 pb-3">
+        {tasks.length === 0 && <p className="px-2 py-6 text-xs text-faint">Belum ada tugas yang cocok.</p>}
 
         {groups.attention.length > 0 && (
           <section aria-label="Tugas butuh perhatian">
-            <div className="flex items-center gap-1.5 px-3 pt-2 pb-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-tag-yellow-ink" />
-              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-faint">BUTUH ANDA</span>
-              <span className="font-mono text-[9.5px] text-faint">{groups.attention.length}</span>
+            <div className="flex items-center justify-between px-2 pt-1 pb-1">
+              <span className="text-[10px] font-medium tracking-[0.06em] uppercase text-faint">Butuh Anda</span>
+              <span className="text-[10px] tabular-nums text-faint/70">{groups.attention.length}</span>
             </div>
-            {groups.attention.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                projectName={showProject ? names.get(task.projectId) : undefined}
-                selected={selectedId === task.id}
-                onSelect={onSelect}
-              />
-            ))}
+            <div className="space-y-0.5">
+              {groups.attention.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  projectName={showProject ? names.get(task.projectId) : undefined}
+                  selected={selectedId === task.id}
+                  onSelect={onSelect}
+                />
+              ))}
+            </div>
           </section>
         )}
 
         {groups.active.length > 0 && (
-          <section aria-label="Tugas sedang berjalan">
-            <div className="flex items-center gap-1.5 px-3 pt-2.5 pb-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-tag-red-ink" />
-              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-faint">SEDANG BERJALAN</span>
-              <span className="font-mono text-[9.5px] text-faint">{groups.active.length}</span>
+          <section aria-label="Tugas sedang berjalan" className={groups.attention.length > 0 ? "mt-3" : ""}>
+            <div className="flex items-center justify-between px-2 pt-1 pb-1">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-medium tracking-[0.06em] uppercase text-faint">
+                {groups.active.some((task) => task.live) && (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-live-dot" aria-hidden="true" />
+                )}
+                <span>Sedang berjalan</span>
+              </span>
+              <span className="text-[10px] tabular-nums text-faint/70">{groups.active.length}</span>
             </div>
-            {groups.active.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                projectName={showProject ? names.get(task.projectId) : undefined}
-                selected={selectedId === task.id}
-                onSelect={onSelect}
-              />
-            ))}
+            <div className="space-y-0.5">
+              {groups.active.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  projectName={showProject ? names.get(task.projectId) : undefined}
+                  selected={selectedId === task.id}
+                  onSelect={onSelect}
+                />
+              ))}
+            </div>
           </section>
         )}
 
         {groups.done.length > 0 && (
-          <section aria-label="Tugas selesai">
+          <section
+            aria-label="Tugas selesai"
+            className={groups.attention.length > 0 || groups.active.length > 0 ? "mt-3" : ""}
+          >
             <button
               type="button"
               onClick={() => setDoneOpen((value) => !value)}
-              className="flex w-full items-center gap-1.5 px-3 pt-2.5 pb-1 text-left hover:text-ink"
+              className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-hover/40"
             >
-              {doneOpen ? (
-                <ChevronDownIcon className="h-2.5 w-2.5 text-faint" />
-              ) : (
-                <ChevronRightIcon className="h-2.5 w-2.5 text-faint" />
-              )}
-              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-faint">SELESAI</span>
-              <span className="font-mono text-[9.5px] text-faint">{groups.done.length}</span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium tracking-[0.06em] uppercase text-faint">
+                {doneOpen ? (
+                  <ChevronDownIcon className="h-2.5 w-2.5" />
+                ) : (
+                  <ChevronRightIcon className="h-2.5 w-2.5" />
+                )}
+                <span>Selesai</span>
+              </span>
+              <span className="text-[10px] tabular-nums text-faint/70">{groups.done.length}</span>
             </button>
             {doneOpen && (
-              <>
+              <div className="mt-0.5 space-y-0.5">
                 {visibleDone.map((task) => (
                   <DoneTaskRow
                     key={task.id}
@@ -281,12 +318,12 @@ export const TaskList = memo(function TaskList({
                   <button
                     type="button"
                     onClick={() => setShowAllDone(true)}
-                    className="w-full px-7 py-1.5 text-left text-[11px] text-faint hover:text-muted"
+                    className="w-full rounded-md px-2 py-1.5 pl-7 text-left text-[11px] text-faint transition-colors hover:bg-hover/40 hover:text-muted"
                   >
                     + {hiddenDoneCount} tugas selesai lainnya…
                   </button>
                 )}
-              </>
+              </div>
             )}
           </section>
         )}

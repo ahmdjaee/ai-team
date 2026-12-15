@@ -7,7 +7,7 @@ import { titler } from "../agent/titler.ts";
 import { ENGINE_LABEL, engineUsable } from "../engines/index.ts";
 import { BOUNDARY, live } from "../browser/live.ts";
 import { CONFIG } from "../config.ts";
-import { getDeleted } from "../deleted-tasks.ts";
+import { deletedRefs, getDeleted } from "../deleted-tasks.ts";
 import { evidenceOrigins } from "../evidence.ts";
 import { findingPrompt } from "../finding-prompt.ts";
 import { readRegister } from "../findings.ts";
@@ -582,12 +582,17 @@ tasksRouter.get("/tasks/:id/report-view", (req, res) => {
   try {
     const report = readReport(task.id) ?? "";
     const rounds = reportRounds(report);
+    const findings = buildTaskFindings(task.id, report, readRegister(task.projectId));
+    const taskIds = [...findings.opened, ...findings.resolved].flatMap(({ finding }) =>
+      finding.occurrences.map((item) => item.taskId),
+    );
     res.json({
       hasReport: report.trim().length > 0,
       verdict: verdictOf(report) ?? null,
       rounds,
       evidence: evidenceOrigins({ rounds, assets: assetTimes(task.id), assignments: task.assignments }),
-      ...buildTaskFindings(task.id, report, readRegister(task.projectId)),
+      deletedTasks: deletedRefs(taskIds),
+      ...findings,
     });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });

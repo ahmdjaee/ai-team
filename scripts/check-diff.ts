@@ -1,5 +1,13 @@
-/** Uji pemecah diff per file (web/lib/splitDiff.ts). Deterministik, tanpa biaya model: bun run check:diff */
-import { splitDiff, summarize } from "../web/lib/splitDiff.ts";
+/** Uji pemecah diff, parser Unified/Split, word-diff, tokenizer, dan endpoint diff lazy: bun run check:diff */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import express from "express";
+import { inlineWordDiff, parseUnifiedRows, toSplitRows } from "../web/lib/diffParser.ts";
+import { initialExpandedKeys, splitDiff, summarize, type DiffFileEntry } from "../web/lib/splitDiff.ts";
+import { detectLang, mergeDiffAndSyntax, tokenizeLine } from "../web/lib/syntax.ts";
 
 const modified = `diff --git a/src/a.ts b/src/a.ts
 index 111..222 100644
@@ -117,7 +125,168 @@ const CASES: Case[] = [
     const s = summarize(files);
     return s.files === 1 && s.additions === 6 && s.deletions === 4;
   })()],
+  ["initialExpandedKeys membuka semua diff kecil", (() => {
+    const small: DiffFileEntry[] = Array.from({ length: 5 }, (_, i) => ({
+      key: `unstaged:f${i}.ts`,
+      path: `f${i}.ts`,
+      status: "M",
+      source: "unstaged",
+      additions: 10,
+      deletions: 5,
+      binary: false,
+      hunks: [],
+      lineCount: 100,
+    }));
+    return initialExpandedKeys(small).size === 5;
+  })()],
+  ["initialExpandedKeys membatasi jumlah file awal pada diff ratusan file", (() => {
+    const many: DiffFileEntry[] = Array.from({ length: 208 }, (_, i) => ({
+      key: `unstaged:f${i}.ts`,
+      path: `f${i}.ts`,
+      status: "M",
+      source: "unstaged",
+      additions: 20,
+      deletions: 10,
+      binary: false,
+      hunks: [],
+      lineCount: 80,
+    }));
+    const open = initialExpandedKeys(many);
+    return open.size === 12 && open.has("unstaged:f0.ts") && !open.has("unstaged:f12.ts");
+  })()],
+  ["initialExpandedKeys membatasi total baris tetapi file pertama tetap terbuka", (() => {
+    const heavy: DiffFileEntry[] = [
+      { key: "unstaged:big.ts", path: "big.ts", status: "M", source: "unstaged", additions: 2500, deletions: 0, binary: false, hunks: [], lineCount: 2500 },
+      { key: "unstaged:next.ts", path: "next.ts", status: "M", source: "unstaged", additions: 10, deletions: 0, binary: false, hunks: [], lineCount: 10 },
+    ];
+    const open = initialExpandedKeys(heavy);
+    return open.size === 1 && open.has("unstaged:big.ts") && !open.has("unstaged:next.ts");
+  })()],
+  ["parseUnifiedRows & toSplitRows memasangkan baris del/add dengan nomor baris benar", (() => {
+    const entry = splitDiff(modified, "unstaged")[0]!;
+    const unified = parseUnifiedRows(entry.hunks);
+    const split = toSplitRows(unified);
+    const firstDel = unified.find((r) => r.kind === "del");
+    const firstAdd = unified.find((r) => r.kind === "add");
+    const pairWithEmpty = split.find((r) => r.kind === "pair" && r.left.kind === "empty" && r.right.kind === "add");
+    return (
+      unified.filter((r) => r.kind === "hunk").length === 2 &&
+      firstDel?.kind === "del" && firstDel.oldNum === 2 && firstDel.pairText === "TWO" &&
+      firstAdd?.kind === "add" && firstAdd.newNum === 2 && firstAdd.pairText === "two" &&
+      pairWithEmpty !== undefined
+    );
+  })()],
+  ["inlineWordDiff menyorot hanya kata yang berubah dan melewati baris panjang/tak mirip", (() => {
+    const { aSpans, bSpans } = inlineWordDiff("const total = count + 1;", "const total = items + 1;");
+    const aChanged = aSpans.filter((s) => s.changed).map((s) => s.text).join("");
+    const bChanged = bSpans.filter((s) => s.changed).map((s) => s.text).join("");
+    const longLine = "a".repeat(700);
+    const longRes = inlineWordDiff(longLine, "b" + longLine.slice(1));
+    const unrelated = inlineWordDiff("return foo();", "import bar from 'baz';");
+    return (
+      aChanged === "count" &&
+      bChanged === "items" &&
+      longRes.aSpans.every((s) => !s.changed) &&
+      unrelated.aSpans.every((s) => !s.changed)
+    );
+  })()],
+  ["syntax tokenizer mengenali bahasa, PHP $var, komentar, dan gabung word-diff tanpa hilang karakter", (() => {
+    const phpTokens = tokenizeLine("return $user->name; // cek", detectLang("app/User.php"));
+    const merged = mergeDiffAndSyntax(phpTokens, [{ text: "return ", changed: false }, { text: "$user", changed: true }, { text: "->name; // cek", changed: false }]);
+    return (
+      detectLang("src/App.tsx") === "js" &&
+      detectLang("Dockerfile") === "sh" &&
+      phpTokens.some((t) => t.type === "kw" && t.text === "return") &&
+      phpTokens.some((t) => t.type === "var" && t.text === "$user") &&
+      phpTokens.some((t) => t.type === "cmt" && t.text.includes("// cek")) &&
+      merged.map((s) => s.text).join("") === "return $user->name; // cek" &&
+      merged.some((s) => s.changed && s.text === "$user" && s.type === "var")
+    );
+  })()],
 ];
+
+// ---------- Uji server summary + per-file diff + validasi path traversal ----------
+const sandbox = mkdtempSync(join(tmpdir(), "ai-team-diff-test-"));
+const repo = join(sandbox, "repo");
+const dataDir = join(sandbox, "data");
+process.env.DATA_DIR = dataDir;
+process.env.WORKSPACE_DIR = repo;
+
+try {
+  execFileSync("git", ["init", "-q", repo]);
+  execFileSync("git", ["-C", repo, "config", "user.email", "test@local"]);
+  execFileSync("git", ["-C", repo, "config", "user.name", "Tester"]);
+  writeFileSync(join(repo, "hello.ts"), "export const x = 1;\nexport const y = 2;\n");
+  writeFileSync(join(repo, "old name.ts"), "export const renamed = true;\n");
+  execFileSync("git", ["-C", repo, "add", "."]);
+  execFileSync("git", ["-C", repo, "commit", "-q", "-m", "init"]);
+
+  // Buat perubahan: unstaged, staged rename, untracked teks, untracked biner.
+  writeFileSync(join(repo, "hello.ts"), "export const x = 42;\nexport const y = 2;\n");
+  execFileSync("git", ["-C", repo, "mv", "old name.ts", "new name.ts"]);
+  writeFileSync(join(repo, "fresh.php"), "<?php\n$a = 1;\n");
+  writeFileSync(join(repo, "pic.bin"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+
+  const { parseGitSummary, safeRepoFile, workspaceRouter } = await import("../server/routes/workspace.ts");
+  CASES.push([
+    "safeRepoFile menolak path traversal & path absolut",
+    safeRepoFile(repo, "../escape.txt") === undefined &&
+      safeRepoFile(repo, "/etc/passwd") === undefined &&
+      safeRepoFile(repo, "a\0b") === undefined &&
+      safeRepoFile(repo, "hello.ts") === join(repo, "hello.ts"),
+  ]);
+  CASES.push([
+    "parseGitSummary mengurai rename -M -z dan biner",
+    (() => {
+      const parsed = parseGitSummary("R100\0old.ts\0new.ts\0M\0img.png\0", "0\t0\t\0old.ts\0new.ts\0-\t-\timg.png\0", "staged");
+      return (
+        parsed.length === 2 &&
+        parsed[0]?.status === "R" && parsed[0].oldPath === "old.ts" && parsed[0].path === "new.ts" &&
+        parsed[1]?.binary === true && parsed[1].path === "img.png"
+      );
+    })(),
+  ]);
+
+  const app = express();
+  app.use("/api", workspaceRouter);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((done) => server.once("listening", done));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const sumRes = await fetch(`${base}/api/workspace/diff/summary`);
+    const sum = (await sumRes.json()) as { isRepo: boolean; files: Array<{ key: string; status: string; binary: boolean; additions: number }> };
+    CASES.push([
+      "GET /api/workspace/diff/summary mengembalikan staged rename, unstaged, untracked & biner",
+      sumRes.status === 200 &&
+        sum.isRepo &&
+        sum.files.some((f) => f.key === "staged:new name.ts" && f.status === "R") &&
+        sum.files.some((f) => f.key === "unstaged:hello.ts" && f.status === "M" && f.additions === 1) &&
+        sum.files.some((f) => f.key === "untracked:fresh.php" && f.status === "U" && f.additions === 2) &&
+        sum.files.some((f) => f.key === "untracked:pic.bin" && f.binary === true),
+    ]);
+
+    const fileRes = await fetch(`${base}/api/workspace/diff/file?source=unstaged&path=hello.ts`);
+    const fileJson = (await fileRes.json()) as { entry: DiffFileEntry | null };
+    CASES.push([
+      "GET /api/workspace/diff/file mengembalikan hunk satu file saja",
+      fileRes.status === 200 && Boolean(fileJson.entry?.hunks[0]?.includes("+export const x = 42;")),
+    ]);
+
+    const untRes = await fetch(`${base}/api/workspace/diff/file?source=untracked&path=fresh.php`);
+    const untJson = (await untRes.json()) as { entry: DiffFileEntry | null };
+    CASES.push([
+      "GET /api/workspace/diff/file memuat file untracked secara malas",
+      untRes.status === 200 && untJson.entry?.status === "U" && Boolean(untJson.entry.hunks[0]?.includes("+$a = 1;")),
+    ]);
+
+    const badRes = await fetch(`${base}/api/workspace/diff/file?source=unstaged&path=../secret.txt`);
+    CASES.push(["GET /api/workspace/diff/file menolak path traversal (400)", badRes.status === 400]);
+  } finally {
+    server.close();
+  }
+} finally {
+  rmSync(sandbox, { recursive: true, force: true });
+}
 
 let gagal = 0;
 for (const [name, ok] of CASES) {

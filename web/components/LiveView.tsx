@@ -4,6 +4,7 @@ import { isDesktop } from "../desktop.ts";
 import { playMjpeg } from "../lib/mjpeg.ts";
 import { requestControl } from "../realtime.ts";
 import { Button } from "./Button.tsx";
+import { FullscreenButton, useFullscreen } from "./FullscreenButton.tsx";
 import { LiveControl } from "./LiveControl.tsx";
 import { LiveOverlay } from "./LiveOverlay.tsx";
 
@@ -46,6 +47,7 @@ export const LiveView = memo(function LiveView({
   lastAction?: string;
 }) {
   const showStream = live.active || Boolean(live.hasFrame);
+  const [fullscreen, toggleFullscreen] = useFullscreen();
   const hidden = useDocumentHidden();
   const connected = showStream && !hidden;
   // Dipakai untuk memaksa <img> menyambung ulang setelah sesi baru dimulai atau tab terlihat lagi.
@@ -104,7 +106,10 @@ export const LiveView = memo(function LiveView({
   }, [streamUrl, connected]);
 
   return (
-    <div className="flex h-full flex-col px-6 py-5">
+    <div
+      data-fullscreen={fullscreen ? "true" : undefined}
+      className={fullscreen ? "fixed inset-0 z-40 flex flex-col bg-page px-4 py-3" : "flex h-full flex-col px-6 py-5"}
+    >
       <div className="flex items-center gap-3 text-xs">
         <span
           className={`flex items-center gap-1.5 rounded px-2 py-0.5 ${
@@ -143,6 +148,7 @@ export const LiveView = memo(function LiveView({
               Buka di tab baru
             </a>
           )}
+          <FullscreenButton active={fullscreen} onToggle={toggleFullscreen} />
         </div>
       </div>
 

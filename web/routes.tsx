@@ -126,7 +126,6 @@ export function TaskRoute() {
     <TaskDetail
       taskId={id}
       tab={tab ?? "work"}
-      tabInUrl={tab !== undefined}
       onTab={(next, replace) => navigate(taskPath(id, next, search), { replace })}
       roles={roles}
       targetUrlFor={targetUrlFor}

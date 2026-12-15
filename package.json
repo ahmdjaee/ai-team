@@ -27,6 +27,7 @@
     "check:task-header": "bun scripts/check-task-header.ts",
     "check:button": "bun scripts/check-button.ts",
     "check:clipboard": "bun scripts/check-clipboard.ts",
+    "check:notifications": "bun scripts/check-notifications.ts",
     "check:kanban": "bun run build && bun scripts/check-kanban.ts",
     "check:findings": "bun scripts/check-findings-flow.ts",
     "check:curator": "bun scripts/check-curator-manual.ts",

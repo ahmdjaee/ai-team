@@ -164,7 +164,6 @@ function TaskLoading({ taskId, pending }: { taskId: string; pending?: unknown })
 export function TaskDetail({
   taskId,
   tab,
-  tabInUrl,
   onTab,
   roles,
   targetUrlFor,
@@ -173,8 +172,6 @@ export function TaskDetail({
 }: {
   taskId: string;
   tab: Tab;
-  /** Alamat menyebut tab secara eksplisit — auto-buka Live tidak boleh membajaknya. */
-  tabInUrl: boolean;
   onTab: (tab: Tab, replace?: boolean) => void;
   roles: RoleInfo[];
   /** URL uji bawaan project (lalu `.env`) untuk kotak chat, kalau tugasnya belum punya. */
@@ -185,7 +182,6 @@ export function TaskDetail({
   const [review, setReview] = useState(false);
   // undefined = judul sedang tidak disunting.
   const [titleDraft, setTitleDraft] = useState<string | undefined>(undefined);
-  const autoOpened = useRef<string | undefined>(undefined);
   const [search] = useSearchParams();
   const [asking, setAsking] = useState(() => {
     try {
@@ -265,14 +261,6 @@ export function TaskDetail({
   const closeAsk = useCallback(() => setAsking(false), []);
   // Pindah tugas tidak boleh meninggalkan nama tugas sebelumnya di kotak sunting.
   useEffect(() => setTitleDraft(undefined), [taskId]);
-
-  // Tugas yang browsernya sedang hidup langsung membuka tab Live — sekali saja, dan
-  // hanya kalau alamatnya belum menyebut tab (tautan dalam tidak boleh dibajak).
-  useEffect(() => {
-    if (!detail || !live.active || tabInUrl || autoOpened.current === taskId) return;
-    autoOpened.current = taskId;
-    onTab("live", true);
-  }, [detail, live.active, taskId, tabInUrl, onTab]);
 
   // Dihapus selagi terbuka (di tab ini atau tab lain), atau alamat lama dari tugas yang sudah dihapus.
   if (deleted) {
