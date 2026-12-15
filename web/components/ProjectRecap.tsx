@@ -13,7 +13,7 @@ import {
   type RecapTone,
 } from "../api.ts";
 import { renderMarkdown } from "../markdown.ts";
-import { taskPath } from "../routes.tsx";
+import { taskPath } from "../lib/paths.ts";
 
 /** Tiap peran memakai kosakatanya sendiri (LULUS / SELESAI / BERHASIL), jadi warnanya ikut nada. */
 const TONE_STYLE: Record<RecapTone, string> = {

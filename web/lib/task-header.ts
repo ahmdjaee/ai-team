@@ -1,6 +1,6 @@
 import { formatTokens } from "../activity.ts";
-import type { ContextUsage, TaskStatus } from "../api.ts";
-import type { Tab } from "../routes.tsx";
+import type { ContextUsage } from "../api.ts";
+import type { Tab } from "./paths.ts";
 
 /** Mulai dari sini bot sudah dekat dengan batas tempat konteksnya diringkas otomatis. */
 export const CONTEXT_WARN_PERCENT = 80;
@@ -78,23 +78,4 @@ export function formatComposerTelemetry(usage?: ContextUsage, costUsd?: number):
     title: titleParts.join(" · "),
     warn,
   };
-}
-
-/** Warna titik status ringkas di header tugas. */
-export function statusDotClass(status: TaskStatus): string {
-  switch (status) {
-    case "waiting":
-      return "bg-tag-yellow-ink";
-    case "needs_review":
-      return "bg-tag-orange-ink";
-    case "failed":
-      return "bg-tag-red-ink";
-    case "running":
-      return "bg-accent";
-    case "done":
-      return "bg-tag-green-ink";
-    case "queued":
-    case "cancelled":
-      return "bg-faint";
-  }
 }

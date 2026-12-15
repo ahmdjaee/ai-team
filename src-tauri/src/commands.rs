@@ -53,6 +53,12 @@ pub async fn start_service(link: State<'_, Link>) -> Result<(), String> {
     Err(if stderr.is_empty() { format!("systemctl keluar dengan {}", output.status) } else { stderr })
 }
 
+/// Pilihan tema UI juga berlaku untuk dekorasi jendela; None kembali mengikuti sistem.
+#[tauri::command]
+pub fn set_theme(window: tauri::WebviewWindow, theme: Option<tauri::Theme>) -> Result<(), String> {
+    window.set_theme(theme).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
     app.notification().builder().title(title).body(body).show().map_err(|error| error.to_string())

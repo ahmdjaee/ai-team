@@ -1,45 +1,24 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { STATUS_LABEL, OPEN, stamp } from "../lib/finding-presentation.ts";
+import { FindingRow } from "./report/FindingRow.tsx";
+import { TaskRef, type DeletedTasks } from "./report/TaskRef.tsx";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   api,
   type CoverageCell,
   type CoverageState,
-  type DeletedRef,
   type Finding,
   type FindingSeverity,
-  type FindingStatus,
   type ProjectReport as ReportData,
 } from "../api.ts";
 import { renderMarkdown } from "../markdown.ts";
 import { subscribe } from "../realtime.ts";
-import { taskPath } from "../routes.tsx";
+import { taskPath } from "../lib/paths.ts";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
-import { Button } from "./Button.tsx";
+
 import { Select } from "./Select.tsx";
 import { FindingBoard } from "./FindingBoard.tsx";
 import { ProjectRecap } from "./ProjectRecap.tsx";
-
-export const SEVERITY_STYLE: Record<FindingSeverity, string> = {
-  blocker: "bg-tag-red text-tag-red-ink",
-  major: "bg-tag-orange text-tag-orange-ink",
-  minor: "bg-tag-gray text-tag-gray-ink",
-};
-
-export const STATUS_STYLE: Record<FindingStatus, string> = {
-  open: "bg-tag-red text-tag-red-ink",
-  needs_retest: "bg-tag-yellow text-tag-yellow-ink",
-  fixed: "bg-tag-green text-tag-green-ink",
-  wontfix: "bg-tag-gray text-tag-gray-ink",
-  invalid: "bg-hover text-muted",
-};
-
-export const STATUS_LABEL: Record<FindingStatus, string> = {
-  open: "terbuka",
-  needs_retest: "perlu uji ulang",
-  fixed: "diperbaiki",
-  wontfix: "tidak diperbaiki",
-  invalid: "bukan masalah",
-};
 
 const COVERAGE_STYLE: Record<CoverageState, string> = {
   tested: "bg-tag-green text-tag-green-ink",
@@ -55,43 +34,12 @@ const COVERAGE_LABEL: Record<CoverageState, string> = {
   untested: "belum",
 };
 
-const OPEN: FindingStatus[] = ["open", "needs_retest"];
 const SEVERITY_RANK: FindingSeverity[] = ["blocker", "major", "minor"];
-const STATUSES: FindingStatus[] = ["open", "needs_retest", "fixed", "wontfix", "invalid"];
 
 const BOX = "rounded-lg border border-line bg-panel p-3 text-sm text-muted";
 const SECTION = "rounded-lg border border-line bg-panel";
 const H = "flex items-center gap-2 border-b border-line px-3 py-2 text-sm font-semibold text-ink";
 
-function stamp(iso?: string): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-type DeletedTasks = Record<string, DeletedRef>;
-
-/**
- * Rujukan ke tugas: tautan biasa, atau — kalau tugasnya sudah dihapus — ID yang dicoret dengan
- * label "dihapus". Tidak ada tautan ke halaman yang sudah tidak ada.
- */
-function TaskRef({ taskId, deleted, search }: { taskId: string; deleted: DeletedTasks; search: URLSearchParams }) {
-  const gone = deleted[taskId];
-  if (!gone) {
-    return (
-      <Link to={taskPath(taskId, "report", search)} className="shrink-0 font-mono text-accent hover:underline">
-        {taskId}
-      </Link>
-    );
-  }
-  return (
-    <span data-task-ref-deleted={taskId} title={`${gone.title} — dihapus ${stamp(gone.deletedAt)}`} className="inline-flex shrink-0 items-baseline gap-1">
-      <span className="font-mono text-faint line-through">{taskId}</span>
-      <span className="rounded bg-hover px-1 text-[10px] text-muted">dihapus</span>
-    </span>
-  );
-}
-
-/** Kesimpulan diambil dari baris "**Kesimpulan:**" yang ditulis kurator. */
 function verdictOf(state: string): string | undefined {
   const match = /\*\*Kesimpulan:?\*\*:?\s*(SIAP DENGAN CATATAN|BELUM SIAP|SIAP)/i.exec(state);
   return match?.[1]?.toUpperCase();
@@ -463,178 +411,6 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
     </div>
   );
 }
-
-export const FindingRow = memo(function FindingRow({
-  finding,
-  expanded,
-  onToggle,
-  projectId,
-  others,
-  search,
-  onChanged,
-  deleted,
-  proposed,
-  drawer,
-  extra,
-  taskFinding,
-}: {
-  drawer?: boolean;
-  proposed?: FindingStatus;
-  finding: Finding;
-  expanded: boolean;
-  onToggle: () => void;
-  projectId: string;
-  others: Finding[];
-  search: URLSearchParams;
-  onChanged: (updated: Finding, logAt?: string) => void;
-  deleted: DeletedTasks;
-  extra?: ReactNode;
-  taskFinding?: boolean;
-}) {
-  const [status, setStatus] = useState<FindingStatus>(proposed ?? finding.status);
-  const [note, setNote] = useState("");
-  const [mergeInto, setMergeInto] = useState("");
-  const [error, setError] = useState<string>();
-  const tasks = useMemo(() => [...new Set(finding.occurrences.map((item) => item.taskId))], [finding.occurrences]);
-  // Kurator bisa mengubah status saat baris terbuka; pilihan di select harus ikut, bukan membalikkannya.
-  useEffect(() => setStatus(proposed ?? finding.status), [finding.status, proposed]);
-  const mergeTargets = useMemo(() => others.filter((item) => item.id !== finding.id), [others, finding.id]);
-
-  const [saving, setSaving] = useState(false);
-  const save = (): void => {
-    setSaving(true);
-    setError(undefined);
-    const body = mergeInto ? { mergeInto } : { status, note: note.trim() || undefined };
-    void api
-      .patchFinding(projectId, finding.id, body)
-      .then(({ finding: updated, logAt }) => {
-        setNote("");
-        setMergeInto("");
-        onChanged(updated, logAt);
-      })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setSaving(false));
-  };
-
-  return (
-    <li
-      data-finding-row={finding.id}
-      data-task-finding={taskFinding ? finding.id : undefined}
-      className="border-b border-line last:border-b-0"
-    >
-      {drawer ? (
-        <div className="space-y-3 px-6 pb-4">
-          <div className="flex items-center gap-2 text-xs">
-            <span className={`rounded-md px-2 py-1 capitalize ${SEVERITY_STYLE[finding.severity]}`}>{finding.severity}</span>
-            <span className="text-muted">{finding.id} · {finding.area || "Tanpa area"}</span>
-          </div>
-          <h3 className="break-words text-xl font-semibold text-ink">{finding.title}</h3>
-        </div>
-      ) : <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={onToggle}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-hover"
-      >
-        <span aria-hidden className="shrink-0 text-muted">{expanded ? "▾" : "▸"}</span>
-        <span className="shrink-0 font-mono text-[11px] text-muted">{finding.id}</span>
-        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${SEVERITY_STYLE[finding.severity]}`}>{finding.severity}</span>
-        <span
-          data-finding-badge={finding.status !== "open" ? "" : undefined}
-          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[finding.status]}`}
-        >
-          {STATUS_LABEL[finding.status]}
-        </span>
-        {finding.status === "open" && finding.reopenedAt && (
-          <span data-finding-regression className="shrink-0 rounded bg-tag-red px-1.5 py-0.5 text-[11px] text-tag-red-ink">
-            regresi
-          </span>
-        )}
-        <span className={`min-w-0 flex-1 text-sm text-ink ${expanded ? "break-words font-medium" : "truncate"}`}>{finding.title}</span>
-        {finding.area && <span className="hidden shrink-0 text-[11px] text-faint sm:inline">{finding.area}</span>}
-        <span className="shrink-0 text-[11px] text-faint" title="jumlah tugas yang melaporkan">
-          {tasks.length}×
-        </span>
-      </button>}
-
-      {expanded && (
-        <div className={drawer ? "space-y-5 break-words px-6 pb-6 text-sm" : "space-y-2 px-3 pb-3 pl-8 text-sm"}>
-          {finding.summary && <p className="text-ink">{finding.summary}</p>}
-          {finding.resolution && !OPEN.includes(finding.status) && (
-            <p className="text-xs text-muted">
-              Ditutup oleh <span className="font-mono">{finding.resolution.by}</span> ({stamp(finding.resolution.at)}):{" "}
-              {finding.resolution.note}
-            </p>
-          )}
-          {finding.fix && <p>Perbaikan · {finding.fix.note}</p>}
-          {finding.retest && <p>Uji ulang {finding.retest.passed ? "lolos" : "gagal"} · {finding.retest.note} · {finding.retest.evidence}</p>}
-          {finding.lastVerifiedAt && <p className="text-xs text-muted">Terverifikasi uji ulang {stamp(finding.lastVerifiedAt)}</p>}
-
-          <div>
-            <p className="text-xs text-faint">Dilaporkan di:</p>
-            <ul className="mt-1 space-y-0.5">
-              {finding.occurrences.map((item) => (
-                <li key={`${item.taskId}-${item.localId ?? ""}`} className="flex items-baseline gap-2 text-xs">
-                  <TaskRef taskId={item.taskId} deleted={deleted} search={search} />
-                  {item.localId && <span className="font-mono text-faint">{item.localId}</span>}
-                  <span className="text-faint">{stamp(item.at)}</span>
-                  {item.note && <span className="text-muted">{item.note}</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {extra}
-
-          <div className={drawer ? "flex flex-col gap-3 border-t border-line pt-5" : "flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs"}>
-            <span className="text-muted">{drawer ? "Status saat ini · " + STATUS_LABEL[finding.status] : "Koreksi"}</span>
-            {drawer && <strong>Status baru</strong>}
-            <Select
-              value={status}
-              onChange={(value) => {
-                setStatus(value as FindingStatus);
-                setMergeInto("");
-              }}
-              ariaLabel={`Status ${finding.id}`}
-              size={drawer ? "lg" : "sm"}
-              options={STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))}
-            />
-            {drawer && <strong>{OPEN.includes(status) ? "Catatan (opsional)" : "Bukti atau alasan (wajib)"}</strong>}
-            <input
-              aria-label={"Catatan " + finding.id}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="bukti / alasan (wajib untuk menutup)"
-              className={drawer ? "rounded-lg border border-line bg-page p-3 text-ink" : "min-w-48 flex-1 rounded border border-line bg-page px-1.5 py-0.5 text-ink"}
-            />
-            {mergeTargets.length > 0 && (
-              <Select
-                value={mergeInto}
-                onChange={setMergeInto}
-                ariaLabel={`Gabungkan ${finding.id} ke temuan lain`}
-                title="Gabungkan sebagai duplikat dari temuan lain"
-                size="sm"
-                options={[
-                  { value: "", label: "— gabung ke…" },
-                  ...mergeTargets.map((other) => ({ value: other.id, label: `${other.id} · ${other.title.slice(0, 40)}`, description: other.title.length > 40 ? other.title : undefined })),
-                ]}
-              />
-            )}
-            <Button
-              size={drawer ? "md" : "xs"}
-              variant={drawer ? "primary" : "secondary"}
-              onClick={save}
-              disabled={saving || (!mergeInto && (status === finding.status || (!OPEN.includes(status) && !note.trim())))}
-            >
-              Simpan
-            </Button>
-            {error && <span className="text-tag-red-ink">{error}</span>}
-          </div>
-        </div>
-      )}
-    </li>
-  );
-});
 
 function CoverageMatrix({
   cells,

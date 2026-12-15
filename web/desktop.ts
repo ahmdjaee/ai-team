@@ -26,6 +26,11 @@ async function call(command: string, args?: Record<string, unknown>): Promise<bo
   }
 }
 
+/** Sinkronkan dekorasi jendela native dengan pilihan tema UI. Null mengikuti sistem. */
+export function setNativeTheme(theme: "light" | "dark" | "system"): void {
+  void call("set_theme", { theme: theme === "system" ? null : theme });
+}
+
 /** Notifikasi desktop (libnotify), pengganti Notification API yang tidak ada di webview. */
 export function notifyNative(title: string, body: string): void {
   void call("notify", { title, body });

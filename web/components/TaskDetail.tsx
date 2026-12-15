@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ROLE_SHORT,
-  STATUS_LABEL,
-  api,
-  type AutonomyMode,
-  type EngineId,
-  type RoleInfo,
-  type TaskDetail as TaskDetailData,
-} from "../api.ts";
+import { api, type AutonomyMode, type EngineId, type RoleInfo } from "../api.ts";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
-import { nextSettingsTab, statusDotClass } from "../lib/task-header.ts";
-import { projectPath, type Tab } from "../routes.tsx";
+import { nextSettingsTab } from "../lib/task-header.ts";
+import { projectPath, type Tab } from "../lib/paths.ts";
 import { useTaskThread } from "../useTaskThread.ts";
 import { AskPanel } from "./AskPanel.tsx";
-import { Button } from "./Button.tsx";
 import { ENGINE_SHORT, useEngines } from "./EnginePicker.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { Diff } from "./Diff.tsx";
@@ -23,7 +14,8 @@ import { TaskNotes } from "./TaskNotes.tsx";
 import { TaskReport } from "./TaskReport.tsx";
 import { TaskSettings } from "./TaskSettings.tsx";
 import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
-import { OwnerMessage, TaskThread } from "./TaskThread.tsx";
+import { TaskThread } from "./TaskThread.tsx";
+import { OwnerMessage } from "./thread/ThreadMessages.tsx";
 
 const ASK_KEY = "ai-team-ask";
 
@@ -63,71 +55,6 @@ function DotsHorizontalIcon() {
       <circle cx="8" cy="8" r="1.25" />
       <circle cx="12.75" cy="8" r="1.25" />
     </svg>
-  );
-}
-
-function ReviewDialog({ detail, onClose, onDone }: { detail: TaskDetailData; onClose: () => void; onDone: () => void }) {
-  const [status, setStatus] = useState<"approved" | "changes_requested">("approved");
-  const [comment, setComment] = useState("");
-  const [sending, setSending] = useState(false);
-
-  return (
-    <div className="fixed inset-0 z-20 grid place-items-center bg-scrim p-4" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-xl border border-line bg-raised p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-sm font-semibold text-ink">Review tugas {detail.task.id}</h3>
-        <div className="mt-3 flex gap-2">
-          {(
-            [
-              ["approved", "Setuju — tutup tugas"],
-              ["changes_requested", "Perlu perbaikan"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => setStatus(value)}
-              className={`rounded-lg border px-3 py-1.5 text-sm ${
-                status === value ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-ink"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <textarea
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          rows={3}
-          placeholder={status === "approved" ? "Catatan (opsional)" : "Apa yang perlu diperbaiki? (wajib)"}
-          className="mt-3 w-full rounded-lg border border-line bg-page p-2 text-sm text-ink outline-none focus:border-accent"
-        />
-        {status === "changes_requested" && (
-          <p className="mt-2 text-xs text-muted">
-            Komentar dikirim sebagai arahan lanjutan ke {ROLE_SHORT[detail.task.role]} dan tugas kembali dikerjakan.
-          </p>
-        )}
-        <div className="mt-3 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink">
-            Batal
-          </button>
-          <Button
-            disabled={sending || (status === "changes_requested" && !comment.trim())}
-            onClick={async () => {
-              setSending(true);
-              try {
-                await api.review(detail.task.id, { status, comment: comment.trim(), sendBackToAgent: true });
-                onDone();
-                onClose();
-              } catch (error) {
-                alert((error as Error).message);
-                setSending(false);
-              }
-            }}
-          >
-            Simpan review
-          </Button>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -179,7 +106,6 @@ export function TaskDetail({
   refreshKey: number;
   onChanged: () => void;
 }) {
-  const [review, setReview] = useState(false);
   // undefined = judul sedang tidak disunting.
   const [titleDraft, setTitleDraft] = useState<string | undefined>(undefined);
   const [search] = useSearchParams();
@@ -233,7 +159,7 @@ export function TaskDetail({
   // Esc = tombol Stop, selama tidak ada lapisan lain (dialog, daftar pilihan, panel Tanya, sunting judul) yang memakainya.
   const stopState = useRef({ busy: false, overlay: false });
   stopState.current.busy = status === "working" || status === "starting" || status === "waiting";
-  stopState.current.overlay = asking || review || titleDraft !== undefined;
+  stopState.current.overlay = asking || titleDraft !== undefined;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const { busy, overlay } = stopState.current;
@@ -311,7 +237,7 @@ export function TaskDetail({
       <div className="flex min-w-0 flex-1 flex-col">
       <header data-task-header className="border-b border-line px-4">
         <div className="flex h-12 min-w-0 items-center gap-3">
-          {/* Kiri: project / titik status + judul tugas (klik untuk ganti nama) */}
+          {/* Kiri: project / judul tugas (klik untuk ganti nama) */}
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {detail.project && (
               <>
@@ -327,12 +253,6 @@ export function TaskDetail({
                 </span>
               </>
             )}
-            <span
-              data-status-dot
-              title={`${task.id} · ${STATUS_LABEL[task.status]}`}
-              aria-label={`Status: ${STATUS_LABEL[task.status]}`}
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass(task.status)}`}
-            />
             {titleDraft === undefined ? (
               <h2
                 onClick={() => setTitleDraft(task.title)}
@@ -396,7 +316,7 @@ export function TaskDetail({
             ))}
           </nav>
 
-          {/* Kanan: Tanya · Stop/Review · Setelan (⋯) */}
+          {/* Kanan: Tanya · Stop (saat berjalan) · Setelan (⋯) */}
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
@@ -411,7 +331,7 @@ export function TaskDetail({
               <span>Tanya</span>
             </button>
 
-            {busy ? (
+            {busy && (
               <button
                 type="button"
                 onClick={() => void api.interrupt(task.id).then(onChanged)}
@@ -421,10 +341,6 @@ export function TaskDetail({
                 <span className="h-2 w-2 rounded-[2px] bg-current" aria-hidden="true" />
                 <span>Stop</span>
               </button>
-            ) : (
-              <Button size="xs" onClick={() => setReview(true)} className="px-3">
-                Review
-              </Button>
             )}
 
             <button
@@ -442,19 +358,6 @@ export function TaskDetail({
             </button>
           </div>
         </div>
-
-        {task.review && (
-          <div
-            className={`mb-2.5 rounded-lg border px-3 py-2 text-xs ${
-              task.review.status === "approved"
-                ? "border-line bg-tag-green text-tag-green-ink"
-                : "border-line bg-tag-yellow text-tag-yellow-ink"
-            }`}
-          >
-            {task.review.status === "approved" ? "Disetujui" : "Perlu perbaikan"}
-            {task.review.comment ? ` — ${task.review.comment}` : ""}
-          </div>
-        )}
       </header>
 
       <div className="min-h-0 flex-1">
@@ -500,8 +403,6 @@ export function TaskDetail({
       </div>
 
       {asking && <AskPanel taskId={task.id} onClose={closeAsk} />}
-
-      {review && <ReviewDialog detail={detail} onClose={() => setReview(false)} onDone={onChanged} />}
     </div>
   );
 }

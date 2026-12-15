@@ -1,11 +1,13 @@
+import { useAppContext } from "../context.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { findingPrompt } from "../../server/finding-prompt.ts";
 import { api, ROLE_SHORT, type Finding, type TaskListItem } from "../api.ts";
-import { taskPath, useAppContext } from "../routes.tsx";
+import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
-import { ModelChip, RoleChip, UrlStrip, useBotChoice } from "./ChatComposer.tsx";
+import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
+import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { Combobox } from "./Combobox.tsx";
 
 export function FindingPanel({ title, close, children, busy }: { title: string; close: () => void; children: ReactNode; busy?: boolean }) {

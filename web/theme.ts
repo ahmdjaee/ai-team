@@ -1,3 +1,5 @@
+import { setNativeTheme } from "./desktop.ts";
+
 export type Theme = "light" | "dark" | "system";
 
 const KEY = "ai-team-theme";
@@ -15,6 +17,7 @@ export function readTheme(): Theme {
 
 /** `system` berarti ikut prefers-color-scheme (atribut dilepas). */
 export function applyTheme(theme: Theme): void {
+  setNativeTheme(theme);
   const root = document.documentElement;
   if (theme === "system") root.removeAttribute("data-theme");
   else root.dataset.theme = theme;

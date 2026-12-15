@@ -1,9 +1,10 @@
+import { useAppContext } from "../context.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Finding, type FindingStatus } from "../api.ts";
 import { workTargets } from "../lib/finding-actions.ts";
 import { formatRelativeAge } from "../lib/sidebar.ts";
-import { taskPath, useAppContext } from "../routes.tsx";
+import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
 import { FindingPanel, FindingTask, WorkTarget } from "./FindingActions.tsx";
 import { Select } from "./Select.tsx";

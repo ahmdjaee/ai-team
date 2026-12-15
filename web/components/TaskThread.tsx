@@ -1,16 +1,15 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ModeChip } from "./thread/ModeChip.tsx";
+import { BotText, BotGroup, ThreadActivity, renderItem } from "./thread/ThreadMessages.tsx";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { projectPath } from "../routes.tsx";
+import { projectPath } from "../lib/paths.ts";
 import { createPortal } from "react-dom";
-import { deriveActivity, formatElapsed, formatTokens, showThreadActivity, type Activity } from "../activity.ts";
-import { copyImageFromUrl } from "../lib/clipboard.ts";
-import { useNow } from "../lib/clock.ts";
+import { deriveActivity, showThreadActivity } from "../activity.ts";
+
 import { formatComposerTelemetry } from "../lib/task-header.ts";
 import { appendQuoteToDraft, computeSelectionPopover } from "../lib/text-quote.ts";
 import { RE_STICK_THRESHOLD, nextStickState, restorePrependScrollTop } from "../lib/thread-scroll.ts";
 import {
-  MODE_LABEL,
-  MODE_NOTE,
   ROLE_SHORT,
   api,
   attachmentUrl,
@@ -27,351 +26,22 @@ import {
 } from "../api.ts";
 import { threadItems, type BotBlock, type ThreadItem } from "../thread-items.ts";
 import type { Streaming } from "../useTaskThread.ts";
-import { ApprovalCard, QuestionCard, ToolCall } from "./Cards.tsx";
-import {
-  AlertCircleIcon,
-  CheckCircleIcon,
-  SpinnerIcon,
-  StopSquareIcon,
-  ThinkingBlock,
-} from "./ChatBits.tsx";
+import { QuestionCard } from "./Cards.tsx";
+import { ThinkingBlock } from "./ChatBits.tsx";
 import {
   ATTACHMENT_MAX_BYTES,
-  ComposerCard,
-  HandoffStrip,
-  ModelChip,
-  RoleAvatar,
-  RoleChip,
-  UrlStrip,
   MAX_ATTACHMENTS,
-  PaperclipIcon,
   attachmentLabel,
   attachmentName,
   choiceLabel,
   leadingMention,
   roleTitle,
-  useBotChoice,
-  type ComposerAttachment,
-} from "./ChatComposer.tsx";
+} from "../lib/composer.ts";
+import { ComposerCard } from "./ChatComposer.tsx";
+import { HandoffStrip, ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
+import { useBotChoice } from "../hooks/useBotChoice.ts";
+import { type ComposerAttachment } from "./composer/types.ts";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
-import { Markdown } from "./Markdown.tsx";
-import { Select } from "./Select.tsx";
-
-function ModeIcon({ mode }: { mode: AutonomyMode }) {
-  return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted" aria-hidden="true">
-      {mode === "auto" ? (
-        <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-          <path
-            d="M8.8 2 3.8 9h4l-.6 5 5-7h-4l.6-5Z"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ) : mode === "ask" ? (
-        <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-          <path
-            d="M8 2.2 13 4.2v3.7c0 3-2.1 5.1-5 6-2.9-.9-5-3-5-6V4.2L8 2.2Z"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ) : (
-        <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
-          <path
-            d="M2.2 8s2.2-3.5 5.8-3.5S13.8 8 13.8 8s-2.2 3.5-5.8 3.5S2.2 8 2.2 8Z"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinejoin="round"
-          />
-          <circle cx="8" cy="8" r="1.6" stroke="currentColor" strokeWidth="1.35" />
-        </svg>
-      )}
-    </span>
-  );
-}
-
-/** Pemilih mode otonomi tugas di toolbar kotak chat, berdampingan dengan pemilih bot. */
-function ModeChip({
-  mode,
-  onChange,
-  disabled,
-}: {
-  mode: AutonomyMode;
-  onChange: (next: AutonomyMode) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Select
-      variant="chip"
-      value={mode}
-      onChange={(value) => onChange(value as AutonomyMode)}
-      ariaLabel="Mode tugas"
-      title={`Mode: ${MODE_LABEL[mode]} — ${MODE_NOTE[mode]}`}
-      disabled={disabled}
-      listWidth={300}
-      className="py-1 pl-2 pr-2 !text-xs font-medium text-muted hover:bg-hover hover:text-ink"
-      trigger={
-        <>
-          <ModeIcon mode={mode} />
-          <span className="truncate">{MODE_LABEL[mode]}</span>
-        </>
-      }
-      options={(["auto", "ask", "readonly"] as AutonomyMode[]).map((item) => ({
-        value: item,
-        label: MODE_LABEL[item],
-        description: MODE_NOTE[item],
-        leading: <ModeIcon mode={item} />,
-      }))}
-    />
-  );
-}
-
-/** Teks bot. Teks live dan pesan tersimpan memakai komponen dan tampilan yang sama, jadi pergantiannya tidak terlihat. */
-const BotText = memo(function BotText({ text, streaming }: { text: string; streaming?: boolean }) {
-  return (
-    <div className="max-w-[92%]">
-      <Markdown text={text} streaming={streaming} />
-    </div>
-  );
-});
-
-function CopyImageBadge({ src }: { src: string }) {
-  const [state, setState] = useState<"idle" | "done" | "error">("idle");
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void copyImageFromUrl(src).then((ok) => {
-          setState(ok ? "done" : "error");
-          setTimeout(() => setState("idle"), 1600);
-        });
-      }}
-      title="Salin gambar ke clipboard"
-      className="absolute top-1.5 right-1.5 rounded-md border border-line-strong bg-raised/90 px-1.5 py-0.5 text-[10px] font-medium text-ink opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-hover"
-    >
-      {state === "done" ? "Tersalin" : state === "error" ? "Gagal" : "Salin"}
-    </button>
-  );
-}
-
-/** Lampiran di gelembung pesan Anda: gambar sebagai pratinjau, berkas lain sebagai chip nama. */
-function MessageAttachments({ taskId, files }: { taskId: string; files: string[] }) {
-  return (
-    <div className="mt-1.5 flex max-w-[85%] flex-wrap items-start justify-end gap-2">
-      {files.map((file) =>
-        isImageFile(file) ? (
-          <div key={file} className="group relative">
-            <a href={attachmentUrl(taskId, file)} target="_blank" rel="noreferrer" title={attachmentLabel(file)}>
-              <img
-                src={attachmentUrl(taskId, file)}
-                alt={attachmentLabel(file)}
-                loading="lazy"
-                className="max-h-40 max-w-[240px] cursor-zoom-in rounded-lg border border-line object-cover"
-              />
-            </a>
-            <CopyImageBadge src={attachmentUrl(taskId, file)} />
-          </div>
-        ) : (
-          <a
-            key={file}
-            href={attachmentUrl(taskId, file)}
-            target="_blank"
-            rel="noreferrer"
-            className="flex max-w-[240px] items-center gap-1.5 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-xs text-ink hover:bg-hover"
-          >
-            <PaperclipIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="truncate">{attachmentLabel(file)}</span>
-          </a>
-        ),
-      )}
-    </div>
-  );
-}
-
-/** Pesan Anda: gelembung kanan yang tenang (permukaan netral + garis tipis, selaras Geist). */
-export function OwnerMessage({ text, attachments, taskId }: { text: string; attachments?: string[]; taskId: string }) {
-  return (
-    <div className="flex flex-col items-end">
-      {text && (
-        <div
-          data-owner-bubble
-          className="max-w-[82%] break-words whitespace-pre-wrap rounded-[18px] rounded-br-[6px] border border-bubble-user-border bg-bubble-user px-4 py-2.5 text-[14px] leading-relaxed text-ink"
-        >
-          {text}
-        </div>
-      )}
-      {attachments && attachments.length > 0 && <MessageAttachments taskId={taskId} files={attachments} />}
-    </div>
-  );
-}
-
-/** Baris penutup giliran: hasil, lama, token, dan biaya — dalam bahasa pemilik. */
-function ResultLine({ event }: { event: Extract<StoredEvent, { type: "result" }> }) {
-  const icon = event.interrupted ? (
-    <StopSquareIcon className="h-3.5 w-3.5" />
-  ) : event.isError ? (
-    <AlertCircleIcon className="h-3.5 w-3.5 text-tag-red-ink" />
-  ) : (
-    <CheckCircleIcon className="h-3.5 w-3.5" />
-  );
-  const outcome = event.interrupted ? "Dihentikan" : event.isError ? `Gagal (${event.subtype})` : "Selesai";
-  const parts = [
-    outcome,
-    event.background ? "dimulai agen sendiri" : undefined,
-    `${event.numTurns} putaran`,
-    formatElapsed(event.durationMs),
-    event.tokens !== undefined ? `${formatTokens(event.tokens)} token` : undefined,
-    // costUsd = total berjalan sesi; event lama belum punya biaya per turn.
-    event.turnCostUsd !== undefined
-      ? `$${event.turnCostUsd.toFixed(4)}`
-      : event.costUsd !== undefined
-        ? `total sesi $${event.costUsd.toFixed(4)}`
-        : undefined,
-  ].filter(Boolean);
-  return (
-    <p data-thread-result className="flex items-center gap-1.5 border-t border-line pt-2 text-[11px] text-faint">
-      {icon}
-      <span className={event.isError && !event.interrupted ? "text-tag-red-ink" : undefined}>{parts.join(" · ")}</span>
-    </p>
-  );
-}
-
-function ErrorCallout({ message }: { message: string }) {
-  return (
-    <div className="flex gap-2 rounded-lg border border-line bg-tag-red px-3 py-2 text-xs text-tag-red-ink">
-      <AlertCircleIcon className="mt-px h-3.5 w-3.5" />
-      <p className="min-w-0 whitespace-pre-wrap break-words">{message}</p>
-    </div>
-  );
-}
-
-function renderBlock(block: BotBlock): ReactNode {
-  switch (block.kind) {
-    case "thinking":
-      return <ThinkingBlock key={block.key} text={block.text} durationMs={block.durationMs} live={false} />;
-    case "text":
-      return <BotText key={block.key} text={block.text} />;
-    case "tool":
-      return (
-        <ToolCall
-          key={block.key}
-          name={block.name}
-          input={block.input}
-          result={block.result}
-          state={block.state}
-          startedAt={block.startedAt}
-          endedAt={block.endedAt}
-        />
-      );
-    case "approval":
-      return <ApprovalCard key={block.key} event={block.event} />;
-    case "question":
-      return <QuestionCard key={block.key} event={block.event} />;
-    case "approval_resolved":
-      return (
-        <p key={block.key} className="text-xs text-muted">
-          Keputusan Anda: {block.event.decision === "allow" ? "diizinkan" : "ditolak"}
-          {block.event.remember ? " (diingat)" : ""}
-          {block.event.message ? ` — ${block.event.message}` : ""}
-        </p>
-      );
-    case "error":
-      return <ErrorCallout key={block.key} message={block.message} />;
-    case "result":
-      return <ResultLine key={block.key} event={block.event} />;
-  }
-}
-
-/** Satu giliran bot: kepala (avatar + nama) sekali per giliran, lalu blok-bloknya; `tail` = teks yang masih mengalir. */
-function BotGroup({ role, header, blocks, tail }: { role: RoleId; header: boolean; blocks: BotBlock[]; tail?: ReactNode }) {
-  return (
-    <article aria-label={`Balasan ${ROLE_SHORT[role] ?? role}`} className="flex min-w-0 flex-col gap-2.5">
-      {header && (
-        <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-          <RoleAvatar role={role} />
-          {ROLE_SHORT[role] ?? role}
-        </p>
-      )}
-      {blocks.map(renderBlock)}
-      {tail}
-    </article>
-  );
-}
-
-function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): ReactNode {
-  switch (item.kind) {
-    case "user":
-      return <OwnerMessage key={item.key} text={item.event.text} attachments={item.event.attachments} taskId={taskId} />;
-    case "system":
-      // Operan dari chat utama bisa membawa lampiran.
-      return (
-        <div key={item.key}>
-          <div className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">{item.event.text}</div>
-          {item.event.attachments && item.event.attachments.length > 0 && (
-            <div className="flex justify-end">
-              <MessageAttachments taskId={taskId} files={item.event.attachments} />
-            </div>
-          )}
-        </div>
-      );
-    case "handoff": {
-      const event = item.event;
-      return (
-        <p key={item.key} className="rounded-lg border border-line bg-tag-blue px-3 py-2 text-xs text-tag-blue-ink">
-          Dioper: {ROLE_SHORT[event.from] ?? event.from}
-          {engineTag(event.fromEngine, event.toEngine, event.fromEngine)} → {ROLE_SHORT[event.to] ?? event.to}
-          {engineTag(event.fromEngine, event.toEngine, event.toEngine)}
-          {event.note ? ` · ${event.note}` : ""}
-        </p>
-      );
-    }
-    case "notice":
-      return (
-        <p key={item.key} data-thread-notice className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
-          {item.event.text}
-        </p>
-      );
-    case "compact":
-      return (
-        <p key={item.key} data-thread-compact className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
-          Konteks diringkas {item.event.trigger === "auto" ? "otomatis" : "manual"} pada {formatTokens(item.event.preTokens)} token. Bot bisa kehilangan detail lama; laporan dan register tetap utuh.
-        </p>
-      );
-    case "bot":
-      return <BotGroup key={item.key} role={item.role} header={item.header} blocks={item.blocks} tail={tail} />;
-  }
-}
-
-/** Label mesin di baris operan — hanya kalau salah satu sisinya bukan Claude, supaya operan lama tetap ringkas. */
-function engineTag(from: EngineId | undefined, to: EngineId | undefined, side: EngineId | undefined): string {
-  if ((from ?? "claude") === "claude" && (to ?? "claude") === "claude") return "";
-  return ` (${ENGINE_SHORT[side ?? "claude"]})`;
-}
-
-/**
- * Penanda di ekor thread selama bot belum mengeluarkan apa pun (menyiapkan agen, mengantre, berpikir, menjalankan
- * tool): thread tidak kosong menunggu balasan pertama. Hilang begitu teks/pikiran mulai mengalir.
- */
-function ThreadActivity({ activity }: { activity: Activity }) {
-  const since = activity.since ? Date.parse(activity.since) : undefined;
-  const now = useNow(since !== undefined);
-  return (
-    <div role="status" data-thread-activity className="chat-in flex items-center gap-2 text-xs text-muted">
-      <SpinnerIcon className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="min-w-0 truncate">{activity.label}</span>
-      {since !== undefined && (
-        <span aria-hidden="true" className="shrink-0 tabular-nums text-faint">
-          {formatElapsed(now - since)}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /** Jeda simpan-otomatis draf setelah Anda berhenti mengetik. */
 const DRAFT_SAVE_DELAY_MS = 600;
@@ -393,20 +63,20 @@ function SuggestionBar({ suggestion, onUse }: { suggestion: NonNullable<Task["su
   // Usul yang baru ditulis agen tidak boleh muncul dalam keadaan terbentang.
   useEffect(() => setOpen(false), [suggestion.at]);
   return (
-    <div data-suggestion className="mb-2 rounded-lg border border-line bg-tag-orange px-3 py-1.5 text-xs text-tag-orange-ink">
+    <div data-suggestion className="mb-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs text-muted">
       <div className="flex items-center gap-2">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
           title={open ? "Tutup usul agen" : "Baca usul agen selengkapnya"}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left hover:opacity-80"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left hover:text-ink"
         >
-          <span aria-hidden className="shrink-0">
+          <span aria-hidden className="shrink-0 text-accent-ink">
             {open ? "▾" : "▸"}
           </span>
           <span className="truncate">
-            Usul agen: lanjutkan ke <strong>{ROLE_SHORT[suggestion.role]}</strong>
+            <span className="text-accent-ink">Usul agen:</span> lanjutkan ke <strong className="text-ink">{ROLE_SHORT[suggestion.role]}</strong>
             {open ? null : ` — ${suggestion.note}`}
           </span>
         </button>
@@ -414,13 +84,13 @@ function SuggestionBar({ suggestion, onUse }: { suggestion: NonNullable<Task["su
           type="button"
           onClick={onUse}
           title="Isi kotak chat dengan bot dan catatan usul ini, lalu tekan Oper untuk mengoper"
-          className="shrink-0 rounded-md border border-line-strong px-2.5 py-0.5 font-semibold hover:bg-hover"
+          className="shrink-0 rounded-md border border-line-strong bg-raised px-2.5 py-0.5 font-medium text-ink transition-colors hover:bg-hover"
         >
           Terapkan di chat
         </button>
       </div>
       {/* Dibatasi tingginya: catatan agen bisa ribuan karakter. */}
-      {open && <p className="mt-1.5 max-h-56 overflow-y-auto break-words whitespace-pre-wrap">{suggestion.note}</p>}
+      {open && <p className="mt-1.5 max-h-56 overflow-y-auto break-words whitespace-pre-wrap text-ink/90">{suggestion.note}</p>}
     </div>
   );
 }
@@ -800,7 +470,6 @@ export function TaskThread({
     void api.deleteAttachment(taskId, file).catch(() => undefined);
   };
 
-
   // Tinggi berubah tanpa render baru: kotak ketik, gambar selesai dimuat, font. Selama di dasar & tidak sedang di-hold, tetap paku ke dasar.
   useEffect(() => {
     const observer = new ResizeObserver(() => {
@@ -840,8 +509,26 @@ export function TaskThread({
 
   const busy = status === "working" || status === "starting" || status === "waiting";
   const model = useMemo(() => threadItems(events, { active: busy }), [events, busy]);
+  // Pertanyaan aktif dipisahkan dari alur chat agar tampil sebagai kartu mengambang di atas kotak chat.
+  const { visibleItems, pendingQuestions } = useMemo(() => {
+    const questions: Extract<BotBlock, { kind: "question" }>[] = [];
+    const items: ThreadItem[] = [];
+    for (const item of model.items) {
+      if (item.kind !== "bot") {
+        items.push(item);
+        continue;
+      }
+      const blocks: BotBlock[] = [];
+      for (const block of item.blocks) {
+        if (block.kind === "question") questions.push(block);
+        else blocks.push(block);
+      }
+      if (blocks.length > 0) items.push({ ...item, blocks });
+    }
+    return { visibleItems: items, pendingQuestions: questions };
+  }, [model]);
   // Baris dibentuk ulang hanya saat daftar event berubah — bukan saat token streaming datang.
-  const rendered = useMemo(() => model.items.map((item) => renderItem(item, taskId)), [model, taskId]);
+  const rendered = useMemo(() => visibleItems.map((item) => renderItem(item, taskId)), [visibleItems, taskId]);
 
   // Teks dan pikiran yang masih mengalir, di ekor grup bot terakhir (atau grup baru kalau giliran ini belum menulis apa pun).
   const tail =
@@ -851,7 +538,7 @@ export function TaskThread({
         {streaming.text && <BotText text={streaming.text} streaming />}
       </div>
     ) : undefined;
-  const last = model.items.at(-1);
+  const last = visibleItems.at(-1);
   const joinsLast = Boolean(tail) && model.openGroup && last?.kind === "bot";
   // Satu daftar ber-key: grup terakhir yang menerima ekor live tidak di-mount ulang saat giliran ditutup.
   const rows = joinsLast ? [...rendered.slice(0, -1), renderItem(last!, taskId, tail)] : rendered;
@@ -1003,7 +690,7 @@ export function TaskThread({
           data-thread-viewport
           className="h-full overflow-y-auto [overflow-anchor:none]"
         >
-          <div ref={content} className="thread-rows space-y-4 px-5 py-4">
+          <div ref={content} className="thread-rows mx-auto w-full max-w-4xl space-y-5 px-6 py-6">
             {error && (
               <div className="rounded-lg border border-line bg-tag-red p-3 text-sm text-tag-red-ink">{error}</div>
             )}
@@ -1023,7 +710,7 @@ export function TaskThread({
           </p>
         )}
 
-        {!atBottom && (hasNew || status === "waiting") && (
+        {!atBottom && (hasNew || (status === "waiting" && pendingQuestions.length === 0)) && (
           <button
             onClick={() => jumpToBottom()}
             className={`absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border px-3 py-1.5 text-xs shadow-lg ${
@@ -1061,7 +748,15 @@ export function TaskThread({
           )}
       </div>
 
-      <div className="px-4 pb-4 pt-2">
+      <div className="px-6 pb-4 pt-2">
+        <div className="mx-auto w-full max-w-4xl">
+        {pendingQuestions.length > 0 && (
+          <div className="mb-2.5 space-y-2">
+            {pendingQuestions.map((block) => (
+              <QuestionCard key={block.key} event={block.event} />
+            ))}
+          </div>
+        )}
         {task.suggestedNext && (
           <SuggestionBar
             suggestion={task.suggestedNext}
@@ -1152,6 +847,7 @@ export function TaskThread({
                 : "Enter kirim · Shift+Enter baris baru · @ sebut bot lain untuk mengoper"
           }
         />
+        </div>
       </div>
     </div>
   );

@@ -6,7 +6,6 @@ import {
   formatProjectHeaderMeta,
   nextProjectSettingsTab,
   nextSettingsTab,
-  statusDotClass,
 } from "../web/lib/task-header.ts";
 
 let failed = 0;
@@ -57,15 +56,6 @@ expect(
     warn: true,
   },
 );
-
-// 6. Warna titik status
-expect("dot waiting kuning", statusDotClass("waiting"), "bg-tag-yellow-ink");
-expect("dot needs_review oranye", statusDotClass("needs_review"), "bg-tag-orange-ink");
-expect("dot failed merah", statusDotClass("failed"), "bg-tag-red-ink");
-expect("dot running aksen", statusDotClass("running"), "bg-accent");
-expect("dot done hijau", statusDotClass("done"), "bg-tag-green-ink");
-expect("dot queued redup", statusDotClass("queued"), "bg-faint");
-expect("dot cancelled redup", statusDotClass("cancelled"), "bg-faint");
 
 // 7. Header project (toggle ⋯ → Setelan & ringkasan meta)
 expect("project ⋯ dari recap buka settings", nextProjectSettingsTab("recap"), "settings");

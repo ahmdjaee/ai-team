@@ -1,3 +1,4 @@
+import { useTaskReadState } from "./hooks/useTaskReadState.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -16,14 +17,15 @@ import { NewProjectDialog } from "./components/NewProjectDialog.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import {
   countGlobalActive,
-  countGlobalAttention,
   filterSidebarTasks,
+  isTaskUnread,
   resolveHubProject,
   resolveStatusFilter,
   type SidebarStatusTab,
 } from "./lib/sidebar.ts";
 import { maybeNotify, setTitleBadge, startAttentionStream } from "./notifications.ts";
-import { ROLE_IDS, keepFilters, newTaskPath, taskPath, type AppContext } from "./routes.tsx";
+import type { AppContext } from "./context.ts";
+import { ROLE_IDS, keepFilters, newTaskPath, taskPath } from "./lib/paths.ts";
 import { applyTheme, nextTheme, readTheme, type Theme } from "./theme.ts";
 import { watchForUpdate } from "./version.ts";
 
@@ -59,6 +61,7 @@ export function App() {
   const location = useLocation();
   const taskMatch = useMatch("/tasks/:id/*");
   const selected = taskMatch?.params.id;
+  const { seenTasks, markRead } = useTaskReadState(allTasks, selected, tasksLoaded);
   const [search, setSearch] = useSearchParams();
   const roleParam = search.get("role") as RoleId | null;
   const statusFilter = resolveStatusFilter(search.get("status"));
@@ -87,7 +90,10 @@ export function App() {
     [allTasks, filterProject, filterRole, statusFilter.tab, statusFilter.exact],
   );
 
-  const attentionCount = useMemo(() => countGlobalAttention(allTasks), [allTasks]);
+  const inboxUnreadCount = useMemo(
+    () => allTasks.filter(task => isTaskUnread(task, seenTasks, selected)).length,
+    [allTasks, seenTasks, selected],
+  );
   const activeCount = useMemo(() => countGlobalActive(allTasks), [allTasks]);
 
   const setFilter = useCallback(
@@ -250,8 +256,8 @@ export function App() {
   // Objek yang stabil: konsumen useOutletContext hanya render ulang kalau isinya memang berubah.
   const lastTaskId = lastTask.current;
   const context = useMemo<AppContext>(
-    () => ({ tasks, allTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
-    [tasks, allTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
+    () => ({ tasks, allTasks, seenTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
+    [tasks, allTasks, seenTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
   );
 
   // Mesin mengikuti akun: tanpa satu pun akun siap, tugas baru tidak bisa dibuat.
@@ -260,7 +266,13 @@ export function App() {
   const newTaskBlocked = noAccount ? "Tambahkan akun Claude atau Gemini dulu di Pengaturan → Akun AI" : undefined;
   const openSettings = () => navigate(`/settings${keepFilters(search)}`);
 
-  const onSelectTask = useCallback((id: string) => navigate(taskPath(id, undefined, search)), [navigate, search]);
+  const onSelectTask = useCallback(
+    (id: string) => {
+      markRead(id);
+      navigate(taskPath(id, undefined, search));
+    },
+    [markRead, navigate, search],
+  );
   const onSelectProject = useCallback((value: string) => setFilter("project", value), [setFilter]);
   const onFilterRole = useCallback((value: RoleId | "") => setFilter("role", value), [setFilter]);
   const onSelectStatusTab = useCallback(
@@ -282,6 +294,7 @@ export function App() {
         onToggleCollapse={() => setCollapsed((value) => !value)}
         pathname={location.pathname}
         selectedTaskId={selected}
+        seenTasks={seenTasks}
         tasks={tasks}
         projects={projects}
         activeProject={activeProject}
@@ -293,7 +306,7 @@ export function App() {
         slots={slots}
         workspaceDir={workspaceDir}
         theme={theme}
-        attentionCount={attentionCount}
+        inboxUnreadCount={inboxUnreadCount}
         activeCount={activeCount}
         newTaskBlocked={newTaskBlocked}
         onNewTask={() => navigate(newTaskPath(search))}
@@ -342,7 +355,7 @@ export function App() {
         tasks={allTasks}
         projects={projects}
         activeProjectId={filterProject}
-        attentionCount={attentionCount}
+        inboxUnreadCount={inboxUnreadCount}
         activeCount={activeCount}
         canCreateTask={!newTaskBlocked}
         onSelectTask={onSelectTask}

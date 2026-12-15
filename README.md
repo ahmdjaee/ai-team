@@ -276,11 +276,15 @@ Satu tugas atau satu lampiran bisa di-bookmark. Alamat tugas yang sudah tidak ad
 
 Tombol **«** di sebelah judul — atau **Ctrl+B** (Cmd+B di Mac) dari mana saja — melipat sidebar jadi rel sempit; isi tugas memakai ruang yang kosong itu. Di rel masih tersedia **»** untuk membuka lagi, tombol **+** untuk tugas baru, dan pengganti tema. Pilihannya tersimpan di browser Anda, jadi bertahan setelah muat ulang.
 
+Daftar tugas diurutkan dari aktivitas terakhir (updatedAt) terbaru, seperti daftar chat. Tugas yang baru diperbarui naik ke atas tanpa pengelompokan status. Filter status tetap membatasi tugas yang terlihat.
+
 Status akun AI ada di Pengaturan → Akun AI. Kalau belum ada akun yang siap sama sekali, sebuah banner muncul dengan tautan ke sana.
 
 ## Tema
 
 Tampilannya memakai palet bergaya Notion: abu hangat, teks `#37352f`, aksen biru `#2383e2` — tanpa ungu. Tersedia **terang**, **gelap** (`#191919`), dan **ikut sistem**; tombolnya ada di pojok kiri bawah sidebar dan pilihannya tersimpan di browser Anda.
+
+Pada aplikasi desktop, pilihan tema juga diteruskan ke dekorasi jendela native. Perubahan integrasi ini memerlukan build dan pemasangan ulang aplikasi desktop; muat ulang halaman saja hanya memperbarui UI web.
 
 Semua warna komponen memakai token semantik (`bg-page`, `bg-panel`, `text-ink`, `text-muted`, `border-line`, `bg-accent`, `bg-tag-*`) yang didefinisikan sekali di `web/styles.css`. Untuk mengubah palet, sunting variabel di `:root` dan `[data-theme="dark"]` — tidak perlu menyentuh satu pun komponen.
 
@@ -546,3 +550,7 @@ Hapus `data/` untuk mulai dari nol, termasuk login akun AI.
 ## Halaman demo
 
 `http://127.0.0.1:4320/demo` disajikan dari `demo/index.html` **di dalam workspace**, supaya alur lengkap bisa dicoba: QA menemukan bug → oper ke Engineer → Engineer memperbaiki di workspace → oper balik ke QA untuk uji ulang.
+
+## Struktur komponen frontend
+
+Lihat [struktur frontend](docs/frontend-structure.md) untuk pembagian komponen, hook, dan helper yang bisa dipakai ulang. Jalankan `bun run check:refactor` untuk typecheck, build, serta gate regresi logika dan interaksi browser yang terisolasi.

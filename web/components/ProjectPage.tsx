@@ -10,7 +10,7 @@ import {
   type TaskSummary,
 } from "../api.ts";
 import { formatProjectHeaderMeta, nextProjectSettingsTab, type ProjectPageTab } from "../lib/task-header.ts";
-import { taskPath } from "../routes.tsx";
+import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
 import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
 import { ProjectReport } from "./ProjectReport.tsx";

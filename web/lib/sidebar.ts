@@ -79,6 +79,14 @@ export function filterSidebarTasks(
   });
 }
 
+/** Aktivitas terbaru naik ke atas, tanpa prioritas berdasarkan status. */
+export function sortSidebarTasks(tasks: TaskListItem[]): TaskListItem[] {
+  return [...tasks].sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt) ||
+    b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id, undefined, { numeric: true }),
+  );
+}
+
 export type SidebarTaskGroups = {
   attention: TaskListItem[];
   active: TaskListItem[];
@@ -199,4 +207,79 @@ export function searchPalette(
     : projects;
 
   return { tasks: matchedTasks, projects: matchedProjects };
+}
+
+/** Status baca tiap sesi chat untuk dot notifikasi ala WhatsApp di sidebar (persisten di localStorage). */
+export const SEEN_TASKS_KEY = "ai-team-seen-tasks";
+
+export type TaskSeenState = {
+  /** Titik awal saat fitur aktif: tugas lama sebelum baseline dianggap sudah dibaca. */
+  baseline: number;
+  /** Waktu terakhir (ms epoch) tiap tugas dibuka atau dibaca. */
+  byId: Record<string, number>;
+};
+
+export function readTaskSeen(now = Date.now()): TaskSeenState {
+  try {
+    const raw = localStorage.getItem(SEEN_TASKS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { baseline?: unknown; byId?: unknown };
+      if (typeof parsed.baseline === "number" && Number.isFinite(parsed.baseline)) {
+        const byId: Record<string, number> = {};
+        if (parsed.byId && typeof parsed.byId === "object") {
+          for (const [id, value] of Object.entries(parsed.byId as Record<string, unknown>)) {
+            if (typeof value === "number" && Number.isFinite(value)) byId[id] = value;
+          }
+        }
+        return { baseline: parsed.baseline, byId };
+      }
+    }
+  } catch {
+    // Abaikan storage yang tidak tersedia atau korup.
+  }
+  const initial: TaskSeenState = { baseline: now, byId: {} };
+  writeTaskSeen(initial);
+  return initial;
+}
+
+export function writeTaskSeen(state: TaskSeenState): void {
+  try {
+    localStorage.setItem(SEEN_TASKS_KEY, JSON.stringify(state));
+  } catch {
+    // Abaikan bila quota penuh atau private mode.
+  }
+}
+
+/** Tandai tugas sudah dibuka; mengembalikan referensi sama bila tidak berubah. */
+export function markTaskSeen(
+  state: TaskSeenState,
+  taskId: string,
+  updatedAt?: string,
+  now = Date.now(),
+): TaskSeenState {
+  const updatedMs = updatedAt ? Date.parse(updatedAt) : NaN;
+  const target = Math.max(now, Number.isFinite(updatedMs) ? updatedMs : 0, state.baseline);
+  if ((state.byId[taskId] ?? 0) >= target) return state;
+  return { baseline: state.baseline, byId: { ...state.byId, [taskId]: target } };
+}
+
+/** Buang entri tugas yang sudah dihapus agar localStorage tetap ringkas. */
+export function pruneTaskSeen(state: TaskSeenState, liveTaskIds: ReadonlySet<string>): TaskSeenState {
+  let changed = false;
+  const nextById: Record<string, number> = {};
+  for (const [id, ts] of Object.entries(state.byId)) {
+    if (liveTaskIds.has(id)) nextById[id] = ts;
+    else changed = true;
+  }
+  return changed ? { baseline: state.baseline, byId: nextById } : state;
+}
+
+/** Dot notifikasi hanya tampil untuk sesi yang punya pembaruan baru dan belum dibuka. */
+export function isTaskUnread(task: TaskListItem, seen: TaskSeenState, selectedId?: string): boolean {
+  if (selectedId === task.id) return false;
+  if (task.status === "queued" || task.status === "running" || task.status === "cancelled") return false;
+  const updatedMs = Date.parse(task.updatedAt);
+  if (!Number.isFinite(updatedMs)) return false;
+  const seenMs = Math.max(seen.baseline, seen.byId[task.id] ?? 0);
+  return updatedMs > seenMs;
 }

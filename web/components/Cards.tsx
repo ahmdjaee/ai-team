@@ -4,7 +4,14 @@ import { api, ApiError, type UiEvent } from "../api.ts";
 import { useNow } from "../lib/clock.ts";
 import type { ToolState } from "../thread-items.ts";
 import { Button } from "./Button.tsx";
-import { AlertCircleIcon, CheckCircleIcon, ChevronIcon, SpinnerIcon, StopSquareIcon } from "./ChatBits.tsx";
+import {
+  AlertCircleIcon,
+  CheckCircleIcon,
+  ChevronIcon,
+  HelpCircleIcon,
+  SpinnerIcon,
+  StopSquareIcon,
+} from "./ChatBits.tsx";
 
 type Approval = Extract<UiEvent, { type: "approval" }>;
 type Question = Extract<UiEvent, { type: "question" }>;
@@ -106,53 +113,98 @@ export function ApprovalCard({ event }: { event: Approval }) {
 
 export function QuestionCard({ event }: { event: Question }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(true);
   const { phase, error, submit, locked } = useDecision();
 
-  const complete = event.questions.every((question) => answers[question.question]);
+  const complete = event.questions.every((question) => answers[question.question]?.trim());
+  const firstPrompt = event.questions[0]?.question;
 
   if (phase === "expired") return <ExpiredRequest />;
 
+  const send = () => {
+    if (locked || !complete) return;
+    void submit(() => api.answer(event.questionId, answers));
+  };
+
   return (
-    <div className="rounded-xl border border-line bg-tag-blue p-4">
-      <div className="text-sm font-semibold text-accent-ink">Agen bertanya</div>
-      {event.questions.map((question) => (
-        <div key={question.question} className="mt-3">
-          <p className="text-sm text-ink">{question.question}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {question.options.map((option) => {
-              const active = answers[question.question] === option.label;
-              return (
-                <button
-                  key={option.label}
-                  onClick={() => setAnswers((prev) => ({ ...prev, [question.question]: option.label }))}
-                  title={option.description}
-                  className={`rounded-lg border px-3 py-1.5 text-sm ${
-                    active
-                      ? "border-accent bg-accent-soft text-accent-ink"
-                      : "border-line text-ink hover:border-line-strong"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-          <input
-            value={answers[question.question] ?? ""}
-            onChange={(e) => setAnswers((prev) => ({ ...prev, [question.question]: e.target.value }))}
-            placeholder="atau tulis jawaban sendiri…"
-            className="mt-2 w-full rounded-lg border border-line bg-page px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
-          />
-        </div>
-      ))}
-      <Button
-        disabled={locked || !complete}
-        onClick={() => submit(() => api.answer(event.questionId, answers))}
-        className="mt-3"
+    <div
+      data-question-card
+      className="chat-in overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/50"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        title={open ? "Lipat pertanyaan" : "Buka pertanyaan"}
+        className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/50"
       >
-        Kirim jawaban
-      </Button>
-      <DecisionStatus phase={phase} error={error} />
+        <HelpCircleIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+        <span className="shrink-0 text-xs font-medium text-ink">Agen bertanya</span>
+        {event.questions.length > 1 && (
+          <span className="shrink-0 text-[11px] text-faint">· {event.questions.length} pertanyaan</span>
+        )}
+        {!open && firstPrompt && (
+          <span className="min-w-0 flex-1 truncate text-xs text-muted">— {firstPrompt}</span>
+        )}
+        <ChevronIcon open={open} className="ml-auto h-3.5 w-3.5 shrink-0 text-faint" />
+      </button>
+
+      {open && (
+        <div className="max-h-[45vh] overflow-y-auto border-t border-line px-3.5 py-3">
+          <div className="space-y-3.5">
+            {event.questions.map((question) => (
+              <div key={question.question}>
+                <p className="text-[13px] leading-relaxed text-ink">{question.question}</p>
+                {question.options.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {question.options.map((option) => {
+                      const active = answers[question.question] === option.label;
+                      return (
+                        <button
+                          key={option.label}
+                          type="button"
+                          onClick={() => setAnswers((prev) => ({ ...prev, [question.question]: option.label }))}
+                          title={option.description}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                            active
+                              ? "border-line-strong bg-hover font-medium text-ink"
+                              : "border-line bg-panel text-muted hover:border-line-strong hover:bg-hover/60 hover:text-ink"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <input
+                  value={answers[question.question] ?? ""}
+                  onChange={(e) => setAnswers((prev) => ({ ...prev, [question.question]: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                  placeholder="atau tulis jawaban sendiri…"
+                  className="mt-2 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-xs text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="mt-3">
+            <button
+              type="button"
+              disabled={locked || !complete}
+              onClick={send}
+              className="rounded-lg border border-line-strong bg-hover px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-line-strong disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Kirim jawaban
+            </button>
+            <DecisionStatus phase={phase} error={error} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -205,25 +257,34 @@ export const ToolCall = memo(function ToolCall({
   const raw = toolLabel(name);
 
   return (
-    <div data-tool={state} className="chat-in rounded-lg border border-line bg-panel">
+    <div
+      data-tool={state}
+      className={`chat-in rounded-lg transition-colors ${
+        open
+          ? "border border-line bg-panel/80"
+          : state === "failed"
+            ? "border border-tag-red-ink/25 bg-tag-red/30"
+            : "border border-transparent"
+      }`}
+    >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         title={`${raw} · ${TOOL_STATE_LABEL[state]}`}
-        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-hover"
+        className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-hover/65"
       >
         <span aria-label={TOOL_STATE_LABEL[state]} role="img" className="flex">
           {TOOL_ICON[state]}
         </span>
         <span className={`shrink-0 text-xs ${state === "running" ? "text-ink" : "text-muted"}`}>{title.verb}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{title.target ?? ""}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-faint">{title.target ?? ""}</span>
         {state === "failed" && <span className="shrink-0 text-[11px] text-tag-red-ink">gagal</span>}
         <ToolDuration startedAt={startedAt} endedAt={endedAt} running={state === "running"} />
         <ChevronIcon open={open} className="h-3.5 w-3.5 text-faint" />
       </button>
       {open && (
-        <div className="space-y-2 border-t border-line px-3 py-2">
+        <div className="space-y-2 border-t border-line px-3 py-2.5">
           <p className="font-mono text-[11px] text-faint">{raw}</p>
           <pre className="overflow-x-auto font-mono text-[12px] text-ink">{JSON.stringify(input, null, 2)}</pre>
           {result && (

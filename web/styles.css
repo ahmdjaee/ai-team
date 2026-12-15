@@ -17,144 +17,143 @@
 }
 
 /*
- * Palet bergaya Notion + tipografi Geist: abu hangat, teks #37352f, tombol utama monokrom.
- * Semua komponen memakai token semantik di bawah ini — tidak ada warna mentah
- * di className, supaya ganti tema cukup di satu tempat.
+ * Palet gelap murni (OLED / obsidian `#000000` & `#070707`, permukaan `#141414`) + mode terang VS Code Light Modern:
+ * semua komponen memakai token semantik di bawah ini — ganti tema cukup di satu tempat.
  */
 :root {
   --page: #ffffff;
-  --panel: #f7f7f5;
+  --panel: #f8f8f8;
   --raised: #ffffff;
-  --sunken: #f7f6f3;
-  --hover: #efefed;
-  --line: #e9e9e7;
-  --line-strong: #dcdcd9;
-  --ink: #37352f;
-  --muted: #787774;
-  --faint: #9b9a97;
-  --accent: #2383e2;
-  --accent-hover: #0b6bcb;
-  --accent-ink: #1a6cb8;
-  --accent-soft: #e7f1fb;
+  --sunken: #f3f3f3;
+  --hover: #e8e8e8;
+  --line: #e5e5e5;
+  --line-strong: #cecece;
+  --ink: #3b3b3b;
+  --muted: #6e6e6e;
+  --faint: #8c8c8c;
+  --accent: #005fb8;
+  --accent-hover: #0258a8;
+  --accent-ink: #005fb8;
+  --accent-soft: #e8f1fa;
   --on-accent: #ffffff;
-  --primary: #1f1f1d;
-  --primary-hover: #333330;
+  --primary: #005fb8;
+  --primary-hover: #0258a8;
   --on-primary: #ffffff;
-  --bubble-user: #f3f3f0;
-  --bubble-user-border: #e5e5e0;
+  --bubble-user: #f3f5f8;
+  --bubble-user-border: #e1e6ec;
 
-  --tag-gray-bg: #f1f1ef;
-  --tag-gray-ink: #5a594f;
-  --tag-blue-bg: #e7f3f8;
-  --tag-blue-ink: #1c5e86;
-  --tag-yellow-bg: #fbf3db;
-  --tag-yellow-ink: #8a6513;
-  --tag-orange-bg: #faebdd;
-  --tag-orange-ink: #9a5717;
-  --tag-green-bg: #edf3ec;
-  --tag-green-ink: #2a6b43;
+  --tag-gray-bg: #efefef;
+  --tag-gray-ink: #595959;
+  --tag-blue-bg: #e6f2fa;
+  --tag-blue-ink: #005fb8;
+  --tag-yellow-bg: #faf3dc;
+  --tag-yellow-ink: #8a6200;
+  --tag-orange-bg: #faece0;
+  --tag-orange-ink: #a34d1a;
+  --tag-green-bg: #e8f4ec;
+  --tag-green-ink: #1e7e46;
   --tag-red-bg: #fdebec;
-  --tag-red-ink: #b1322e;
+  --tag-red-ink: #c72e2e;
   --live-dot: #dc2626;
-  --tag-purple-bg: #f4f0f7;
-  --tag-purple-ink: #6b3fa0;
+  --tag-purple-bg: #f3edf8;
+  --tag-purple-ink: #7a3eb1;
 
-  --scrim: rgba(15, 15, 15, 0.5);
-  --code-ink: #c4554d;
-  --selection-bg: rgba(35, 131, 226, 0.28);
-  --selection-ink: #1a1917;
+  --scrim: rgba(15, 17, 20, 0.48);
+  --code-ink: #24292f;
+  --selection-bg: rgba(0, 95, 184, 0.22);
+  --selection-ink: #1e1e1e;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --page: #191919;
-    --panel: #202020;
-    --raised: #252525;
-    --sunken: #1c1c1c;
-    --hover: #2c2c2c;
-    --line: #2f2f2f;
-    --line-strong: #3f3f3f;
-    --ink: #e4e4e2;
-    --muted: #9b9b99;
-    --faint: #727270;
-    --accent: #3d9df3;
-    --accent-hover: #5aadf6;
-    --accent-ink: #6cb8f7;
-    --accent-soft: #17344d;
-    --on-accent: #0b1620;
-    --primary: #ededeb;
-    --primary-hover: #ffffff;
-    --on-primary: #141414;
-    --bubble-user: #262626;
-    --bubble-user-border: #343434;
+    --page: #000000;
+    --panel: #070707;
+    --raised: #141414;
+    --sunken: #040404;
+    --hover: #1c1c1c;
+    --line: #1f1f1f;
+    --line-strong: #2c2c2c;
+    --ink: #d8d8d8;
+    --muted: #8e8e8e;
+    --faint: #5e5e5e;
+    --accent: #287aa0;
+    --accent-hover: #328db6;
+    --accent-ink: #63aad4;
+    --accent-soft: #0e1b26;
+    --on-accent: #edf6fa;
+    --primary: #287aa0;
+    --primary-hover: #328db6;
+    --on-primary: #edf6fa;
+    --bubble-user: #141414;
+    --bubble-user-border: #222222;
 
-    --tag-gray-bg: #2c2c2c;
-    --tag-gray-ink: #b3b3b1;
-    --tag-blue-bg: #15324a;
-    --tag-blue-ink: #86c2ea;
-    --tag-yellow-bg: #3a2f17;
-    --tag-yellow-ink: #e8c477;
-    --tag-orange-bg: #3b2715;
-    --tag-orange-ink: #e9a872;
-    --tag-green-bg: #1b3326;
-    --tag-green-ink: #8fc9a4;
-    --tag-red-bg: #3b1d1d;
-    --tag-red-ink: #ef9a97;
-    --live-dot: #ef4444;
-    --tag-purple-bg: #2c2040;
-    --tag-purple-ink: #c9a8ef;
+    --tag-gray-bg: #181818;
+    --tag-gray-ink: #a3a3a3;
+    --tag-blue-bg: #0e1b26;
+    --tag-blue-ink: #63aad4;
+    --tag-yellow-bg: #1f1a0f;
+    --tag-yellow-ink: #dcd08c;
+    --tag-orange-bg: #211710;
+    --tag-orange-ink: #ce9178;
+    --tag-green-bg: #0f1f17;
+    --tag-green-ink: #73c991;
+    --tag-red-bg: #241214;
+    --tag-red-ink: #e07a78;
+    --live-dot: #e05d5d;
+    --tag-purple-bg: #1a1324;
+    --tag-purple-ink: #c586c0;
 
-    --scrim: rgba(0, 0, 0, 0.62);
-    --code-ink: #e78e86;
-    --selection-bg: rgba(77, 166, 255, 0.42);
-    --selection-ink: #ffffff;
+    --scrim: rgba(0, 0, 0, 0.78);
+    --code-ink: #c8d0d8;
+    --selection-bg: rgba(40, 122, 160, 0.36);
+    --selection-ink: #eef4f8;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --page: #191919;
-  --panel: #202020;
-  --raised: #252525;
-  --sunken: #1c1c1c;
-  --hover: #2c2c2c;
-  --line: #2f2f2f;
-  --line-strong: #3f3f3f;
-  --ink: #e4e4e2;
-  --muted: #9b9b99;
-  --faint: #727270;
-  --accent: #3d9df3;
-  --accent-hover: #5aadf6;
-  --accent-ink: #6cb8f7;
-  --accent-soft: #17344d;
-  --on-accent: #0b1620;
-  --primary: #ededeb;
-  --primary-hover: #ffffff;
-  --on-primary: #141414;
-  --bubble-user: #262626;
-  --bubble-user-border: #343434;
+  --page: #000000;
+  --panel: #070707;
+  --raised: #141414;
+  --sunken: #040404;
+  --hover: #1c1c1c;
+  --line: #1f1f1f;
+  --line-strong: #2c2c2c;
+  --ink: #d8d8d8;
+  --muted: #8e8e8e;
+  --faint: #5e5e5e;
+  --accent: #287aa0;
+  --accent-hover: #328db6;
+  --accent-ink: #63aad4;
+  --accent-soft: #0e1b26;
+  --on-accent: #edf6fa;
+  --primary: #287aa0;
+  --primary-hover: #328db6;
+  --on-primary: #edf6fa;
+  --bubble-user: #141414;
+  --bubble-user-border: #222222;
 
-  --tag-gray-bg: #2c2c2c;
-  --tag-gray-ink: #b3b3b1;
-  --tag-blue-bg: #15324a;
-  --tag-blue-ink: #86c2ea;
-  --tag-yellow-bg: #3a2f17;
-  --tag-yellow-ink: #e8c477;
-  --tag-orange-bg: #3b2715;
-  --tag-orange-ink: #e9a872;
-  --tag-green-bg: #1b3326;
-  --tag-green-ink: #8fc9a4;
-  --tag-red-bg: #3b1d1d;
-  --tag-red-ink: #ef9a97;
-  --live-dot: #ef4444;
-  --tag-purple-bg: #2c2040;
-  --tag-purple-ink: #c9a8ef;
+  --tag-gray-bg: #181818;
+  --tag-gray-ink: #a3a3a3;
+  --tag-blue-bg: #0e1b26;
+  --tag-blue-ink: #63aad4;
+  --tag-yellow-bg: #1f1a0f;
+  --tag-yellow-ink: #dcd08c;
+  --tag-orange-bg: #211710;
+  --tag-orange-ink: #ce9178;
+  --tag-green-bg: #0f1f17;
+  --tag-green-ink: #73c991;
+  --tag-red-bg: #241214;
+  --tag-red-ink: #e07a78;
+  --live-dot: #e05d5d;
+  --tag-purple-bg: #1a1324;
+  --tag-purple-ink: #c586c0;
 
-  --scrim: rgba(0, 0, 0, 0.62);
-  --code-ink: #e78e86;
-  --selection-bg: rgba(77, 166, 255, 0.42);
-  --selection-ink: #ffffff;
+  --scrim: rgba(0, 0, 0, 0.78);
+  --code-ink: #c8d0d8;
+  --selection-bg: rgba(40, 122, 160, 0.36);
+  --selection-ink: #eef4f8;
   color-scheme: dark;
 }
 
@@ -229,13 +228,13 @@ body {
 .markdown h1 { @apply mt-6 mb-3 text-xl font-semibold text-ink; }
 .markdown h2 { @apply mt-6 mb-2 text-lg font-semibold text-ink; }
 .markdown h3 { @apply mt-5 mb-2 text-base font-semibold text-ink; }
-.markdown p { @apply my-3 leading-relaxed text-ink; }
-.markdown ul { @apply my-3 list-disc space-y-1 pl-6 text-ink; }
-.markdown ol { @apply my-3 list-decimal space-y-1 pl-6 text-ink; }
-.markdown a { @apply text-accent underline underline-offset-2; }
-.markdown code { @apply rounded bg-sunken px-1.5 py-0.5 font-mono text-[13px]; color: var(--code-ink); }
+.markdown p { @apply my-3 leading-[1.7] text-ink; }
+.markdown ul { @apply my-3 list-disc space-y-1.5 pl-6 leading-[1.7] text-ink; }
+.markdown ol { @apply my-3 list-decimal space-y-1.5 pl-6 leading-[1.7] text-ink; }
+.markdown a { @apply text-accent-ink underline underline-offset-2; }
+.markdown code { @apply rounded bg-hover/75 px-1.5 py-0.5 font-mono text-[0.875em]; color: var(--code-ink); }
 .markdown pre { @apply my-3 overflow-x-auto rounded-lg border border-line bg-sunken p-3; }
-.markdown pre code { @apply bg-transparent p-0 text-ink; color: var(--ink); }
+.markdown pre code { @apply bg-transparent p-0 text-[13px] text-ink; color: var(--ink); }
 .markdown table { @apply my-4 w-full border-collapse text-sm; }
 .markdown th { @apply border-b border-line px-2 py-1.5 text-left font-semibold text-ink; }
 .markdown td { @apply border-b border-line px-2 py-1.5 align-top text-ink; }

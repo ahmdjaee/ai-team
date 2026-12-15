@@ -34,7 +34,7 @@ export function CommandPalette({
   tasks,
   projects,
   activeProjectId,
-  attentionCount,
+  inboxUnreadCount,
   activeCount,
   canCreateTask,
   onSelectTask,
@@ -50,7 +50,7 @@ export function CommandPalette({
   tasks: TaskListItem[];
   projects: ProjectInfo[];
   activeProjectId: string;
-  attentionCount: number;
+  inboxUnreadCount: number;
   activeCount: number;
   canCreateTask: boolean;
   onSelectTask: (id: string) => void;
@@ -165,7 +165,7 @@ export function CommandPalette({
         id: "act:inbox",
         group: "AKSI CEPAT",
         icon: <InboxIcon className="h-3.5 w-3.5 text-muted" />,
-        title: attentionCount > 0 ? `Buka Kotak Masuk (${attentionCount} perlu perhatian)` : "Buka Kotak Masuk",
+        title: inboxUnreadCount > 0 ? `Buka Kotak Masuk (${inboxUnreadCount} belum dibaca)` : "Buka Kotak Masuk",
         onSelect: () => {
           onOpenInbox();
           onClose();
@@ -205,7 +205,7 @@ export function CommandPalette({
     projects,
     projectNames,
     activeProjectId,
-    attentionCount,
+    inboxUnreadCount,
     activeCount,
     canCreateTask,
     onSelectTask,
