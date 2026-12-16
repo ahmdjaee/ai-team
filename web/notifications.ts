@@ -1,6 +1,7 @@
 import type { AttentionEvent } from "../server/types.ts";
 import type { NotificationSettings } from "../server/settings.ts";
 import { isDesktop, notifyNative } from "./desktop.ts";
+import { playNotificationSound } from "./lib/sound.ts";
 import { subscribe } from "./realtime.ts";
 
 export type { AttentionEvent, NotificationSettings };
@@ -69,15 +70,26 @@ function enabledFor(kind: AttentionEvent["kind"], settings: NotificationSettings
   return settings.failed;
 }
 
+export function shouldNotify(
+  event: AttentionEvent,
+  settings: NotificationSettings,
+  isViewing: boolean,
+): boolean {
+  if (event.silent || !enabledFor(event.kind, settings)) return false;
+  if (settings.onlyWhenHidden && isViewing) return false;
+  return true;
+}
+
 export function maybeNotify(
   event: AttentionEvent,
   settings: NotificationSettings,
   onClick: (taskId: string) => void,
 ): void {
-  if (event.silent || !enabledFor(event.kind, settings)) return;
   // "Tidak sedang dilihat" = tab tersembunyi ATAU jendelanya tidak fokus. `document.hidden` saja tidak cukup:
   // di Linux tab aktif di jendela yang tertutup jendela lain (mis. jendela desktop AI Team) tetap "terlihat".
-  if (settings.onlyWhenHidden && !document.hidden && document.hasFocus()) return;
+  const isViewing = !document.hidden && document.hasFocus();
+  if (!shouldNotify(event, settings, isViewing)) return;
+  if (settings.sound) playNotificationSound(event.kind);
   if (isDesktop) {
     // Notifikasi desktop Linux tidak punya aksi klik yang bisa diandalkan; jendela dibuka lewat tray.
     notifyNative(`${event.taskId} · ${event.title}`, event.detail ?? "");
@@ -88,6 +100,8 @@ export function maybeNotify(
   const notification = new Notification(`${event.taskId} · ${event.title}`, {
     body: event.detail ?? "",
     tag: `${event.taskId}-${event.kind}`,
+    // Suara dikelola aplikasi agar tidak berbunyi ganda saat aktif dan benar-benar senyap saat dimatikan.
+    silent: true,
     // Approval & pertanyaan menunggu Anda: jangan hilang sendiri.
     requireInteraction: event.kind === "approval" || event.kind === "question",
   });

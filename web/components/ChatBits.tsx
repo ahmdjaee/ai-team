@@ -131,7 +131,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
-        className={`flex w-fit items-center gap-1.5 rounded-lg border border-line py-1 pl-2 pr-2.5 text-xs transition-colors hover:bg-hover ${
+        className={`flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors hover:bg-hover/65 hover:text-muted ${
           live ? "text-muted" : "text-faint"
         }`}
       >

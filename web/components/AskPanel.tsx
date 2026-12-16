@@ -8,7 +8,7 @@ import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits
 import { Button } from "./Button.tsx";
 import { useNow } from "../lib/clock.ts";
 import { RE_STICK_THRESHOLD, nextStickState } from "../lib/thread-scroll.ts";
-import { EngineModelChip } from "./ChatComposer.tsx";
+import { EngineModelChip } from "./composer/BotSelectors.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ENGINE_SHORT, modelName, usableEngine, useEngines } from "./EnginePicker.tsx";
 

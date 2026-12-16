@@ -40,7 +40,8 @@ try {
   };
 
   const tabs = await page.locator("[data-report-section]").allInnerTexts();
-  check("tiga tab dengan jumlah", JSON.stringify(tabs) === JSON.stringify(["Report utama", `Temuan (${view.opened.length + view.unlinked.length})`, `Resolved (${view.resolved.length})`]), tabs.join(" | "));
+  const totalFindings = view.opened.length + view.resolved.length + view.unlinked.length;
+  check("dua tab dengan jumlah", JSON.stringify(tabs) === JSON.stringify(["Report utama", `Temuan (${totalFindings})`]), tabs.join(" | "));
   check("verdict terkini tampil", !view.verdict || (await page.locator("[data-report-now-verdict]").innerText()) === view.verdict.text);
   check("semua putaran tampil", (await page.locator("[data-report-round]").count()) === view.rounds.length);
   if (view.rounds.length > 0) {
@@ -92,29 +93,30 @@ try {
   }
 
   await page.locator('[data-report-section="findings"]').click();
-  check("semua temuan terbuka tampil", await settles("[data-task-finding]", view.opened.length));
+  const linkedCount = view.opened.length + view.resolved.length;
+  check("kartu papan sesuai temuan tugas", await settles("[data-finding-card]", linkedCount));
   check("alamat menyimpan tab Temuan", page.url().includes("section=findings"));
   check("temuan belum tertaut berlabel", (await page.locator("[data-task-unlinked]").count()) === view.unlinked.length);
+  await shot("findings-board");
+
   const openWithBlock = view.opened.find((item) => item.blocks.length > 0);
   if (openWithBlock) {
-    await page.locator(`[data-task-finding="${openWithBlock.finding.id}"] button`).click();
-    check("kartu memuat detail laporan", (await page.locator(`[data-task-finding="${openWithBlock.finding.id}"]`).innerText()).includes("Dari laporan"));
+    await page.locator(`[data-finding-card="${openWithBlock.finding.id}"]`).getByText(openWithBlock.finding.title).click();
+    const drawer = page.getByRole("dialog", { name: "Detail temuan" });
+    await drawer.waitFor({ state: "visible" });
+    check("drawer memuat detail laporan", (await drawer.innerText()).includes("Dari laporan"));
+    await page.keyboard.press("Escape");
   }
-  await shot("findings");
 
-  await page.locator('[data-report-section="resolved"]').click();
+  await page.getByRole("button", { name: "Daftar", exact: true }).click();
+  check("daftar terbuka tampil", await settles("[data-task-finding]", view.opened.length));
+  await page.getByRole("button", { name: `selesai (${view.resolved.length})`, exact: true }).click();
   check("semua temuan selesai tampil", await settles("[data-finding-badge]", view.resolved.length));
-  const badges = await page.locator("[data-finding-badge]").allInnerTexts();
-  check("badge sesuai status", view.resolved.every((item, index) => {
-    const { status, lastVerifiedAt } = item.finding;
-    const wanted = status === "needs_retest" ? "menunggu uji ulang" : status === "wontfix" ? "tidak diperbaiki" : status === "invalid" ? "bukan masalah" : lastVerifiedAt ? "terverifikasi" : "diperbaiki";
-    return badges[index] === wanted;
-  }), badges.join(","));
-  await shot("resolved");
+  await shot("findings-list");
 
   await page.reload({ waitUntil: "load" });
   await page.locator("[data-report-section]").first().waitFor({ state: "visible" });
-  check("tab bertahan setelah refresh", await settles("[data-finding-badge]", view.resolved.length));
+  check("tab bertahan setelah refresh", await settles("[data-finding-card]", linkedCount));
 
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("[data-task-findings-download]").click()]);
   const markdown = readFileSync(await download.path(), "utf8");

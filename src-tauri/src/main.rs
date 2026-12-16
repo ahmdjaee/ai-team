@@ -151,6 +151,7 @@ fn main() {
             commands::retry,
             commands::start_service,
             commands::notify,
+            commands::set_theme,
             commands::browse,
             commands::read_clipboard_image,
             commands::write_clipboard_image,

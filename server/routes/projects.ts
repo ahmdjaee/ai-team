@@ -233,7 +233,8 @@ projectsRouter.patch("/projects/:id/findings/:fid", (req, res) => {
     const finding = setFindingStatus(project.id, req.params.fid, status, note ? { by: "owner", note } : undefined, "owner", {
       verified: req.body?.verified === true,
     });
-    res.json({ ok: true, finding });
+    const entry = readLog(project.id, 5).find((e) => e.target === finding.id && e.action === "status" && e.by === "owner" && canRevert(e));
+    res.json({ ok: true, finding, logAt: entry?.at });
   } catch (error) {
     res.status(400).json({ error: (error as Error).message });
   }
@@ -246,6 +247,13 @@ projectsRouter.post("/projects/:id/curation-log/revert", (req, res) => {
     return;
   }
   try {
+    if (typeof req.body.updatedAt === "string") {
+      const current = readRegister(project.id).findings.find(f => f.id === req.body.target);
+      if (current?.updatedAt !== req.body.updatedAt) {
+        res.status(409).json({ error: "Temuan sudah berubah lagi. Pembatalan tidak diterapkan." });
+        return;
+      }
+    }
     const detail = revertLog(
       project.id,
       req.body.at,

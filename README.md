@@ -276,11 +276,15 @@ Satu tugas atau satu lampiran bisa di-bookmark. Alamat tugas yang sudah tidak ad
 
 Tombol **«** di sebelah judul — atau **Ctrl+B** (Cmd+B di Mac) dari mana saja — melipat sidebar jadi rel sempit; isi tugas memakai ruang yang kosong itu. Di rel masih tersedia **»** untuk membuka lagi, tombol **+** untuk tugas baru, dan pengganti tema. Pilihannya tersimpan di browser Anda, jadi bertahan setelah muat ulang.
 
+Daftar tugas diurutkan dari aktivitas terakhir (updatedAt) terbaru, seperti daftar chat. Tugas yang baru diperbarui naik ke atas tanpa pengelompokan status. Filter status tetap membatasi tugas yang terlihat.
+
 Status akun AI ada di Pengaturan → Akun AI. Kalau belum ada akun yang siap sama sekali, sebuah banner muncul dengan tautan ke sana.
 
 ## Tema
 
 Tampilannya memakai palet bergaya Notion: abu hangat, teks `#37352f`, aksen biru `#2383e2` — tanpa ungu. Tersedia **terang**, **gelap** (`#191919`), dan **ikut sistem**; tombolnya ada di pojok kiri bawah sidebar dan pilihannya tersimpan di browser Anda.
+
+Pada aplikasi desktop, pilihan tema juga diteruskan ke dekorasi jendela native. Perubahan integrasi ini memerlukan build dan pemasangan ulang aplikasi desktop; muat ulang halaman saja hanya memperbarui UI web.
 
 Semua warna komponen memakai token semantik (`bg-page`, `bg-panel`, `text-ink`, `text-muted`, `border-line`, `bg-accent`, `bg-tag-*`) yang didefinisikan sekali di `web/styles.css`. Untuk mengubah palet, sunting variabel di `:root` dan `[data-theme="dark"]` — tidak perlu menyentuh satu pun komponen.
 
@@ -388,6 +392,17 @@ Yang membuat tugas tidak lagi bekerja sendirian: setiap bot juga menerima **daft
 Memindahkan tugas antar project: halaman Project → tab **Tugas** → pemilih "pindah ke…". Project yang masih punya tugas tidak bisa dihapus (boleh diarsipkan).
 
 **Folder workspace per project** diperiksa sebelum disimpan: harus folder yang ada, bukan folder sistem (`/etc`, `/usr`, `/var/lib`, …), bukan folder `data/` aplikasi ini, dan bukan folder yang memuat sesi login Claude (`~/.claude`). Aturan deny QA (`Edit(//<workspace>/**)`) dan pagar perintah shell ikut memakai workspace project tugas itu, bukan satu folder global.
+
+### Papan temuan
+
+Buka **Hub → Report → Register temuan** (tingkat project) atau **Laporan → Temuan** di dalam satu tugas (temuan per tugas). Pilih **Papan** untuk melihat empat kolom atau **Daftar** untuk tampilan ringkas. Klik judul kartu untuk melihat bukti (termasuk cuplikan dari laporan tugas) dan mengubah status. Menyeret kartu membuka konfirmasi. Status Diperbaiki, Tidak diperbaiki, dan Bukan masalah memerlukan bukti atau alasan.
+
+- Klik ID untuk menyalinnya. Menu **•••** menyediakan salinan perintah seperti `Fix temuan F-128`, detail temuan, dan pilihan tugas tujuan.
+- **Kirim ke Kerja** menambahkan instruksi ke draf tugas terakhir di project yang sama, sambil mempertahankan teks dan lampirannya. Jika hanya ada satu tugas yang tersedia, aplikasi memilihnya. Jika tujuannya belum jelas, pilih tugas. Jika belum ada tugas, tinjau panel tugas baru. Pesan di draf baru dikirim setelah Anda menekan **Kirim**.
+- **Perbaiki** menyiapkan tugas Engineer. **Uji ulang** menyiapkan tugas QA. Centang beberapa kartu dalam satu kolom untuk mengerjakannya dalam satu tugas. Periksa agen, model, instruksi, dan URL uji sebelum membuat tugas.
+- Klik kode temuan dalam draf tab **Kerja** untuk membuka detail di register project.
+
+Jalankan `bun run check:kanban` untuk menguji alur di Chromium dengan data sementara tanpa panggilan model.
 
 ## Memori global
 
@@ -535,3 +550,7 @@ Hapus `data/` untuk mulai dari nol, termasuk login akun AI.
 ## Halaman demo
 
 `http://127.0.0.1:4320/demo` disajikan dari `demo/index.html` **di dalam workspace**, supaya alur lengkap bisa dicoba: QA menemukan bug → oper ke Engineer → Engineer memperbaiki di workspace → oper balik ke QA untuk uji ulang.
+
+## Struktur komponen frontend
+
+Lihat [struktur frontend](docs/frontend-structure.md) untuk pembagian komponen, hook, dan helper yang bisa dipakai ulang. Jalankan `bun run check:refactor` untuk typecheck, build, serta gate regresi logika dan interaksi browser yang terisolasi.

@@ -1,15 +1,4 @@
-import { Link, Navigate, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
-import {
-  ROLE_SHORT,
-  STATUS_LABEL,
-  type ProjectInfo,
-  type RoleId,
-  type RoleInfo,
-  type Settings as SettingsData,
-  type Slots,
-  type TaskListItem,
-  type TaskStatus,
-} from "./api.ts";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ActivePage } from "./components/ActivePage.tsx";
 import { InboxPage } from "./components/InboxPage.tsx";
 import { Memory } from "./components/Memory.tsx";
@@ -18,62 +7,12 @@ import { ProjectPage } from "./components/ProjectPage.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { TaskDetail } from "./components/TaskDetail.tsx";
 
-export const TABS = ["work", "live", "report", "docs", "notes", "diff", "settings"] as const;
-export type Tab = (typeof TABS)[number];
+export { TABS, ROLE_IDS, STATUSES, isTab, keepFilters, projectPath, taskPath, newTaskPath } from "./lib/paths.ts";
+export type { Tab } from "./lib/paths.ts";
+import { isTab, taskPath } from "./lib/paths.ts";
 
-export function isTab(value: string | undefined): value is Tab {
-  return TABS.includes(value as Tab);
-}
-
-export const ROLE_IDS = Object.keys(ROLE_SHORT) as RoleId[];
-export const STATUSES = Object.keys(STATUS_LABEL) as TaskStatus[];
-
-/**
- * Hanya filter daftar yang ikut berpindah halaman. `doc` sengaja ditinggal:
- * berkas lampiran milik satu tugas, tidak ada artinya di tugas lain.
- */
-export function keepFilters(search: URLSearchParams | string): string {
-  const source = new URLSearchParams(search);
-  const kept = new URLSearchParams();
-  for (const key of ["project", "role", "status"]) {
-    const value = source.get(key);
-    if (value) kept.set(key, value);
-  }
-  const text = kept.toString();
-  return text ? `?${text}` : "";
-}
-
-export function projectPath(id: string, search?: URLSearchParams | string): string {
-  return `/projects/${encodeURIComponent(id)}${search === undefined ? "" : keepFilters(search)}`;
-}
-
-export function taskPath(id: string, tab?: Tab, search?: URLSearchParams | string): string {
-  return `/tasks/${encodeURIComponent(id)}${tab ? `/${tab}` : ""}${search === undefined ? "" : keepFilters(search)}`;
-}
-
-export type AppContext = {
-  tasks: TaskListItem[];
-  /** Semua tugas lintas project (tidak tersaring) untuk Kotak Masuk & Sedang Berjalan. */
-  allTasks: TaskListItem[];
-  slots?: Slots;
-  tasksLoaded: boolean;
-  roles: RoleInfo[];
-  projects: ProjectInfo[];
-  /** URL uji bawaan dari `.env`; project boleh punya sendiri. */
-  targetUrl: string;
-  refreshKey: number;
-  refresh: () => void;
-  onSettingsSaved: (next: SettingsData) => void;
-};
-
-/** Chat tugas baru (`/tasks/new`), dengan filter yang sedang aktif. */
-export function newTaskPath(search?: URLSearchParams | string): string {
-  return `/tasks/new${search === undefined ? "" : keepFilters(search)}`;
-}
-
-export function useAppContext(): AppContext {
-  return useOutletContext<AppContext>();
-}
+export { useAppContext, type AppContext } from "./context.ts";
+import { useAppContext } from "./context.ts";
 
 /**
  * `/` → tugas teratas, dengan replace supaya Back tidak memantul ke sini lagi. Belum ada tugas: chat
@@ -125,7 +64,6 @@ export function TaskRoute() {
     <TaskDetail
       taskId={id}
       tab={tab ?? "work"}
-      tabInUrl={tab !== undefined}
       onTab={(next, replace) => navigate(taskPath(id, next, search), { replace })}
       roles={roles}
       targetUrlFor={targetUrlFor}
@@ -143,8 +81,8 @@ export function ProjectRoute() {
 }
 
 export function InboxRoute() {
-  const { allTasks, projects } = useAppContext();
-  return <InboxPage tasks={allTasks} projects={projects} />;
+  const { allTasks, projects, seenTasks } = useAppContext();
+  return <InboxPage tasks={allTasks} projects={projects} seenTasks={seenTasks} />;
 }
 
 export function ActiveRoute() {

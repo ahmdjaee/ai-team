@@ -1,8 +1,9 @@
+import { RoleLabel } from "./RoleLabel.tsx";
 import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ROLE_SHORT, api, type ProjectInfo, type Slots, type TaskListItem } from "../api.ts";
-import { ROLE_CODE, formatRelativeAge } from "../lib/sidebar.ts";
-import { taskPath } from "../routes.tsx";
+import { formatRelativeAge } from "../lib/sidebar.ts";
+import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
 import { ActivityIcon, ArrowUpRightIcon, LockIcon } from "./SidebarIcons.tsx";
 
@@ -80,9 +81,7 @@ export function ActivePage({
                       {project && <span className="font-medium text-accent-ink">{project.name}</span>}
                       {project && <span className="text-faint">·</span>}
                       <span className="font-mono text-muted">{task.id}</span>
-                      <span className="rounded bg-hover px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted">
-                        {ROLE_CODE[task.role]}
-                      </span>
+                      <RoleLabel role={task.role} badge className="font-mono text-[10px]" />
                       {task.live && (
                         <span className="inline-flex items-center gap-1 rounded bg-tag-red px-1.5 py-0.5 text-[10px] font-semibold text-tag-red-ink">
                           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-tag-red-ink" />
@@ -162,9 +161,7 @@ export function ActivePage({
                       className="flex flex-wrap items-center gap-2.5 rounded-lg border border-line bg-sunken px-3 py-2 text-xs"
                     >
                       <span className="font-mono text-muted">{task.id}</span>
-                      <span className="rounded bg-hover px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted">
-                        {ROLE_CODE[task.role]}
-                      </span>
+                      <RoleLabel role={task.role} badge className="font-mono text-[10px]" />
                       <button
                         type="button"
                         onClick={() => navigate(taskPath(task.id, undefined, search))}

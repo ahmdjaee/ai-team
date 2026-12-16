@@ -1,0 +1,33 @@
+# Struktur frontend
+
+Komponen halaman menyusun tampilan dan memegang alur data. Bagian yang dipakai lintas halaman berada di modul tersendiri agar halaman tidak saling mengimpor.
+
+| Lokasi | Tanggung jawab |
+| --- | --- |
+| `web/routes.tsx` | Adapter route ke halaman. |
+| `web/context.ts` | Tipe dan akses context aplikasi; tidak mengimpor halaman. |
+| `web/lib/paths.ts` | Pembentukan URL, tab, dan filter URL, tanpa komponen React. |
+| `web/hooks/useTaskReadState.ts` | Status baca, persistensi, pembersihan task terhapus, dan visibility listener. Dipakai App sebagai sumber data bersama sidebar dan inbox. |
+| `web/hooks/useBotChoice.ts` | Pilihan bot/mesin/model, reset saat penugasan berubah, dan kesiapan akun. |
+| `web/components/ChatComposer.tsx` | Input pesan, keyboard/mention, paste, drag/drop, dan lampiran; isi serta aksi kirim dikontrol pemanggil. |
+| `web/components/composer/` | Chip bot/model/URL, ikon, dan tipe input composer. Digunakan chat baru, thread, AskPanel, dan aksi temuan. |
+| `web/components/thread/` | Renderer pesan tersimpan/streaming, lampiran pesan, aktivitas, dan pemilih mode. Tidak mengelola draf atau pengiriman jaringan. |
+| `web/components/report/` | Baris temuan bersama, referensi tugas terhapus, galeri bukti, serta preferensi grid/list. |
+| `web/components/ConversationRow.tsx` | Tampilan percakapan dengan status baca dan callback navigasi dari pemanggil. |
+| `web/components/CopyImageButton.tsx` | Salin gambar dan umpan balik hasil, dipakai lampiran pesan dan galeri bukti. |
+| `web/components/RelativeTime.tsx` | Pembaruan label umur; timer tidak merender ulang seluruh daftar. |
+| `web/lib/composer.ts`, `engines.ts`, `finding-presentation.ts` | Format dan aturan presentasi bersama. |
+
+Komponen yang memiliki markup atau perilaku berbeda tidak dipaksa menjadi satu komponen dengan banyak parameter. Misalnya, baris sidebar yang padat tetap berbeda dari baris percakapan Kotak Masuk.
+
+Saat menambah tampilan, impor helper langsung dari `lib/` dan hook dari `hooks/`. Jangan mengimpor helper dari sebuah halaman. Pertahankan key pesan, batas memo, lifecycle effect, dan kontrak callback saat memindahkan komponen; hal ini memengaruhi streaming, scroll, draft, dan state form.
+
+## Pemeriksaan
+
+Jalankan `bun run check:refactor` untuk typecheck penuh, build produksi, 13 pemeriksaan logika/integrasi lokal, serta dua pemeriksaan interaksi browser (fixture komponen dan alur Kanban). Browser memakai fixture `scripts/fixtures/refactor.tsx`, port acak, serta mock jaringan; tidak menggunakan data atau akun produksi.
+
+Tes Kanban mencakup project dan tugas, filter, pilihan massal, perubahan status, serta pengiriman draf ke Kerja. Tes fixture komponen mencakup filter inbox, status baca dan balasan baru, Enter/Shift+Enter, mention bot, upload lampiran, pemilih mode, salin gambar, serta preferensi galeri setelah reload. Jalankan sendiri melalui `bun run check:refactor-ui`.
+
+Fixture TSX juga termasuk dalam `tsconfig.json`, sehingga data uji ikut diperiksa. Build produksi hanya memakai entry point `web/`; fixture tidak dibundel ke aplikasi.
+
+Gate ini tidak menjalankan model AI atau aplikasi desktop native. Alur backend dan integrasi desktop tidak diubah oleh refactor frontend ini.

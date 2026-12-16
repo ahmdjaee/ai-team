@@ -7,8 +7,9 @@ import { titler } from "../agent/titler.ts";
 import { ENGINE_LABEL, engineUsable } from "../engines/index.ts";
 import { BOUNDARY, live } from "../browser/live.ts";
 import { CONFIG } from "../config.ts";
-import { getDeleted } from "../deleted-tasks.ts";
+import { deletedRefs, getDeleted } from "../deleted-tasks.ts";
 import { evidenceOrigins } from "../evidence.ts";
+import { findingPrompt } from "../finding-prompt.ts";
 import { readRegister } from "../findings.ts";
 import { defaultProjectId, getProject, workspaceForProject } from "../projects.ts";
 import { reportRounds, verdictOf } from "../recap.ts";
@@ -32,6 +33,7 @@ import {
   hasNotes,
   isImageName,
   readDraft,
+  NOTES_MAX,
   readNotes,
   writeDraft,
   writeNotes,
@@ -278,6 +280,34 @@ tasksRouter.get("/tasks/:id/draft", (req, res) => {
     return;
   }
   res.json(readDraft(req.params.id));
+});
+
+// Baca dan tambahkan dalam satu giliran server agar draf beserta lampiran tetap utuh.
+tasksRouter.post("/tasks/:id/draft/findings", (req, res) => {
+  const task = getTask(req.params.id);
+  const { projectId, ids, status } = req.body ?? {};
+  if (!task || task.projectId !== projectId || task.status === "cancelled") {
+    res.status(409).json({ error: "Tugas tidak tersedia di project ini." });
+    return;
+  }
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string") ||
+      new Set(ids).size !== ids.length || (status !== "open" && status !== "needs_retest")) {
+    res.status(400).json({ error: "Pilihan temuan tidak valid." });
+    return;
+  }
+  const active = new Set(readRegister(projectId).findings.filter(f => !f.mergedInto && f.status === status).map(f => f.id));
+  if (ids.some(id => !active.has(id))) {
+    res.status(409).json({ error: "Temuan sudah berubah. Periksa lagi pilihan Anda." });
+    return;
+  }
+  const draft = readDraft(task.id);
+  const prompt = findingPrompt(ids, status === "needs_retest");
+  const text = draft.text.endsWith(prompt) ? draft.text : [draft.text, prompt].filter(Boolean).join("\n\n");
+  if (text.length > NOTES_MAX) {
+    res.status(400).json({ error: "Draf terlalu panjang. Ringkas draf atau pilih lebih sedikit temuan." });
+    return;
+  }
+  res.json(writeDraft(task.id, { ...draft, text }));
 });
 
 tasksRouter.put("/tasks/:id/draft", (req, res) => {
@@ -552,12 +582,17 @@ tasksRouter.get("/tasks/:id/report-view", (req, res) => {
   try {
     const report = readReport(task.id) ?? "";
     const rounds = reportRounds(report);
+    const findings = buildTaskFindings(task.id, report, readRegister(task.projectId));
+    const taskIds = [...findings.opened, ...findings.resolved].flatMap(({ finding }) =>
+      finding.occurrences.map((item) => item.taskId),
+    );
     res.json({
       hasReport: report.trim().length > 0,
       verdict: verdictOf(report) ?? null,
       rounds,
       evidence: evidenceOrigins({ rounds, assets: assetTimes(task.id), assignments: task.assignments }),
-      ...buildTaskFindings(task.id, report, readRegister(task.projectId)),
+      deletedTasks: deletedRefs(taskIds),
+      ...findings,
     });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });

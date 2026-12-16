@@ -70,6 +70,8 @@ export type TaskReportView = {
   rounds: import("../server/recap.ts").ReportRound[];
   /** Gambar bukti beserta putaran asalnya. */
   evidence: import("../server/evidence.ts").EvidenceItem[];
+  /** Tugas dihapus yang masih dirujuk kemunculan temuan tugas ini. */
+  deletedTasks?: Record<string, DeletedRef>;
   opened: import("../server/task-report.ts").TaskFinding[];
   resolved: import("../server/task-report.ts").TaskFinding[];
   unlinked: import("../server/task-report.ts").TaskUnlinkedFinding[];
@@ -249,6 +251,10 @@ export const api = {
   stopAsk: (id: string) => request<{ ok: true; stopped: boolean }>(`/api/tasks/${id}/ask/stop`, { method: "POST" }),
   saveTaskNotes: (id: string, text: string) =>
     request<{ text: string }>(`/api/tasks/${id}/notes`, { method: "PUT", body: JSON.stringify({ text }) }),
+  appendFindings: (taskId: string, projectId: string, ids: string[], status: string) =>
+    request<TaskDraft>(`/api/tasks/${encodeURIComponent(taskId)}/draft/findings`, {
+      method: "POST", body: JSON.stringify({ projectId, ids, status }),
+    }),
   taskDraft: (id: string) => request<TaskDraft>(`/api/tasks/${id}/draft`),
   /** Satu berkas, body mentah — bukan lewat `request` karena itu selalu memasang content-type JSON. */
   uploadAttachment: async (id: string, file: File) => {
@@ -346,11 +352,11 @@ export const api = {
   projectFindingsMarkdownUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/findings.md`,
   curate: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/curate`, { method: "POST" }),
   patchFinding: (id: string, fid: string, body: { status?: string; note?: string; verified?: boolean; mergeInto?: string }) =>
-    request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/findings/${encodeURIComponent(fid)}`, {
+    request<{ ok: true; finding: import("../server/findings.ts").Finding; logAt?: string }>(`/api/projects/${encodeURIComponent(id)}/findings/${encodeURIComponent(fid)}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-  revertCuration: (id: string, entry: { at: string; action?: string; target?: string }) =>
+  revertCuration: (id: string, entry: { at: string; action?: string; target?: string; updatedAt?: string }) =>
     request<{ ok: true; detail: string }>(`/api/projects/${encodeURIComponent(id)}/curation-log/revert`, {
       method: "POST",
       body: JSON.stringify(entry),
@@ -384,6 +390,20 @@ export const api = {
   saveMemory: (text: string) =>
     request<{ text: string }>("/api/memory", { method: "PUT", body: JSON.stringify({ text }) }),
 
+  diffSummary: (projectId?: string) =>
+    request<{
+      isRepo: boolean;
+      dir: string;
+      branch: string;
+      files: import("./lib/splitDiff.ts").DiffFileMeta[];
+      truncatedUntracked?: number;
+    }>(`/api/workspace/diff/summary${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`),
+  diffFile: (params: { projectId?: string; source: import("./lib/splitDiff.ts").DiffSource; path: string; oldPath?: string }) => {
+    const query = new URLSearchParams({ source: params.source, path: params.path });
+    if (params.projectId) query.set("project", params.projectId);
+    if (params.oldPath) query.set("oldPath", params.oldPath);
+    return request<{ entry: import("./lib/splitDiff.ts").DiffFileEntry | null }>(`/api/workspace/diff/file?${query.toString()}`);
+  },
   diff: (projectId?: string) =>
     request<{
       isRepo: boolean;

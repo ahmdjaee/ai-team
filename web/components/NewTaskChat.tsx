@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ProjectInfo, type RoleInfo } from "../api.ts";
-import {
-  ATTACHMENT_MAX_BYTES,
-  ComposerCard,
-  FolderIcon,
-  MAX_ATTACHMENTS,
-  ModelChip,
-  RoleChip,
-  UrlStrip,
-  attachmentName,
-  leadingMention,
-  useBotChoice,
-  type ComposerAttachment,
-} from "./ChatComposer.tsx";
+import { ATTACHMENT_MAX_BYTES, MAX_ATTACHMENTS, attachmentName, leadingMention } from "../lib/composer.ts";
+import { ComposerCard } from "./ChatComposer.tsx";
+import { FolderIcon } from "./composer/ComposerIcons.tsx";
+import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
+import { useBotChoice } from "../hooks/useBotChoice.ts";
+import { type ComposerAttachment } from "./composer/types.ts";
 import { SpinnerIcon } from "./ChatBits.tsx";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
 import { Combobox } from "./Combobox.tsx";

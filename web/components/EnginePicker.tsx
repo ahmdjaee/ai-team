@@ -1,23 +1,11 @@
-import type { EngineId, EngineInfo, ModelOption, RoleId, SettingsView } from "../api.ts";
+import type { EngineId, EngineInfo } from "../api.ts";
 import { Select } from "./Select.tsx";
 
 export { useEngines, usableEngine } from "../accounts.ts";
 
-export const ENGINE_SHORT: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini" };
-
+export { ENGINE_SHORT, botDefaultModel, modelName } from "../lib/engines.ts";
+import { ENGINE_SHORT, modelName } from "../lib/engines.ts";
 const ENGINE_IDS: EngineId[] = ["claude", "antigravity"];
-
-/** Model bawaan bot untuk mesin itu: Pengaturan → Bot, lalu `.env` (Claude); Gemini kosong = bawaan agy. */
-export function botDefaultModel(settings: SettingsView | undefined, role: RoleId, engine: EngineId): string | undefined {
-  if (!settings) return undefined;
-  return engine === "claude" ? (settings.claudeModels[role] ?? settings.defaults.claudeModels[role]) : settings.geminiModels[role];
-}
-
-/** Nama model untuk ditampilkan: nama dari daftar akun kalau ada, kalau tidak id-nya. */
-export function modelName(models: ModelOption[] | undefined, id: string | undefined): string | undefined {
-  if (!id) return undefined;
-  return models?.find((model) => model.id === id)?.name ?? id;
-}
 
 /**
  * Pilihan mesin + model untuk satu penugasan. Mesin tanpa akun siap tidak bisa dipilih; model

@@ -59,6 +59,15 @@ export function InboxIcon({ className = "h-3.5 w-3.5" }: { className?: string })
   );
 }
 
+export function BellIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </Svg>
+  );
+}
+
 export function ActivityIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <Svg className={className}>
@@ -76,9 +85,29 @@ export function BookIcon({ className = "h-3.5 w-3.5" }: { className?: string }) 
   );
 }
 
+export function GridIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </Svg>
+  );
+}
+
 export function FolderIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <Svg className={className}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+    </Svg>
+  );
+}
+
+export function FolderPlusIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M12 11v6M9 14h6" />
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
     </Svg>
   );
@@ -156,6 +185,22 @@ export function ArrowUpRightIcon({ className = "h-3 w-3" }: { className?: string
   return (
     <Svg className={className}>
       <path d="M7 17 17 7M7 7h10v10" />
+    </Svg>
+  );
+}
+
+export function ExpandIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+    </Svg>
+  );
+}
+
+export function CollapseIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
     </Svg>
   );
 }

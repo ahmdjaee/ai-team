@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import type { ProjectInfo, RoleId, Slots, TaskListItem, TaskStatus } from "../api.ts";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
@@ -7,18 +8,21 @@ import {
   SIDEBAR_MIN_WIDTH,
   clampSidebarWidth,
   type SidebarStatusTab,
+  type TaskSeenState,
 } from "../lib/sidebar.ts";
+import { projectPath } from "../lib/paths.ts";
 import { THEME_LABEL, type Theme } from "../theme.ts";
-import { Button, buttonClass } from "./Button.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import {
   ActivityIcon,
+  BellIcon,
   BookIcon,
   ContrastIcon,
   DoubleLeftIcon,
   DoubleRightIcon,
   FolderIcon,
-  InboxIcon,
+  FolderPlusIcon,
+  GridIcon,
   LockIcon,
   MoonIcon,
   PlusIcon,
@@ -26,7 +30,7 @@ import {
   SettingsIcon,
   SunIcon,
 } from "./SidebarIcons.tsx";
-import { TaskList } from "./TaskList.tsx";
+import { BotFilterSelect, TaskList } from "./TaskList.tsx";
 
 const SIDEBAR_WIDTH_KEY = "ai-team-sidebar-width";
 
@@ -86,13 +90,17 @@ function RailButton({
       aria-label={title}
       className={
         primary
-          ? buttonClass({ variant: "primary", size: "sm", className: "relative h-[34px] w-[34px] !p-0" })
+          ? `relative flex h-[34px] w-[34px] items-center justify-center rounded-lg border transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+              active
+                ? "border-line-strong bg-hover text-ink"
+                : "border-line-strong/80 bg-raised text-ink/90 hover:border-line-strong hover:bg-hover hover:text-ink"
+            }`
           : `relative flex h-[34px] w-[34px] items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${
               active ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
             }`
       }
     >
-      {active && !primary && (
+      {active && (
         <span className="absolute -left-[9px] top-1.5 h-5 w-[3px] rounded-full bg-accent" aria-hidden="true" />
       )}
       {children}
@@ -114,6 +122,7 @@ export function Sidebar({
   onToggleCollapse,
   pathname,
   selectedTaskId,
+  seenTasks,
   tasks,
   projects,
   activeProject,
@@ -125,7 +134,7 @@ export function Sidebar({
   slots,
   workspaceDir,
   theme,
-  attentionCount,
+  inboxUnreadCount,
   activeCount,
   newTaskBlocked,
   onNewTask,
@@ -142,6 +151,7 @@ export function Sidebar({
   onToggleCollapse: () => void;
   pathname: string;
   selectedTaskId?: string;
+  seenTasks: TaskSeenState;
   tasks: TaskListItem[];
   projects: ProjectInfo[];
   activeProject?: ProjectInfo;
@@ -153,7 +163,7 @@ export function Sidebar({
   slots?: Slots;
   workspaceDir: string;
   theme: Theme;
-  attentionCount: number;
+  inboxUnreadCount: number;
   activeCount: number;
   newTaskBlocked?: string;
   onNewTask: () => void;
@@ -211,7 +221,10 @@ export function Sidebar({
     setWidth(SIDEBAR_DEFAULT_WIDTH);
   };
 
+  const [search] = useSearchParams();
   const effectiveWorkspace = activeProject?.workspaceDir ?? workspaceDir;
+  const targetHub = projects.find((project) => project.id === filterProject) ?? hubProject;
+  const hubActive = pathname.startsWith("/projects/");
   const inUse = slots?.inUse ?? 0;
   const maxSlots = slots?.max ?? 0;
 
@@ -231,11 +244,12 @@ export function Sidebar({
 
           <RailButton
             onClick={onNewTask}
+            active={pathname === "/tasks/new"}
             disabled={Boolean(newTaskBlocked)}
             primary
             title={newTaskBlocked ?? "Tugas baru"}
           >
-            <PlusIcon className="h-3 w-3" />
+            <PlusIcon className="h-3.5 w-3.5" />
           </RailButton>
 
           <div className="my-0.5 h-px w-6 bg-line" aria-hidden="true" />
@@ -243,11 +257,11 @@ export function Sidebar({
           <RailButton
             onClick={() => onNavigatePage("/inbox")}
             active={pathname === "/inbox"}
-            badge={attentionCount}
+            badge={inboxUnreadCount}
             badgeTone="yellow"
-            title={attentionCount > 0 ? `Kotak Masuk (${attentionCount} perlu perhatian)` : "Kotak Masuk"}
+            title={inboxUnreadCount > 0 ? `Kotak Masuk (${inboxUnreadCount} belum dibaca)` : "Kotak Masuk"}
           >
-            <InboxIcon className="h-3.5 w-3.5" />
+            <BellIcon className="h-3.5 w-3.5" />
           </RailButton>
 
           <RailButton
@@ -299,77 +313,97 @@ export function Sidebar({
         </div>
       ) : (
         <>
-          {/* Baris atas 48px (sejajar header kanan): wordmark + ⌘P + tombol primary "+" + lipat */}
-          <div data-sidebar-topbar className="flex h-[49px] shrink-0 items-center gap-1.5 border-b border-line px-3">
-            <h1 className="text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
-            <div className="ml-auto flex items-center gap-1">
+          {/* Baris atas 49px (sejajar header kanan): wordmark + ikon cari, project baru, masuk (lonceng), lipat */}
+          <div data-sidebar-topbar className="flex h-[49px] shrink-0 items-center justify-between border-b border-line px-3.5">
+            <h1 className="shrink-0 text-[12.5px] font-semibold tracking-wider text-ink">AI TEAM</h1>
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={onOpenPalette}
                 title="Cari tugas, ganti project, atau aksi cepat (Ctrl+P)"
                 aria-label="Buka pencarian cepat"
-                className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-faint transition-colors hover:bg-hover hover:text-ink"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
               >
-                <SearchIcon className="h-3 w-3" />
-                <span className="font-mono text-[10.5px]">⌘P</span>
+                <SearchIcon className="h-3.5 w-3.5" />
               </button>
-              <Button
-                size="xs"
-                onClick={onNewTask}
-                disabled={Boolean(newTaskBlocked)}
-                title={newTaskBlocked ?? "Tugas baru"}
-                aria-label="Tugas baru"
-                className="!h-6 !w-6 !p-0"
+              <button
+                type="button"
+                onClick={onCreateProject}
+                title="Buat project baru"
+                aria-label="Buat project baru"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
               >
-                <PlusIcon className="h-3 w-3" />
-              </Button>
+                <FolderPlusIcon className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigatePage("/inbox")}
+                title={inboxUnreadCount > 0 ? `Kotak Masuk (${inboxUnreadCount} belum dibaca)` : "Kotak Masuk"}
+                aria-label={inboxUnreadCount > 0 ? `Kotak Masuk (${inboxUnreadCount} belum dibaca)` : "Kotak Masuk"}
+                className={`relative flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                  pathname === "/inbox" ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
+                }`}
+              >
+                <BellIcon className="h-3.5 w-3.5" />
+                {inboxUnreadCount > 0 && (
+                  <span
+                    className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-tag-green-ink ring-[1.5px] ring-panel"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={onToggleCollapse}
                 title="Lipat sidebar (Ctrl+B)"
                 aria-label="Lipat sidebar"
-                className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
               >
-                <DoubleLeftIcon className="h-3 w-3" />
+                <DoubleLeftIcon className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
 
-          {/* Navigasi global 1 baris ringkas: Masuk · Aktif · Memori */}
+          {/* Baris 1: Pemilih Project + Filter Bot + tombol Tugas baru (seragam h-30px) */}
+          <ProjectPicker
+            projects={projects}
+            value={filterProject}
+            onChange={onSelectProject}
+            onCreateProject={onCreateProject}
+            onNewTask={onNewTask}
+            newTaskBlocked={newTaskBlocked}
+            botFilter={<BotFilterSelect value={filterRole} onChange={onFilterRole} />}
+          />
+
+          {/* Baris 2: Navigasi 3 kolom ber-ikon (Aktif · Memori · Hub) */}
           <nav
             data-sidebar-nav
             aria-label="Navigasi utama"
-            className="grid shrink-0 grid-cols-3 gap-1 border-b border-line px-2 py-1.5"
+            className={`grid shrink-0 gap-1 border-b border-line px-2.5 pt-0.5 pb-2.5 ${
+              targetHub ? "grid-cols-3" : "grid-cols-2"
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => onNavigatePage("/inbox")}
-              title="Kotak Masuk"
-              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors ${
-                pathname === "/inbox" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
-              }`}
-            >
-              <span className="truncate">Masuk</span>
-              {attentionCount > 0 && (
-                <span className="shrink-0 font-mono text-[10.5px] font-medium tabular-nums text-tag-yellow-ink">
-                  {attentionCount > 99 ? "99+" : attentionCount}
-                </span>
-              )}
-            </button>
-
             <button
               type="button"
               onClick={() => onNavigatePage("/active")}
               title={activeCount > 0 ? `Sedang Berjalan (${activeCount} aktif)` : "Sedang Berjalan"}
-              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors ${
-                pathname === "/active" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+              className={`group flex h-[27px] min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[11.5px] leading-none transition-colors ${
+                pathname === "/active"
+                  ? "bg-hover font-medium text-ink"
+                  : "bg-hover/35 text-muted hover:bg-hover/70 hover:text-ink"
               }`}
             >
-              {activeCount > 0 && (
+              {activeCount > 0 ? (
                 <span data-active-dot className="relative flex h-2 w-2 shrink-0 items-center justify-center" aria-hidden="true">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-live-dot opacity-60" />
                   <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-live-dot" />
                 </span>
+              ) : (
+                <ActivityIcon
+                  className={`h-3 w-3 shrink-0 transition-colors ${
+                    pathname === "/active" ? "text-ink/80" : "text-faint group-hover:text-muted"
+                  }`}
+                />
               )}
               <span className="truncate">Aktif</span>
               {activeCount > 0 && (
@@ -383,36 +417,52 @@ export function Sidebar({
               type="button"
               onClick={() => onNavigatePage("/memory")}
               title="Memori Global"
-              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors ${
-                pathname === "/memory" ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+              className={`group flex h-[27px] min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[11.5px] leading-none transition-colors ${
+                pathname === "/memory"
+                  ? "bg-hover font-medium text-ink"
+                  : "bg-hover/35 text-muted hover:bg-hover/70 hover:text-ink"
               }`}
             >
+              <BookIcon
+                className={`h-3 w-3 shrink-0 transition-colors ${
+                  pathname === "/memory" ? "text-ink/80" : "text-faint group-hover:text-muted"
+                }`}
+              />
               <span className="truncate">Memori</span>
             </button>
+
+            {targetHub && (
+              <Link
+                to={projectPath(targetHub.id, search)}
+                title={`Buka Hub ${targetHub.name}`}
+                aria-label={`Buka Hub project ${targetHub.name}`}
+                className={`group flex h-[27px] min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[11.5px] leading-none transition-colors ${
+                  hubActive
+                    ? "bg-hover font-medium text-ink"
+                    : "bg-hover/35 text-muted hover:bg-hover/70 hover:text-ink"
+                }`}
+              >
+                <GridIcon
+                  className={`h-3 w-3 shrink-0 transition-colors ${
+                    hubActive ? "text-ink/80" : "text-faint group-hover:text-muted"
+                  }`}
+                />
+                <span className="truncate">Hub</span>
+              </Link>
+            )}
           </nav>
 
-          {/* Pemilih Project (Select + Hub · + Baru) */}
-          <ProjectPicker
-            projects={projects}
-            value={filterProject}
-            hubProject={hubProject}
-            hubActive={pathname.startsWith("/projects/")}
-            onChange={onSelectProject}
-            onCreate={onCreateProject}
-          />
-
-          {/* Daftar tugas terkelompok */}
+          {/* Daftar tugas */}
           <div className="min-h-0 flex-1">
             <TaskList
               tasks={tasks}
               projects={projects}
               showProject={!filterProject}
               selectedId={selectedTaskId}
-              filterRole={filterRole}
+              seenTasks={seenTasks}
               statusTab={statusTab}
               exactStatus={exactStatus}
               onSelect={onSelectTask}
-              onFilterRole={onFilterRole}
               onSelectStatusTab={onSelectStatusTab}
             />
           </div>
