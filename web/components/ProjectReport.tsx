@@ -249,12 +249,17 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
       {/* ---------- register ---------- */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-ink">Register temuan <span className="ml-1 rounded-md bg-hover px-2 py-0.5 text-xs">{active.length}</span></h2>
-          <div className="flex rounded-lg border border-line bg-panel p-0.5 text-sm">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+            Register temuan
+            <span className="rounded-md bg-hover px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted">
+              {active.length}
+            </span>
+          </h2>
+          <div className="flex rounded-lg border border-line bg-panel p-0.5 text-xs">
             {["Papan", "Daftar"].map(label => (
               <button key={label} aria-pressed={board === (label === "Papan")}
                 onClick={() => setBoard(label === "Papan")}
-                className="rounded-md px-3 py-1 text-muted hover:text-ink aria-pressed:bg-hover aria-pressed:font-medium aria-pressed:text-ink">{label}</button>
+                className="rounded-md px-2.5 py-1 font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-hover aria-pressed:text-ink">{label}</button>
             ))}
           </div>
         </div>

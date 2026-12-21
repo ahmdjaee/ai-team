@@ -44,10 +44,10 @@ const TAG = "shrink-0 rounded px-1.5 py-0.5 text-[11px]";
 function ReportBlocks({ blocks, taskId }: { blocks: TaskFinding["blocks"]; taskId: string }) {
   if (blocks.length === 0) return null;
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       {blocks.map((block, index) => (
-        <div key={`${block.heading}-${index}`} className="rounded-lg border border-line bg-page/60 p-2.5">
-          <p className="mb-1 text-xs font-medium text-faint">Dari laporan: {block.heading}</p>
+        <div key={`${block.heading}-${index}`} className="rounded-lg border border-line bg-raised/50 p-3.5">
+          <p className="mb-1.5 text-xs font-medium leading-snug text-muted">Dari laporan: {block.heading}</p>
           {block.body && <Markdown text={block.body} taskId={taskId} />}
         </div>
       ))}
@@ -478,16 +478,20 @@ export const TaskReport = memo(function TaskReport({
   const untraced = view.evidence.filter((item) => item.round === undefined);
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1 text-sm">
+    <div className="h-full overflow-y-auto px-6 py-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-line pb-2">
+        <div className="flex items-center gap-5 text-[13px]">
           {tabs.map(([value, label]) => (
             <button
               key={value}
               type="button"
               data-report-section={value}
               onClick={() => choose(value)}
-              className={`rounded-lg px-3 py-1.5 ${section === value ? "bg-hover text-ink" : "text-muted hover:bg-hover"}`}
+              className={`relative -mb-[9px] pb-2.5 font-medium transition-colors ${
+                section === value
+                  ? "text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-ink"
+                  : "text-muted hover:text-ink"
+              }`}
             >
               {label}
             </button>
@@ -499,12 +503,24 @@ export const TaskReport = memo(function TaskReport({
             download
             data-task-findings-download
             title="Unduh temuan tugas ini sebagai berkas Markdown, dibagi Temuan dan Resolved"
-            className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover"
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
           >
+            <svg
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="size-3 shrink-0"
+            >
+              <path d="M6 1.5v6.5M6 8 3.2 5.2M6 8l2.8-2.8M1.5 10.5h9" />
+            </svg>
             Download temuan
           </a>
           {section === "findings" && totalFindings > 0 && (
-            <div className="flex rounded-lg border border-line bg-panel p-0.5 text-sm">
+            <div className="flex rounded-lg border border-line bg-panel p-0.5 text-xs">
               {["Papan", "Daftar"].map((label) => (
                 <button
                   key={label}
@@ -515,7 +531,7 @@ export const TaskReport = memo(function TaskReport({
                     setBoard(nextBoard);
                     if (nextBoard && rawSection === "resolved") choose("findings");
                   }}
-                  className="rounded-md px-3 py-1 text-muted hover:text-ink aria-pressed:bg-hover aria-pressed:font-medium aria-pressed:text-ink"
+                  className="rounded-md px-2.5 py-1 font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-hover aria-pressed:text-ink"
                 >
                   {label}
                 </button>

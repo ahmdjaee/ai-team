@@ -13,13 +13,13 @@ export function TaskRef({ taskId, deleted, search }: { taskId: string; deleted: 
   const gone = deleted[taskId];
   if (!gone) {
     return (
-      <Link to={taskPath(taskId, "report", search)} className="shrink-0 font-mono text-accent hover:underline">
+      <Link to={taskPath(taskId, "report", search)} className="shrink-0 whitespace-nowrap font-mono text-accent-ink hover:underline">
         {taskId}
       </Link>
     );
   }
   return (
-    <span data-task-ref-deleted={taskId} title={`${gone.title} — dihapus ${stamp(gone.deletedAt)}`} className="inline-flex shrink-0 items-baseline gap-1">
+    <span data-task-ref-deleted={taskId} title={`${gone.title} — dihapus ${stamp(gone.deletedAt)}`} className="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap">
       <span className="font-mono text-faint line-through">{taskId}</span>
       <span className="rounded bg-hover px-1 text-[10px] text-muted">dihapus</span>
     </span>

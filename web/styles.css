@@ -62,6 +62,9 @@
   --code-ink: #24292f;
   --selection-bg: rgba(0, 95, 184, 0.22);
   --selection-ink: #1e1e1e;
+  --scrollbar-thumb: #b4b4b4;
+  --scrollbar-thumb-hover: #8a8a8a;
+  --scrollbar-track: rgba(0, 0, 0, 0.03);
   color-scheme: light;
 }
 
@@ -108,6 +111,9 @@
     --code-ink: #c8d0d8;
     --selection-bg: rgba(40, 122, 160, 0.36);
     --selection-ink: #eef4f8;
+    --scrollbar-thumb: #4b4b54;
+    --scrollbar-thumb-hover: #72727e;
+    --scrollbar-track: rgba(255, 255, 255, 0.03);
     color-scheme: dark;
   }
 }
@@ -154,6 +160,9 @@
   --code-ink: #c8d0d8;
   --selection-bg: rgba(40, 122, 160, 0.36);
   --selection-ink: #eef4f8;
+  --scrollbar-thumb: #4b4b54;
+  --scrollbar-thumb-hover: #72727e;
+  --scrollbar-track: rgba(255, 255, 255, 0.03);
   color-scheme: dark;
 }
 
@@ -219,10 +228,36 @@ body {
   color: var(--selection-ink);
 }
 
-/* Scrollbar ikut tenang seperti Notion */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+/* Scrollbar rapi namun tetap jelas terlihat di mode gelap OLED & desktop WebKitGTK/Chromium */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
 }
 
 .markdown h1 { @apply mt-6 mb-3 text-xl font-semibold text-ink; }
