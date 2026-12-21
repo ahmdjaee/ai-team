@@ -26,7 +26,7 @@ import {
 } from "../api.ts";
 import { threadItems, type BotBlock, type ThreadItem } from "../thread-items.ts";
 import type { Streaming } from "../useTaskThread.ts";
-import { QuestionCard } from "./Cards.tsx";
+import { ApprovalCard, QuestionCard } from "./Cards.tsx";
 import { ThinkingBlock } from "./ChatBits.tsx";
 import {
   ATTACHMENT_MAX_BYTES,
@@ -509,9 +509,10 @@ export function TaskThread({
 
   const busy = status === "working" || status === "starting" || status === "waiting";
   const model = useMemo(() => threadItems(events, { active: busy }), [events, busy]);
-  // Pertanyaan aktif dipisahkan dari alur chat agar tampil sebagai kartu mengambang di atas kotak chat.
-  const { visibleItems, pendingQuestions } = useMemo(() => {
-    const questions: Extract<BotBlock, { kind: "question" }>[] = [];
+  // Permintaan keputusan aktif (persetujuan & pertanyaan) dipisahkan dari alur chat agar tampil
+  // sebagai kartu netral mengambang di atas kotak chat.
+  const { visibleItems, pendingDecisions } = useMemo(() => {
+    const decisions: Extract<BotBlock, { kind: "approval" | "question" }>[] = [];
     const items: ThreadItem[] = [];
     for (const item of model.items) {
       if (item.kind !== "bot") {
@@ -520,13 +521,14 @@ export function TaskThread({
       }
       const blocks: BotBlock[] = [];
       for (const block of item.blocks) {
-        if (block.kind === "question") questions.push(block);
+        if (block.kind === "approval" || block.kind === "question") decisions.push(block);
         else blocks.push(block);
       }
       if (blocks.length > 0) items.push({ ...item, blocks });
     }
-    return { visibleItems: items, pendingQuestions: questions };
+    return { visibleItems: items, pendingDecisions: decisions };
   }, [model]);
+  const waitingInThread = status === "waiting" && pendingDecisions.length === 0;
   // Baris dibentuk ulang hanya saat daftar event berubah — bukan saat token streaming datang.
   const rendered = useMemo(() => visibleItems.map((item) => renderItem(item, taskId)), [visibleItems, taskId]);
 
@@ -710,16 +712,16 @@ export function TaskThread({
           </p>
         )}
 
-        {!atBottom && (hasNew || (status === "waiting" && pendingQuestions.length === 0)) && (
+        {!atBottom && (hasNew || waitingInThread) && (
           <button
             onClick={() => jumpToBottom()}
             className={`absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border px-3 py-1.5 text-xs shadow-lg ${
-              status === "waiting"
+              waitingInThread
                 ? "border-line bg-tag-yellow text-tag-yellow-ink"
                 : "border-line bg-raised text-ink hover:bg-hover"
             }`}
           >
-            {status === "waiting" ? "Menunggu keputusan Anda ↓" : "Pesan baru ↓"}
+            {waitingInThread ? "Menunggu keputusan Anda ↓" : "Pesan baru ↓"}
           </button>
         )}
 
@@ -750,11 +752,15 @@ export function TaskThread({
 
       <div className="px-6 pb-4 pt-2">
         <div className="mx-auto w-full max-w-4xl">
-        {pendingQuestions.length > 0 && (
+        {pendingDecisions.length > 0 && (
           <div className="mb-2.5 space-y-2">
-            {pendingQuestions.map((block) => (
-              <QuestionCard key={block.key} event={block.event} />
-            ))}
+            {pendingDecisions.map((block) =>
+              block.kind === "approval" ? (
+                <ApprovalCard key={block.key} event={block.event} />
+              ) : (
+                <QuestionCard key={block.key} event={block.event} />
+              ),
+            )}
           </div>
         )}
         {task.suggestedNext && (

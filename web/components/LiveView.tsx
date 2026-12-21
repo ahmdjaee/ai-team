@@ -31,6 +31,16 @@ function useDocumentHidden(): boolean {
   return hidden;
 }
 
+const FOCUS_RECONNECT_GRACE_MS = 1_000;
+const BROWSER_RETRY_MS = 1_000;
+
+/** Gambar dianggap belum/gagal tampil kalau belum punya `src` atau gagal didekode (`naturalWidth === 0`). */
+export function isLiveImageBroken(
+  element: Pick<HTMLImageElement, "src" | "complete" | "naturalWidth"> | null,
+): boolean {
+  return !element || !element.src || !element.complete || element.naturalWidth === 0;
+}
+
 /**
  * Tab Live. Keadaannya (`live`) didorong server lewat WebSocket — tidak ada polling. Gambarnya
  * aliran MJPEG biasa di <img> (hingga 60 fps; di aplikasi desktop dibaca lewat fetch, lihat
@@ -50,13 +60,18 @@ export const LiveView = memo(function LiveView({
   const [fullscreen, toggleFullscreen] = useFullscreen();
   const hidden = useDocumentHidden();
   const connected = showStream && !hidden;
-  // Dipakai untuk memaksa <img> menyambung ulang setelah sesi baru dimulai atau tab terlihat lagi.
-  const [streamKey, setStreamKey] = useState(() => Date.now());
-  const wasConnected = useRef(connected);
-  useEffect(() => {
-    if (connected && !wasConnected.current) setStreamKey(Date.now());
-    wasConnected.current = connected;
-  }, [connected]);
+  // Naikkan kunci secara sinkron saat transisi `false -> true` supaya tidak terjadi double-mount /
+  // double-fetch ke server ketika jendela aplikasi dibuka kembali dari tray.
+  const [prevConnected, setPrevConnected] = useState(connected);
+  const [streamKey, setStreamKey] = useState(1);
+  if (connected !== prevConnected) {
+    setPrevConnected(connected);
+    if (connected) setStreamKey((key) => key + 1);
+  }
+
+  const streamId = `${taskId}:${streamKey}`;
+  const [readyStream, setReadyStream] = useState<string>();
+  const frameReady = connected && readyStream === streamId;
 
   // Ambil alih: `mine` = tab ini yang memintanya. Kendali sungguhan dipegang server (per sambungan),
   // jadi begitu server melaporkan tidak ada yang memegang, tanda lokal ikut padam.
@@ -89,21 +104,63 @@ export const LiveView = memo(function LiveView({
 
   const streamUrl = `/api/tasks/${encodeURIComponent(taskId)}/live?t=${streamKey}`;
   const image = useRef<HTMLImageElement>(null);
+  const startedAt = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   useEffect(() => {
+    if (retryTimer.current) {
+      clearTimeout(retryTimer.current);
+      retryTimer.current = undefined;
+    }
     const element = image.current;
+    if (!connected) return;
+    startedAt.current = Date.now();
     if (isDesktop) {
       // WebKitGTK tidak pernah menutup aliran multipart di <img>; di aplikasi desktop alirannya
       // dibaca lewat fetch supaya bisa diputus dengan pasti.
-      if (!element || !connected) return;
+      if (!element) return;
       const abort = new AbortController();
-      void playMjpeg(`${streamUrl}&raw=1`, element, abort.signal);
+      void playMjpeg(`${streamUrl}&raw=1`, element, abort.signal, {
+        onFrame: () => setReadyStream(streamId),
+      });
       return () => abort.abort();
     }
     // Chrome tidak selalu memutus aliran multipart saat <img> dilepas dari DOM; src kosong memaksanya.
     return () => {
+      if (retryTimer.current) {
+        clearTimeout(retryTimer.current);
+        retryTimer.current = undefined;
+      }
       if (element) element.src = "";
     };
-  }, [streamUrl, connected]);
+  }, [streamUrl, streamId, connected]);
+
+  // Di WebKitGTK (terutama Wayland), menyembunyikan lalu menampilkan jendela kadang tidak memicu
+  // `visibilitychange` atau membuat permukaan <img> kosong; cek ulang saat jendela kembali fokus.
+  useEffect(() => {
+    if (!connected) return;
+    const recoverIfBroken = () => {
+      if (document.hidden) return;
+      if (Date.now() - startedAt.current < FOCUS_RECONNECT_GRACE_MS) return;
+      if (isLiveImageBroken(image.current)) {
+        setStreamKey((key) => key + 1);
+      }
+    };
+    window.addEventListener("focus", recoverIfBroken);
+    window.addEventListener("pageshow", recoverIfBroken);
+    return () => {
+      window.removeEventListener("focus", recoverIfBroken);
+      window.removeEventListener("pageshow", recoverIfBroken);
+    };
+  }, [connected]);
+
+  const scheduleBrowserReconnect = () => {
+    if (isDesktop || retryTimer.current) return;
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = undefined;
+      setStreamKey((key) => key + 1);
+    }, BROWSER_RETRY_MS);
+  };
 
   return (
     <div
@@ -172,11 +229,18 @@ export const LiveView = memo(function LiveView({
             <>
               <img
                 ref={image}
-                key={streamKey}
+                key={streamId}
                 src={isDesktop ? undefined : streamUrl}
                 alt="Tampilan browser bot secara langsung"
-                className="h-full w-full object-contain"
+                onLoad={isDesktop ? undefined : () => setReadyStream(streamId)}
+                onError={isDesktop ? undefined : scheduleBrowserReconnect}
+                className={`h-full w-full object-contain ${frameReady ? "" : "opacity-0"}`}
               />
+              {!frameReady && (
+                <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-xs text-faint">
+                  Menyambungkan tampilan live…
+                </div>
+              )}
               {live.active &&
                 (controlling && live.viewport ? (
                   <LiveControl taskId={taskId} viewport={live.viewport} />
