@@ -159,10 +159,15 @@ expect("ACCEPTS_EDITS memuat Reviewer (report.md tanpa kartu di Gemini)", ACCEPT
 
 // Daftar role di web tidak ditangkap typecheck, jadi diperiksa dari sumbernya.
 const webSource = (path: string) => readFileSync(new URL(`../web/${path}`, import.meta.url), "utf8");
-// ROLE_SHORT dan ROLE_AVATAR bertipe Record<RoleId, …> (dijaga typecheck); daftar lain harus diturunkan dari ROLE_SHORT.
+// ROLE_SHORT, ROLE_CODE, dan ROLE_TONE bertipe Record<RoleId, …> (dijaga typecheck); daftar lain harus diturunkan dari ROLE_SHORT.
 expect("ROLE_SHORT web memuat Reviewer", /reviewer: "Reviewer"/.test(webSource("api.ts")), true);
-expect("avatar Reviewer RV ungu", /reviewer: \{ initials: "RV", tone: "bg-tag-purple text-tag-purple-ink" \}/.test(webSource("components/ChatComposer.tsx")), true);
-expect("ROLE_IDS web diturunkan dari ROLE_SHORT", /ROLE_IDS = Object\.keys\(ROLE_SHORT\)/.test(webSource("routes.tsx")), true);
+expect(
+  "avatar Reviewer RV ungu",
+  /reviewer: "RV"/.test(webSource("lib/sidebar.ts")) &&
+    /reviewer: \{ ink: "text-tag-purple-ink", surface: "bg-tag-purple" \}/.test(webSource("lib/role-presentation.ts")),
+  true,
+);
+expect("ROLE_IDS web diturunkan dari ROLE_SHORT", /ROLE_IDS = Object\.keys\(ROLE_SHORT\)/.test(webSource("lib/paths.ts")), true);
 expect("filter daftar tugas diturunkan dari ROLE_SHORT", /Object\.entries\(ROLE_SHORT\)/.test(webSource("components/TaskList.tsx")), true);
 expect("label operan di thread memakai ROLE_SHORT", !/ROLE_LABEL/.test(webSource("components/TaskThread.tsx")), true);
 const styles = webSource("styles.css");

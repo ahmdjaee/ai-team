@@ -1,6 +1,6 @@
 /** Uji pemecah diff, parser Unified/Split, word-diff, tokenizer, dan endpoint diff lazy: bun run check:diff */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -218,15 +218,24 @@ try {
   execFileSync("git", ["-C", repo, "config", "user.name", "Tester"]);
   writeFileSync(join(repo, "hello.ts"), "export const x = 1;\nexport const y = 2;\n");
   writeFileSync(join(repo, "old name.ts"), "export const renamed = true;\n");
+  mkdirSync(join(repo, "apps/web/src"), { recursive: true });
+  writeFileSync(join(repo, "apps/web/src/page.ts"), "export const page = 1;\n");
+  writeFileSync(join(repo, "apps/web/src/[ID].tsx"), "export const bracket = 1;\n");
+  writeFileSync(join(repo, "apps/web/src/D.tsx"), "export const letterD = 1;\n");
   execFileSync("git", ["-C", repo, "add", "."]);
   execFileSync("git", ["-C", repo, "commit", "-q", "-m", "init"]);
 
-  // Buat perubahan: unstaged, staged rename, untracked teks, untracked biner.
+  // Buat perubahan: unstaged, staged rename, untracked teks, untracked biner, subfolder monorepo & nama file ber-bracket.
   writeFileSync(join(repo, "hello.ts"), "export const x = 42;\nexport const y = 2;\n");
   execFileSync("git", ["-C", repo, "mv", "old name.ts", "new name.ts"]);
+  writeFileSync(join(repo, "apps/web/src/page.ts"), "export const page = 99;\n");
+  writeFileSync(join(repo, "apps/web/src/[ID].tsx"), "export const bracket = 2;\n");
+  writeFileSync(join(repo, "apps/web/src/D.tsx"), "export const letterD = 2;\n");
   writeFileSync(join(repo, "fresh.php"), "<?php\n$a = 1;\n");
   writeFileSync(join(repo, "pic.bin"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
 
+  const { createProject } = await import("../server/projects.ts");
+  createProject({ id: "sub-web", name: "Sub Web", workspaceDir: join(repo, "apps/web") });
   const { parseGitSummary, safeRepoFile, workspaceRouter } = await import("../server/routes/workspace.ts");
   CASES.push([
     "safeRepoFile menolak path traversal & path absolut",
@@ -281,6 +290,27 @@ try {
 
     const badRes = await fetch(`${base}/api/workspace/diff/file?source=unstaged&path=../secret.txt`);
     CASES.push(["GET /api/workspace/diff/file menolak path traversal (400)", badRes.status === 400]);
+
+    const subFileRes = await fetch(
+      `${base}/api/workspace/diff/file?project=sub-web&source=unstaged&path=${encodeURIComponent("apps/web/src/page.ts")}`,
+    );
+    const subFileJson = (await subFileRes.json()) as { entry: DiffFileEntry | null };
+    CASES.push([
+      "GET /api/workspace/diff/file mendukung workspace subfolder monorepo",
+      subFileRes.status === 200 && Boolean(subFileJson.entry?.hunks[0]?.includes("+export const page = 99;")),
+    ]);
+
+    const literalRes = await fetch(
+      `${base}/api/workspace/diff/file?project=sub-web&source=unstaged&path=${encodeURIComponent("apps/web/src/[ID].tsx")}`,
+    );
+    const literalJson = (await literalRes.json()) as { entry: DiffFileEntry | null };
+    CASES.push([
+      "GET /api/workspace/diff/file membaca path [ID].tsx secara literal, bukan pola glob",
+      literalRes.status === 200 &&
+        literalJson.entry?.path === "apps/web/src/[ID].tsx" &&
+        Boolean(literalJson.entry?.hunks[0]?.includes("+export const bracket = 2;")) &&
+        !literalJson.entry?.hunks[0]?.includes("letterD"),
+    ]);
   } finally {
     server.close();
   }

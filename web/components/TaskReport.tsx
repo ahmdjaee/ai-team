@@ -351,7 +351,7 @@ function TaskFindingsSection({
       {undo && (
         <div
           role="status"
-          className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-xl border border-line-strong bg-raised px-5 py-3 text-sm text-ink shadow-xl"
+          className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-xl border border-line-strong bg-raised px-5 py-3 text-sm text-ink shadow-xl"
         >
           {undo.finding.id} · {STATUS_LABEL[undo.finding.status]}
           <button

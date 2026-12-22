@@ -328,7 +328,7 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
       </section>
 
       {moved && undo && (
-        <div role="status" className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-xl border border-line-strong bg-raised px-5 py-3 text-sm text-ink shadow-xl">
+        <div role="status" className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-xl border border-line-strong bg-raised px-5 py-3 text-sm text-ink shadow-xl">
           {moved.id} · {STATUS_LABEL[moved.status]}
           <button className="font-medium text-accent-ink hover:underline" onClick={() => {
             setMoved(undefined);

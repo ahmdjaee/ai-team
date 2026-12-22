@@ -54,6 +54,7 @@ type SummaryData = Awaited<ReturnType<typeof api.diffSummary>>;
 
 export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
   const [summary, setSummary] = useState<SummaryData>();
+  const [summaryError, setSummaryError] = useState<string>();
   const [tick, setTick] = useState(0);
   const [mode, setMode] = useState<Mode>(readMode);
   const [fullscreen, toggleFullscreen] = useFullscreen();
@@ -73,6 +74,7 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
     const gen = ++genRef.current;
     inFlightRef.current.clear();
     setSummary(undefined);
+    setSummaryError(undefined);
     setCache(new Map());
     setLoadingKeys(new Set());
     setErrors({});
@@ -82,7 +84,9 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
       .then((next) => {
         if (genRef.current === gen) setSummary(next);
       })
-      .catch(() => undefined);
+      .catch((cause: Error) => {
+        if (genRef.current === gen) setSummaryError(cause.message || "Gagal memuat ringkasan perubahan.");
+      });
   }, [tick, projectId]);
 
   useEffect(() => {
@@ -93,7 +97,7 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
     return () => observer.disconnect();
   }, []);
 
-  const allFiles = summary?.files ?? [];
+  const allFiles = useMemo(() => summary?.files ?? [], [summary]);
   const needle = query.trim().toLowerCase();
   const files = useMemo<DiffFileMeta[]>(
     () => (needle ? allFiles.filter((file) => file.path.toLowerCase().includes(needle)) : allFiles),
@@ -181,7 +185,37 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
     if (entry) requestAnimationFrame(() => document.getElementById(cardId(entry))?.scrollIntoView({ block: "start" }));
   };
 
-  if (!summary) return <p className="p-6 text-sm text-faint">Memuat…</p>;
+  if (summaryError) {
+    return (
+      <div
+        data-fullscreen={fullscreen ? "true" : undefined}
+        className={fullscreen ? "fixed inset-0 z-40 flex flex-col bg-page p-6" : "p-6"}
+      >
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-line bg-panel px-4 py-7 text-center">
+          <p className="text-sm font-semibold text-ink">Gagal memuat perubahan workspace</p>
+          <p className="max-w-md text-xs text-muted">{summaryError}</p>
+          <button
+            type="button"
+            onClick={() => setTick((v) => v + 1)}
+            className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium text-ink hover:bg-hover"
+          >
+            Coba lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!summary) {
+    return (
+      <div
+        data-fullscreen={fullscreen ? "true" : undefined}
+        className={fullscreen ? "fixed inset-0 z-40 bg-page" : undefined}
+      >
+        <p className="p-6 text-sm text-faint">Memuat…</p>
+      </div>
+    );
+  }
 
   const activeKey = active ?? files[0]?.key;
 

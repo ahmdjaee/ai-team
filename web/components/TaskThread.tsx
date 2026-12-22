@@ -753,7 +753,7 @@ export function TaskThread({
       <div className="px-6 pb-4 pt-2">
         <div className="mx-auto w-full max-w-4xl">
         {pendingDecisions.length > 0 && (
-          <div className="mb-2.5 space-y-2">
+          <div className="mb-2.5 max-h-[55vh] space-y-2 overflow-y-auto">
             {pendingDecisions.map((block) =>
               block.kind === "approval" ? (
                 <ApprovalCard key={block.key} event={block.event} />

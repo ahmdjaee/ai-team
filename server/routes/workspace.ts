@@ -235,8 +235,8 @@ workspaceRouter.get("/workspace/diff/file", async (req, res) => {
   }
 
   const args = source === "staged" ? ["diff", "--staged", "-M", "--"] : ["diff", "-M", "--"];
-  if (oldPath) args.push(oldPath);
-  args.push(path);
+  if (oldPath) args.push(`:(top,literal)${oldPath}`);
+  args.push(`:(top,literal)${path}`);
   try {
     const { stdout } = await run("git", ["-C", dir, ...args], {
       maxBuffer: FILE_DIFF_MAX_BYTES * 2,
