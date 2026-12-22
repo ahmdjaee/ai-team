@@ -40,26 +40,35 @@ function fakeLock() {
 
 let counter = 0;
 /** Runner di tengah turn yang memegang satu slot (dan kunci, kalau diberi), tanpa proses Claude sungguhan. */
-async function setup(size = 1, options: { lock?: ReturnType<typeof fakeLock> } = {}) {
+async function setup(
+  size = 1,
+  options: { lock?: ReturnType<typeof fakeLock>; role?: "engineer" | "devops"; mode?: "ask" | "auto" | "readonly" } = {},
+) {
   const taskId = `T-${++counter}`;
   const slots = new Semaphore(size);
   const events: Array<Record<string, unknown>> = [];
   const unsubscribe = bus.subscribe(taskId, (event) => events.push(event as never));
   const lock = options.lock;
-  const runner = new TaskRunner(taskId, "engineer", {
-    acquire: () => slots.acquire(),
-    ...(lock ? { lockWorkspace: () => lock.acquire() } : {}),
-    onStatus: () => undefined,
-    onSession: () => undefined,
-    onTurnEnd: () => undefined,
-    onIdleShutdown: () => undefined,
-    onContext: () => undefined,
-  }) as never as Record<string, any>;
+  const runner = new TaskRunner(
+    taskId,
+    options.role ?? "engineer",
+    {
+      acquire: () => slots.acquire(),
+      ...(lock ? { lockWorkspace: () => lock.acquire() } : {}),
+      onStatus: () => undefined,
+      onSession: () => undefined,
+      onTurnEnd: () => undefined,
+      onIdleShutdown: () => undefined,
+      onContext: () => undefined,
+    },
+    undefined,
+    options.mode ?? "ask",
+  ) as never as Record<string, any>;
   runner.busy = true;
   if (lock) runner.lockRelease = await lock.acquire();
   runner.release = await slots.acquire();
-  const ask = (tool = "Bash", signal = new AbortController().signal) =>
-    runner.handlePermission(tool, { command: tool }, { signal, suggestions: [] }) as Promise<{ behavior: string }>;
+  const ask = (tool = "Bash", signal = new AbortController().signal, command = tool) =>
+    runner.handlePermission(tool, { command }, { signal, suggestions: [] }) as Promise<{ behavior: string }>;
   const open = () => events.filter((event) => event.type === "approval").map((event) => String(event.approvalId));
   const resolved = () => events.filter((event) => event.type === "approval_resolved").map((event) => String(event.approvalId));
   return { runner, slots, ask, open, resolved, unsubscribe };
@@ -247,6 +256,49 @@ async function setup(size = 1, options: { lock?: ReturnType<typeof fakeLock> } =
   const same = mergeEvents(liveFirst, [note(4), request(5), request(0)]);
   check("muat ulang jendela yang sama tidak mengubah apa pun", same === liveFirst);
   check("event ephemeral tidak masuk", mergeEvents([], [{ ...base, seq: 0, type: "status", status: "idle" } as never]).length === 0);
+}
+
+{
+  // DevOps: SSH read-only langsung diizinkan di mode ask tanpa kartu; SSH mutating, readonly mode,
+  // dan role selain DevOps tetap membuka kartu persetujuan.
+  const devops = await setup(1, { role: "devops", mode: "ask" });
+  const ro = await devops.ask("Bash", new AbortController().signal, "ssh prod 'systemctl status nginx && docker ps'");
+  check("DevOps Claude: SSH read-only lolos tanpa kartu", ro.behavior === "allow" && devops.open().length === 0, { ro, open: devops.open() });
+
+  const mutating = devops.ask("Bash", new AbortController().signal, "ssh prod 'systemctl restart nginx'");
+  await tick();
+  check("DevOps Claude: SSH mutating tetap memunculkan kartu", devops.open().length === 1, devops.open());
+  devops.runner.resolveRequest(devops.open()[0], { decision: "deny" });
+  await mutating;
+
+  const touch = devops.ask("Bash", new AbortController().signal, "ssh prod 'touch /tmp/test'");
+  await tick();
+  check("DevOps Claude: SSH non-readonly (touch) tetap memunculkan kartu", devops.open().length === 2, devops.open());
+  devops.runner.resolveRequest(devops.open()[1], { decision: "deny" });
+  await touch;
+  devops.runner.finishTurn("success", false);
+  await devops.runner.close();
+  devops.unsubscribe();
+
+  const devopsReadonly = await setup(1, { role: "devops", mode: "readonly" });
+  const roBlocked = devopsReadonly.ask("Bash", new AbortController().signal, "ssh prod 'ls'");
+  await tick();
+  check("DevOps Claude mode readonly: SSH tidak auto-allow", devopsReadonly.open().length === 1, devopsReadonly.open());
+  devopsReadonly.runner.resolveRequest(devopsReadonly.open()[0], { decision: "deny" });
+  await roBlocked;
+  devopsReadonly.runner.finishTurn("success", false);
+  await devopsReadonly.runner.close();
+  devopsReadonly.unsubscribe();
+
+  const eng = await setup(1, { role: "engineer", mode: "ask" });
+  const engSsh = eng.ask("Bash", new AbortController().signal, "ssh prod 'ls'");
+  await tick();
+  check("Engineer Claude: SSH read-only tetap memunculkan kartu", eng.open().length === 1, eng.open());
+  eng.runner.resolveRequest(eng.open()[0], { decision: "deny" });
+  await engSsh;
+  eng.runner.finishTurn("success", false);
+  await eng.runner.close();
+  eng.unsubscribe();
 }
 
 rmSync(sandbox, { recursive: true, force: true });

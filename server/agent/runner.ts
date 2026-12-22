@@ -16,12 +16,14 @@ import { CONFIG } from "../config.ts";
 import { effortFor, modelFor } from "../settings.ts";
 import { contextBlock, workspaceForTask } from "../context.ts";
 import { ARTIFACT_TOOLS, ROLES, permissionsFor, resolvePermissionMode } from "../roles.ts";
+import { isReadOnlySshAllowed } from "../ssh-readonly.ts";
+import { matchBashRules } from "../engines/antigravity/rules.ts";
 import { createTeamServer } from "../team/mcp.ts";
 import type { AskQuestion, AutonomyMode, ContextUsage, RoleId, UiEvent, WorkerStatus } from "../types.ts";
 import { bus } from "./bus.ts";
 import { THINKING, resultMeta, toUiEvents, type ResultMeta } from "./events.ts";
 import { type AgentRunner, withAttachments } from "./runner-api.ts";
-import { guardHooks } from "./guard.ts";
+import { commandVerdict, guardHooks } from "./guard.ts";
 
 /** Selama turn berjalan, indikator konteks cukup diperbarui sesekali. */
 const CONTEXT_REFRESH_MS = 15_000;
@@ -766,6 +768,23 @@ export class TaskRunner implements AgentRunner {
       this.emit({ type: "question_resolved", questionId, answers });
       if (!(await this.resumeAfterDecision())) return { behavior: "deny", message: "Dibatalkan oleh owner." };
       return { behavior: "allow", updatedInput: { questions, answers } };
+    }
+
+    // DevOps (kecuali mode Hanya baca): `ssh host '<perintah read-only>'` tidak perlu memunculkan
+    // kartu persetujuan setiap kali, selama lulus pagar keras, tidak melanggar deny, dan semua
+    // perintah jarak jauhnya murni read-only.
+    if (toolName === "Bash" && this.role === "devops" && this.mode !== "readonly") {
+      const command = typeof input.command === "string" ? input.command : "";
+      const workspaceDir = this.queryDir ?? workspaceForTask(this.taskId);
+      const permissions = permissionsFor(this.role, workspaceDir);
+      if (
+        command &&
+        commandVerdict(this.taskId, this.role, command).decision === "pass" &&
+        !matchBashRules(permissions.deny, command, "some") &&
+        isReadOnlySshAllowed(command, permissions)
+      ) {
+        return { behavior: "allow", updatedInput: input };
+      }
     }
 
     const approvalId = randomUUID();

@@ -4,6 +4,7 @@ import { CONFIG } from "../server/config.ts";
 import { ANTIGRAVITY_CODE_DIR, PERSONAL_GEMINI_DIR } from "../server/protected.ts";
 import { findingHeads, reportRounds, summaryOf, verdictOf } from "../server/recap.ts";
 import { ARTIFACT_TOOLS, DENY_ALWAYS, ROLES, ROLE_IDS, permissionsFor, resolvePermissionMode } from "../server/roles.ts";
+import { isReadOnlySshAllowed } from "../server/ssh-readonly.ts";
 import { commandVerdict } from "../server/agent/guard.ts";
 import { ACCEPTS_EDITS } from "../server/engines/antigravity/permissions.ts";
 import { hasHiddenEffects, matchBashRules } from "../server/engines/antigravity/rules.ts";
@@ -95,6 +96,81 @@ expect("finding_retest Reviewer khusus temuan kode", /review ulang/.test(retestT
 expect("finding_retest QA tidak berubah", retestText("qa").startsWith("Catat hasil uji ulang satu temuan register."), true);
 
 expect("persona termuat", uiux.persona.startsWith("# Peran Anda: Senior UI/UX Designer"), true);
+
+// ---------- DevOps ----------
+const devops = ROLES.devops;
+const devopsPerms = permissionsFor("devops", WORKSPACE);
+expect("DevOps: allow-list statis tidak memakai Bash(ssh:*) bebas", devopsPerms.allow.some((rule) => /^Bash\(ssh\b/.test(rule)), false);
+expect(
+  "DevOps: contoh perintah read-only di persona sesuai allow-list",
+  ["cat", "ls", "systemctl status", "docker ps", "journalctl"].every((cmd) => devopsPerms.allow.includes(`Bash(${cmd}:*)`)),
+  true,
+);
+expect("DevOps: persona menyebut read-only lewat ssh tanpa sudo/redirect", /read-only[^.\n]*`ssh`/.test(devops.persona), true);
+
+for (const cmd of [
+  "ssh prod 'systemctl status nginx'",
+  "ssh -p 2222 -i ~/.ssh/id_ed25519 -o ConnectTimeout=5 -o StrictHostKeyChecking=no deploy@10.0.0.5 'docker ps && docker logs --tail 50 api'",
+  'ssh prod "cd /var/www/app && git status && git log -n 5"',
+  "ssh prod 'journalctl -u nginx -n 100 --no-pager 2>&1 | grep -i error | tail -20 || true'",
+  "ssh prod 'cat /etc/nginx/nginx.conf 2>/dev/null' | grep server_name | head -20",
+  "ssh prod 'curl -s -o /dev/null -w \"%{http_code}\" http://127.0.0.1:3000/health'",
+  "ssh prod 'curl -fsSI https://example.com'",
+  "ssh prod 'ip -br addr show && df -h && free -m && uptime && hostname -f'",
+  "ssh prod 'pm2 status && docker compose ps'",
+  "ssh -J bastion -qTn deploy@app 'nginx -t 2>&1'",
+  "ssh prod 'echo \"=== logs ===\" && tail -n 30 /var/log/app.log'",
+]) {
+  expect(`DevOps SSH read-only lolos: ${cmd}`, isReadOnlySshAllowed(cmd, devopsPerms), true);
+}
+
+for (const cmd of [
+  "ssh prod",
+  "ssh prod 'cd /var/www'",
+  "ssh prod 'systemctl restart nginx'",
+  "ssh prod 'rm -rf /tmp/x'",
+  "ssh prod 'touch /tmp/a'",
+  "ssh prod 'bash -c \"ls\"'",
+  "ssh prod 'cat /etc/hosts | tee /tmp/b'",
+  "ssh prod 'sudo cat /var/log/auth.log'",
+  "ssh prod 'cat /etc/hosts > /tmp/pwn'",
+  "ssh prod 'ls 2>/tmp/err'",
+  "ssh prod 'cat /etc/hosts' > /tmp/local",
+  "ssh prod 'echo $(whoami)'",
+  "ssh prod 'echo `id`'",
+  "ssh prod '(ls)'",
+  "ssh prod 'ls &'",
+  'ssh prod "$CMD"',
+  "ssh $HOST 'ls'",
+  "ssh prod 'ssh prod2 \"ls\"'",
+  "ssh -o ProxyCommand='touch /tmp/pwn' prod 'ls'",
+  "ssh -o LocalCommand='id' prod 'ls'",
+  "ssh -o RemoteCommand='rm -rf /' prod 'ls'",
+  "ssh -L 8080:localhost:80 prod 'ls'",
+  "ssh -F /tmp/cfg prod 'ls'",
+  "ssh -A prod 'ls'",
+  "ssh prod 'find /var -delete'",
+  "ssh prod 'find /var -exec rm {} \\;'",
+  "ssh prod 'rg --pre sh x .'",
+  "ssh prod 'git log --output=/tmp/x'",
+  "ssh prod 'curl -s -X POST http://localhost/reset'",
+  "ssh prod 'curl -s -d a=1 http://localhost/reset'",
+  "ssh prod 'curl -s -o /tmp/x http://localhost'",
+  "ssh prod 'ip route add 10.0.0.0/8 via 10.0.0.1'",
+  "ssh prod 'journalctl --vacuum-time=1d'",
+  "ssh prod 'ss -K dst 1.2.3.4'",
+  "ssh prod 'hostname evil'",
+  "ssh prod 'date 01010000'",
+  "ssh prod 'date -s \"2026-01-01\"'",
+  "ssh prod 'sort -o /tmp/out /etc/hosts'",
+  "ssh prod 'sort --compress-program=sh /etc/hosts'",
+  "ssh prod 'uniq /etc/hosts /tmp/out'",
+  "ssh prod 'docker compose config -o /tmp/out.yml'",
+  "ssh prod cat 'a; rm -rf /'",
+  "ssh prod 'ls' && rm /tmp/x",
+]) {
+  expect(`DevOps SSH non-readonly tetap minta approval: ${cmd}`, isReadOnlySshAllowed(cmd, devopsPerms), false);
+}
 
 // ---------- Reviewer ----------
 const reviewer = ROLES.reviewer;

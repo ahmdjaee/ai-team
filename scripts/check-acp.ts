@@ -570,6 +570,23 @@ const workspace = CONFIG.workspaceDir;
   check("C20c Hanya baca: `git diff --output=` ditolak", shell("git diff --output=src.ts HEAD", "readonly") === "deny");
   check("C20d Hanya baca: `git diff` biasa tetap jalan", shell("git diff HEAD", "readonly") === "allow");
 
+  const devopsShell = (command: string, mode: AutonomyMode = "ask") =>
+    decideTool({
+      role: "devops",
+      mode,
+      name: "run_command",
+      args: { CommandLine: command },
+      workspaceDir: workspace,
+      taskDir: join(CONFIG.tasksDir, "T-x"),
+      commandVerdict: () => ({ decision: "pass", message: "" }),
+    }).decision;
+  check("C20e DevOps: SSH read-only langsung jalan di mode ask", devopsShell("ssh prod 'systemctl status nginx && docker ps'") === "allow");
+  check("C20f DevOps: SSH pipe ke grep lokal langsung jalan di mode ask", devopsShell("ssh prod 'docker logs --tail 50 api' | grep ERROR | head -20") === "allow");
+  check("C20g DevOps: SSH non-readonly tetap kartu", devopsShell("ssh prod 'touch /tmp/a'") === "ask");
+  check("C20h DevOps: SSH dengan ProxyCommand tetap kartu", devopsShell("ssh -o ProxyCommand=id prod 'ls'") === "ask");
+  check("C20i DevOps: SSH di mode readonly tetap ditolak", devopsShell("ssh prod 'ls'", "readonly") === "deny");
+  check("C20j Engineer: SSH read-only tetap kartu", shell("ssh prod 'ls'", "ask") === "ask");
+
   // `update_steps` = checklist kemajuan agy (padanan TodoWrite), tidak perlu kartu persetujuan.
   const steps = [{ status: "in_progress", title: "Checkout branch" }, { status: "pending", title: "Tambah uji" }];
   const builtin = (name: string, mode: AutonomyMode) =>

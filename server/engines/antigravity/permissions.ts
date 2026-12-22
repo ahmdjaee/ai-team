@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { CONFIG } from "../../config.ts";
 import { protectedDirs } from "../../protected.ts";
 import { ROLES, ROLE_IDS, permissionsFor } from "../../roles.ts";
+import { isReadOnlySshAllowed } from "../../ssh-readonly.ts";
 import type { AutonomyMode, RoleId } from "../../types.ts";
 import { hasHiddenEffects, matchBashRules, matchPathRules, splitCommand } from "./rules.ts";
 import { classifyTool } from "./tools.ts";
@@ -164,6 +165,7 @@ function decideCommand(input: DecideInput, raw: string): Verdict {
   }
   if (input.mode === "auto") return { decision: "allow" };
   if (!hasHiddenEffects(command) && matchBashRules(permissions.allow, command, "every")) return { decision: "allow" };
+  if (input.role === "devops" && isReadOnlySshAllowed(command, permissions)) return { decision: "allow" };
   return { decision: "ask" };
 }
 
