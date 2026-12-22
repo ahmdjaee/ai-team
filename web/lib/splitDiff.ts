@@ -1,13 +1,14 @@
 /**
- * Memecah keluaran `git diff` (satu string) menjadi satu entri per file.
- * Hasilnya langsung bisa dipakai <DiffView data={{ hunks }} /> dari @git-diff-view/react.
+ * Memecah keluaran `git diff` (satu string) menjadi satu entri per file,
+ * sekaligus tipe metadata ringkas untuk pemuatan diff per file secara lazy.
  */
 
 export type DiffSource = "staged" | "unstaged" | "untracked";
 /** M diubah, A baru, D dihapus, R ganti nama, U belum dilacak. */
 export type DiffFileStatus = "M" | "A" | "D" | "R" | "U";
 
-export interface DiffFileEntry {
+/** Metadata ringkas satu file (dari `/api/workspace/diff/summary`, tanpa isi patch). */
+export interface DiffFileMeta {
   /** Unik per kartu: sumber + path (file yang sama bisa muncul di staged dan unstaged). */
   key: string;
   path: string;
@@ -17,6 +18,11 @@ export interface DiffFileEntry {
   additions: number;
   deletions: number;
   binary: boolean;
+  /** Diisi jika file terlalu besar untuk di-diff penuh (dalam byte). */
+  tooLargeBytes?: number;
+}
+
+export interface DiffFileEntry extends DiffFileMeta {
   /** Teks patch dari baris `--- ` ke bawah; kosong untuk biner atau rename murni. */
   hunks: string[];
   /** Jumlah baris patch, dipakai untuk batas render. */
@@ -96,10 +102,40 @@ export function splitDiff(raw: string, source: DiffSource): DiffFileEntry[] {
     .filter((entry): entry is DiffFileEntry => entry !== undefined);
 }
 
-export function summarize(files: DiffFileEntry[]): { files: number; additions: number; deletions: number } {
+export function summarize(files: DiffFileMeta[]): { files: number; additions: number; deletions: number } {
   return {
     files: new Set(files.map((file) => file.path)).size,
     additions: files.reduce((sum, file) => sum + file.additions, 0),
     deletions: files.reduce((sum, file) => sum + file.deletions, 0),
   };
+}
+
+/**
+ * Batas render awal untuk tab Diff: mencegah ratusan file (puluhan ribu baris) langsung
+ * dirender sekaligus saat tab dibuka.
+ */
+export const INITIAL_OPEN_FILES = 12;
+export const INITIAL_OPEN_LINES = 2_000;
+
+function estimatedLines(file: DiffFileMeta | DiffFileEntry): number {
+  return "lineCount" in file ? file.lineCount : file.additions + file.deletions;
+}
+
+/** Tentukan kunci file yang langsung terbuka saat tab Diff dimuat; sisanya diciutkan sampai diklik. */
+export function initialExpandedKeys(
+  files: Array<DiffFileMeta | DiffFileEntry>,
+  maxFiles = INITIAL_OPEN_FILES,
+  maxLines = INITIAL_OPEN_LINES,
+): Set<string> {
+  const open = new Set<string>();
+  let lines = 0;
+  for (const file of files) {
+    if (open.size >= maxFiles) break;
+    const count = estimatedLines(file);
+    // File pertama selalu boleh terbuka.
+    if (open.size > 0 && lines + count > maxLines) break;
+    open.add(file.key);
+    lines += count;
+  }
+  return open;
 }

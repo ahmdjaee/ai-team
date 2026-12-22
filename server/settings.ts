@@ -11,6 +11,8 @@ export type NotificationSettings = {
   failed: boolean;
   /** true = notifikasi hanya muncul saat tab aplikasi tidak aktif. */
   onlyWhenHidden: boolean;
+  /** true = putar bunyi saat notifikasi masuk. */
+  sound: boolean;
 };
 
 /** Bot, kurator memori, dan panel Tanya: semua yang punya model dan tingkat penalaran sendiri. */
@@ -74,7 +76,7 @@ function defaults(): Settings {
     geminiModels: {},
     claudeModels: {},
     efforts: {},
-    notifications: { approval: true, question: true, needsReview: true, failed: true, onlyWhenHidden: true },
+    notifications: { approval: true, question: true, needsReview: true, failed: true, onlyWhenHidden: true, sound: true },
   };
 }
 
@@ -100,6 +102,13 @@ function sanitize(settings: Settings): Settings {
   for (const key of Object.keys(settings.efforts)) {
     if (!MODEL_KEYS.includes(key as ModelKey) || !isEffort(settings.efforts[key as ModelKey])) delete settings.efforts[key as ModelKey];
   }
+  const n = settings.notifications;
+  if (typeof n.approval !== "boolean") n.approval = true;
+  if (typeof n.question !== "boolean") n.question = true;
+  if (typeof n.needsReview !== "boolean") n.needsReview = true;
+  if (typeof n.failed !== "boolean") n.failed = true;
+  if (typeof n.onlyWhenHidden !== "boolean") n.onlyWhenHidden = true;
+  if (typeof n.sound !== "boolean") n.sound = true;
   return settings;
 }
 

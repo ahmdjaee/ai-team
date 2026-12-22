@@ -225,6 +225,8 @@ const SCREENCAST = {
 } as const;
 /** Batas tunggu screenshot penutup saat sesi browser ditutup tanpa penonton. */
 const FINAL_FRAME_TIMEOUT_MS = 2_000;
+/** Kalau Chromium belum mengirim frame awal setelah `startScreencast` (halaman diam), ambil satu screenshot segar. */
+const INITIAL_FRAME_FALLBACK_MS = 400;
 /** Halaman yang memuntahkan error terus-menerus tidak boleh menumbuhkan memori tanpa batas. */
 const MAX_LOGS = 500;
 /** Batas aksi setelah sasarannya sudah ditemukan dan terlihat. */
@@ -246,6 +248,9 @@ export class BrowserSession {
   private cdp?: CDPSession;
   /** Screencast sedang menyala — ada yang menonton tab Live. */
   private casting = false;
+  /** Sudah ada frame yang keluar sejak `startCast` terakhir. */
+  private castHasFrame = false;
+  private castFallbackTimer?: ReturnType<typeof setTimeout>;
   private offDemand?: () => void;
   private taskId?: string;
   private logs: string[] = [];
@@ -435,7 +440,9 @@ export class BrowserSession {
     sessions.set(taskId, this);
     this.offDemand?.();
     this.offDemand = undefined;
+    this.clearCastFallback();
     this.casting = false;
+    this.castHasFrame = false;
 
     try {
       const client = await page.context().newCDPSession(page);
@@ -444,7 +451,11 @@ export class BrowserSession {
         // ACK langsung = izin untuk frame berikutnya. Menundanya membuat Chromium melewatkan frame
         // terakhir sebuah animasi, sehingga tab Live membeku di keadaan setengah jalan.
         void client.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => undefined);
-        if (this.cdp === client) live.publishFrame(taskId, Buffer.from(frame.data, "base64"));
+        if (this.cdp === client && this.casting) {
+          this.castHasFrame = true;
+          this.clearCastFallback();
+          live.publishFrame(taskId, Buffer.from(frame.data, "base64"));
+        }
       });
       page.on("framenavigated", (frame) => {
         if (frame === page.mainFrame()) live.setState(taskId, { url: frame.url() });
@@ -459,17 +470,58 @@ export class BrowserSession {
     }
   }
 
+  private clearCastFallback(): void {
+    if (this.castFallbackTimer) clearTimeout(this.castFallbackTimer);
+    this.castFallbackTimer = undefined;
+  }
+
   private startCast(client: CDPSession): void {
     if (this.cdp !== client || this.casting) return;
     this.casting = true;
-    client.send("Page.startScreencast", SCREENCAST).catch(() => {
-      if (this.cdp === client) this.casting = false;
-    });
+    this.castHasFrame = false;
+    this.clearCastFallback();
+    client
+      .send("Page.startScreencast", SCREENCAST)
+      .then(() => {
+        if (this.cdp !== client || !this.casting || this.castHasFrame) return;
+        const timer = setTimeout(() => {
+          this.castFallbackTimer = undefined;
+          void this.captureInitialFrame(client);
+        }, INITIAL_FRAME_FALLBACK_MS);
+        timer.unref();
+        this.castFallbackTimer = timer;
+      })
+      .catch(() => {
+        if (this.cdp === client) {
+          this.casting = false;
+          this.clearCastFallback();
+        }
+      });
+  }
+
+  private async captureInitialFrame(client: CDPSession): Promise<void> {
+    const taskId = this.taskId;
+    if (!taskId || this.cdp !== client || !this.casting || this.castHasFrame) return;
+    if (!this.page || this.page.isClosed() || live.viewerCount(taskId) === 0) return;
+    try {
+      const shot = await within(
+        client.send("Page.captureScreenshot", { format: "jpeg", quality: SCREENCAST.quality }),
+        FINAL_FRAME_TIMEOUT_MS,
+      );
+      if (shot && this.cdp === client && this.casting && !this.castHasFrame) {
+        this.castHasFrame = true;
+        live.publishFrame(taskId, Buffer.from(shot.data, "base64"));
+      }
+    } catch {
+      // halaman sedang berpindah/tertutup; screencast tetap berjalan untuk frame berikutnya
+    }
   }
 
   private stopCast(client: CDPSession): void {
     if (this.cdp !== client || !this.casting) return;
     this.casting = false;
+    this.castHasFrame = false;
+    this.clearCastFallback();
     void client.send("Page.stopScreencast").catch(() => undefined);
   }
 
@@ -620,6 +672,8 @@ export class BrowserSession {
     const cdp = this.cdp;
     this.cdp = undefined;
     this.casting = false;
+    this.castHasFrame = false;
+    this.clearCastFallback();
     await cdp?.detach().catch(() => undefined);
     await this.page?.context().close().catch(() => undefined);
     await this.browser?.close().catch(() => undefined);

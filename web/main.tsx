@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { App } from "./App.tsx";
 import { installExternalLinks } from "./desktop.ts";
+import { installSoundUnlock } from "./lib/sound.ts";
 import { ActiveRoute, InboxRoute, MemoryRoute, NewTaskRoute, ProjectRoute, SettingsRoute, TaskRoute, TasksIndex } from "./routes.tsx";
 import "./styles.css";
 import { applyTheme, readTheme } from "./theme.ts";
@@ -10,6 +11,7 @@ import { applyTheme, readTheme } from "./theme.ts";
 // Tema dipasang sebelum render supaya tidak ada kedipan warna.
 applyTheme(readTheme());
 installExternalLinks();
+installSoundUnlock();
 
 const container = document.getElementById("root");
 if (!container) throw new Error("#root tidak ditemukan");

@@ -3,8 +3,15 @@ import { commandOf, formatElapsed, toolLabel, toolTitle } from "../activity.ts";
 import { api, ApiError, type UiEvent } from "../api.ts";
 import { useNow } from "../lib/clock.ts";
 import type { ToolState } from "../thread-items.ts";
-import { Button } from "./Button.tsx";
-import { AlertCircleIcon, CheckCircleIcon, ChevronIcon, SpinnerIcon, StopSquareIcon } from "./ChatBits.tsx";
+import {
+  AlertCircleIcon,
+  CheckCircleIcon,
+  ChevronIcon,
+  HelpCircleIcon,
+  ShieldIcon,
+  SpinnerIcon,
+  StopSquareIcon,
+} from "./ChatBits.tsx";
 
 type Approval = Extract<UiEvent, { type: "approval" }>;
 type Question = Extract<UiEvent, { type: "question" }>;
@@ -48,6 +55,7 @@ function DecisionStatus({ phase, error }: { phase: string; error?: string }) {
 
 export function ApprovalCard({ event }: { event: Approval }) {
   const { phase, error, submit, locked } = useDecision();
+  const [open, setOpen] = useState(true);
   const [reason, setReason] = useState("");
   const [showReason, setShowReason] = useState(false);
 
@@ -56,103 +64,199 @@ export function ApprovalCard({ event }: { event: Approval }) {
 
   if (phase === "expired") return <ExpiredRequest />;
 
+  const command = commandOf(event.input);
+  const preview = event.description?.trim() || command.split("\n")[0]?.trim();
+
   return (
-    <div className="rounded-xl border border-line bg-tag-yellow p-4">
-      <div className="flex items-center gap-2 text-sm font-semibold text-tag-yellow-ink">
-        <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-tag-yellow-ink" />
-        Butuh persetujuan Anda · {event.toolName}
-      </div>
-      {event.description && <p className="mt-1 text-xs text-muted">{event.description}</p>}
-      <pre className="mt-3 overflow-x-auto rounded-lg border border-line bg-page p-3 font-mono text-[13px] text-ink">
-        {commandOf(event.input)}
-      </pre>
-      {event.reason && <p className="mt-2 text-xs text-muted">Alasan ditanyakan: {event.reason}</p>}
-
-      {showReason && (
-        <textarea
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="Alasan penolakan / arahan untuk agen (opsional)"
-          className="mt-3 w-full rounded-lg border border-line bg-page p-2 text-sm text-ink outline-none focus:border-accent"
-          rows={2}
-        />
-      )}
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button disabled={locked} onClick={() => act("allow")}>
-          Izinkan
-        </Button>
-        {event.canRemember && (
-          <button
-            disabled={locked}
-            onClick={() => act("allow", true)}
-            className="rounded-lg border border-line-strong px-3 py-1.5 text-sm text-tag-green-ink hover:bg-hover disabled:opacity-50"
-          >
-            Izinkan & ingat
-          </button>
+    <div
+      data-approval-card
+      className="chat-in overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/50"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        title={open ? "Lipat persetujuan" : "Buka persetujuan"}
+        className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/50"
+      >
+        <ShieldIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+        <span className="shrink-0 text-xs font-medium text-ink">Butuh persetujuan Anda</span>
+        <span className="shrink-0 font-mono text-[11px] text-faint">· {event.toolName}</span>
+        {!open && preview && (
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">— {preview}</span>
         )}
-        <button
-          disabled={locked}
-          onClick={() => (showReason ? act("deny") : setShowReason(true))}
-          className="rounded-lg border border-tag-red-ink px-3 py-1.5 text-sm text-tag-red-ink hover:bg-tag-red disabled:opacity-50"
-        >
-          {showReason ? "Kirim penolakan" : "Tolak"}
-        </button>
-      </div>
-      <DecisionStatus phase={phase} error={error} />
+        <ChevronIcon open={open} className="ml-auto h-3.5 w-3.5 shrink-0 text-faint" />
+      </button>
+
+      {open && (
+        <div className="max-h-[45vh] overflow-y-auto border-t border-line px-3.5 py-3">
+          {event.description && <p className="text-xs leading-relaxed text-muted">{event.description}</p>}
+          <pre
+            className={`${event.description ? "mt-2" : ""} overflow-x-auto rounded-lg border border-line bg-page px-3 py-2 font-mono text-xs text-ink`}
+          >
+            {command}
+          </pre>
+          {event.reason && <p className="mt-2 text-xs text-muted">Alasan ditanyakan: {event.reason}</p>}
+
+          {showReason && (
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (!locked) void act("deny");
+                }
+              }}
+              placeholder="Alasan penolakan / arahan untuk agen (opsional)…"
+              className="mt-2.5 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-xs text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
+              rows={2}
+              autoFocus
+            />
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => void act("allow")}
+              className="rounded-lg border border-line-strong bg-hover px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-line-strong disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Izinkan
+            </button>
+            {event.canRemember && (
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => void act("allow", true)}
+                className="rounded-lg border border-line bg-panel px-3 py-1.5 text-xs text-muted transition-colors hover:border-line-strong hover:bg-hover/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Izinkan & ingat
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => (showReason ? void act("deny") : setShowReason(true))}
+              className="rounded-lg border border-line bg-panel px-3 py-1.5 text-xs text-muted transition-colors hover:border-line-strong hover:bg-hover/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {showReason ? "Kirim penolakan" : "Tolak"}
+            </button>
+            {showReason && (
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => {
+                  setShowReason(false);
+                  setReason("");
+                }}
+                className="rounded-lg px-2.5 py-1.5 text-xs text-faint transition-colors hover:bg-hover/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Batal
+              </button>
+            )}
+          </div>
+          <DecisionStatus phase={phase} error={error} />
+        </div>
+      )}
     </div>
   );
 }
 
 export function QuestionCard({ event }: { event: Question }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(true);
   const { phase, error, submit, locked } = useDecision();
 
-  const complete = event.questions.every((question) => answers[question.question]);
+  const complete = event.questions.every((question) => answers[question.question]?.trim());
+  const firstPrompt = event.questions[0]?.question;
 
   if (phase === "expired") return <ExpiredRequest />;
 
+  const send = () => {
+    if (locked || !complete) return;
+    void submit(() => api.answer(event.questionId, answers));
+  };
+
   return (
-    <div className="rounded-xl border border-line bg-tag-blue p-4">
-      <div className="text-sm font-semibold text-accent-ink">Agen bertanya</div>
-      {event.questions.map((question) => (
-        <div key={question.question} className="mt-3">
-          <p className="text-sm text-ink">{question.question}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {question.options.map((option) => {
-              const active = answers[question.question] === option.label;
-              return (
-                <button
-                  key={option.label}
-                  onClick={() => setAnswers((prev) => ({ ...prev, [question.question]: option.label }))}
-                  title={option.description}
-                  className={`rounded-lg border px-3 py-1.5 text-sm ${
-                    active
-                      ? "border-accent bg-accent-soft text-accent-ink"
-                      : "border-line text-ink hover:border-line-strong"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-          <input
-            value={answers[question.question] ?? ""}
-            onChange={(e) => setAnswers((prev) => ({ ...prev, [question.question]: e.target.value }))}
-            placeholder="atau tulis jawaban sendiri…"
-            className="mt-2 w-full rounded-lg border border-line bg-page px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
-          />
-        </div>
-      ))}
-      <Button
-        disabled={locked || !complete}
-        onClick={() => submit(() => api.answer(event.questionId, answers))}
-        className="mt-3"
+    <div
+      data-question-card
+      className="chat-in overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/50"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        title={open ? "Lipat pertanyaan" : "Buka pertanyaan"}
+        className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/50"
       >
-        Kirim jawaban
-      </Button>
-      <DecisionStatus phase={phase} error={error} />
+        <HelpCircleIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+        <span className="shrink-0 text-xs font-medium text-ink">Agen bertanya</span>
+        {event.questions.length > 1 && (
+          <span className="shrink-0 text-[11px] text-faint">· {event.questions.length} pertanyaan</span>
+        )}
+        {!open && firstPrompt && (
+          <span className="min-w-0 flex-1 truncate text-xs text-muted">— {firstPrompt}</span>
+        )}
+        <ChevronIcon open={open} className="ml-auto h-3.5 w-3.5 shrink-0 text-faint" />
+      </button>
+
+      {open && (
+        <div className="max-h-[45vh] overflow-y-auto border-t border-line px-3.5 py-3">
+          <div className="space-y-3.5">
+            {event.questions.map((question) => (
+              <div key={question.question}>
+                <p className="text-[13px] leading-relaxed text-ink">{question.question}</p>
+                {question.options.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {question.options.map((option) => {
+                      const active = answers[question.question] === option.label;
+                      return (
+                        <button
+                          key={option.label}
+                          type="button"
+                          onClick={() => setAnswers((prev) => ({ ...prev, [question.question]: option.label }))}
+                          title={option.description}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                            active
+                              ? "border-line-strong bg-hover font-medium text-ink"
+                              : "border-line bg-panel text-muted hover:border-line-strong hover:bg-hover/60 hover:text-ink"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <input
+                  value={answers[question.question] ?? ""}
+                  onChange={(e) => setAnswers((prev) => ({ ...prev, [question.question]: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                  placeholder="atau tulis jawaban sendiri…"
+                  className="mt-2 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-xs text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="mt-3">
+            <button
+              type="button"
+              disabled={locked || !complete}
+              onClick={send}
+              className="rounded-lg border border-line-strong bg-hover px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-line-strong disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Kirim jawaban
+            </button>
+            <DecisionStatus phase={phase} error={error} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -205,25 +309,34 @@ export const ToolCall = memo(function ToolCall({
   const raw = toolLabel(name);
 
   return (
-    <div data-tool={state} className="chat-in rounded-lg border border-line bg-panel">
+    <div
+      data-tool={state}
+      className={`chat-in rounded-lg transition-colors ${
+        open
+          ? "border border-line bg-panel/80"
+          : state === "failed"
+            ? "border border-tag-red-ink/25 bg-tag-red/30"
+            : "border border-transparent"
+      }`}
+    >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         title={`${raw} · ${TOOL_STATE_LABEL[state]}`}
-        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-hover"
+        className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-hover/65"
       >
         <span aria-label={TOOL_STATE_LABEL[state]} role="img" className="flex">
           {TOOL_ICON[state]}
         </span>
         <span className={`shrink-0 text-xs ${state === "running" ? "text-ink" : "text-muted"}`}>{title.verb}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{title.target ?? ""}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-faint">{title.target ?? ""}</span>
         {state === "failed" && <span className="shrink-0 text-[11px] text-tag-red-ink">gagal</span>}
         <ToolDuration startedAt={startedAt} endedAt={endedAt} running={state === "running"} />
         <ChevronIcon open={open} className="h-3.5 w-3.5 text-faint" />
       </button>
       {open && (
-        <div className="space-y-2 border-t border-line px-3 py-2">
+        <div className="space-y-2 border-t border-line px-3 py-2.5">
           <p className="font-mono text-[11px] text-faint">{raw}</p>
           <pre className="overflow-x-auto font-mono text-[12px] text-ink">{JSON.stringify(input, null, 2)}</pre>
           {result && (

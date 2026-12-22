@@ -10,7 +10,7 @@ import {
   type TaskSummary,
 } from "../api.ts";
 import { formatProjectHeaderMeta, nextProjectSettingsTab, type ProjectPageTab } from "../lib/task-header.ts";
-import { taskPath } from "../routes.tsx";
+import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
 import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
 import { ProjectReport } from "./ProjectReport.tsx";
@@ -410,7 +410,7 @@ export function ProjectPage({
             onChanged={refresh}
           />
         )}
-        {tab === "recap" && <ProjectReport projectId={project.id} search={search} />}
+        {tab === "recap" && <ProjectReport key={project.id} projectId={project.id} search={search} />}
         {tab === "settings" && <Settings project={project} projects={projects} onChanged={refresh} />}
       </div>
     </div>

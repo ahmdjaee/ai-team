@@ -7,6 +7,7 @@ fn main() {
             "retry",
             "start_service",
             "notify",
+            "set_theme",
             "browse",
             "read_clipboard_image",
             "write_clipboard_image",

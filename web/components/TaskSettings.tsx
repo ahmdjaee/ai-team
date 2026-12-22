@@ -1,7 +1,8 @@
+import { useAppContext } from "../context.ts";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type TaskDetail, type TaskStatus } from "../api.ts";
-import { projectPath, taskPath, useAppContext } from "../routes.tsx";
+import { projectPath, taskPath } from "../lib/paths.ts";
 
 /** Sama dengan ACTIVE_STATUSES di server: agennya masih bisa menulis ke folder tugas. */
 const ACTIVE: TaskStatus[] = ["queued", "running", "waiting"];

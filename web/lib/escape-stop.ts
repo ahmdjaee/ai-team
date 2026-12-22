@@ -28,5 +28,5 @@ export function shouldStopOnEscape(input: EscapeStopInput): boolean {
   );
 }
 
-/** Dialog modal atau daftar pilihan (Select, Combobox, daftar mention) yang sedang terbuka di halaman. */
-export const OVERLAY_SELECTOR = '[aria-modal="true"], [role="listbox"]';
+/** Dialog modal, daftar pilihan, atau panel layar penuh yang memakai Esc lebih dulu sebelum tombol Stop. */
+export const OVERLAY_SELECTOR = '[aria-modal="true"], [role="listbox"], [data-fullscreen="true"]';

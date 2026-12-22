@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 /**
  * Uji akun AI milik app di AI Team: env Claude, mesin mengikuti akun, pagar scheduler, salinan
  * transkrip sesi dari ~/.claude, folder rahasia terlindung, adaptor Express rute akun, dan gateway Claude
@@ -213,17 +214,19 @@ const offChanges = accounts.onAccountsChanged(() => changes.push(Date.now()));
   const gw = await import("../server/accounts/gateway.ts");
   const GOOD = "token-gateway-uji-1234567890";
   let accepted = GOOD;
-  const fake = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch(req: Request) {
-      const url = new URL(req.url);
-      if (url.pathname !== "/v1/models") return Response.json({ error: "tidak ada" }, { status: 404 });
-      if (req.headers.get("authorization") !== `Bearer ${accepted}`) return Response.json({ error: "unauthorized" }, { status: 401 });
-      return Response.json({ data: [{ type: "model", id: "claude-opus-5", display_name: "Claude Opus 5" }, { id: "claude-haiku-5-5" }] });
-    },
+  const fake = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url !== "/v1/models") {
+      res.writeHead(404).end(JSON.stringify({ error: "tidak ada" }));
+    } else if (req.headers.authorization !== `Bearer ${accepted}`) {
+      res.writeHead(401).end(JSON.stringify({ error: "unauthorized" }));
+    } else {
+      res.end(JSON.stringify({ data: [{ type: "model", id: "claude-opus-5", display_name: "Claude Opus 5" }, { id: "claude-haiku-5-5" }] }));
+    }
   });
-  const baseUrl = `http://127.0.0.1:${fake.port}`;
+  await new Promise<void>(resolve => fake.listen(0, "127.0.0.1", resolve));
+  const fakePort = (fake.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${fakePort}`;
   const claudeView = () => accounts.accountView("claude");
 
   check("L1 tanpa gateway: claudeSource oauth, gateway kosong", claudeView().gateway === undefined && claudeView().claudeSource === "oauth", claudeView());
@@ -246,7 +249,7 @@ const offChanges = accounts.onAccountsChanged(() => changes.push(Date.now()));
   const view = claudeView();
   check(
     "L10 view: host, petunjuk token, dan model tanpa token",
-    view.gateway?.state === "ok" && view.gateway.host === `127.0.0.1:${fake.port}` && view.gateway.tokenHint === "…7890" &&
+    view.gateway?.state === "ok" && view.gateway.host === `127.0.0.1:${fakePort}` && view.gateway.tokenHint === "…7890" &&
       view.gateway.models.map((model) => model.id).join() === "claude-opus-5,claude-haiku-5-5" && !JSON.stringify(view).includes(GOOD),
     view,
   );
@@ -343,7 +346,8 @@ const offChanges = accounts.onAccountsChanged(() => changes.push(Date.now()));
   check("M9 periksa gateway yang belum ada → 404", missing.status === 404, missing.body);
   await new Promise((resolve) => server.close(resolve));
   store.remove("claude");
-  fake.stop(true);
+  fake.closeAllConnections();
+  await new Promise<void>(resolve => fake.close(() => resolve()));
 }
 
 // ---------- apiKeyHelper gagal tanpa membocorkan isi berkas ----------
