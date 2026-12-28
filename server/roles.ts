@@ -61,7 +61,7 @@ export const DENY_ALWAYS = [
   // Bot Claude yang menyunting salah satunya bisa mematikan pagar bot Gemini.
   // Akun AI milik app (token Claude, keyring Google) dan metadatanya.
   `Read(${abs(`${CONFIG.dataDir}/accounts.json`)})`,
-  ...[...new Set([CONFIG.accountsDir, CONFIG.antigravity.dir, PERSONAL_GEMINI_DIR])].flatMap((dir) => [
+  ...[...new Set([CONFIG.accountsDir, CONFIG.browserSessionsDir, CONFIG.antigravity.dir, PERSONAL_GEMINI_DIR])].flatMap((dir) => [
     `Read(${abs(`${dir}/**`)})`,
     `Write(${abs(`${dir}/**`)})`,
     `Edit(${abs(`${dir}/**`)})`,
@@ -146,6 +146,16 @@ export const ROLES: Record<RoleId, RoleDef> = {
         "Bash(npm run typecheck:*)",
         "Bash(npm run lint:*)",
         "Bash(npm run build:*)",
+        "Bash(bun test:*)",
+        "Bash(bun run test:*)",
+        "Bash(bun run typecheck:*)",
+        "Bash(bun run lint:*)",
+        "Bash(bun run build:*)",
+        "Bash(./vendor/bin/phpunit:*)",
+        "Bash(vendor/bin/phpunit:*)",
+        "Bash(php artisan test:*)",
+        "Bash(composer test:*)",
+        "Bash(pytest:*)",
         "Bash(npx tsc:*)",
         "Bash(npx vitest:*)",
         "Bash(git status:*)",
@@ -159,6 +169,8 @@ export const ROLES: Record<RoleId, RoleDef> = {
         "Bash(head:*)",
         "Bash(tail:*)",
         "Bash(wc:*)",
+        "Bash(grep:*)",
+        "Bash(rg:*)",
       ],
       ask: [],
       deny: [

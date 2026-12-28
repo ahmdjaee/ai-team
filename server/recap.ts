@@ -287,12 +287,64 @@ export function findingHeads(text: string): FindingHead[] {
   return heads;
 }
 
-function reportChangedAt(taskId: string, fallback: string): string {
+type ParsedReport = {
+  verdict?: RecapVerdict;
+  summary?: string;
+  findings: RecapFinding[];
+  changedAt: string;
+};
+
+type ReportCacheEntry = {
+  mtimeMs: number;
+  size: number;
+  parsed: ParsedReport | null;
+};
+
+const REPORT_CACHE_MAX = 500;
+const reportParseCache = new Map<string, ReportCacheEntry>();
+let reportParseHits = 0;
+let reportParseMisses = 0;
+
+/** Statistik cache parsing `report.md` (untuk diagnostik & pengujian). */
+export function reportCacheStats(): { entries: number; hits: number; misses: number } {
+  return { entries: reportParseCache.size, hits: reportParseHits, misses: reportParseMisses };
+}
+
+/** Baca & parse `report.md` satu tugas dengan cache berbasis `(mtimeMs, size)` agar berkas tak berubah tidak dibaca ulang. */
+function parseTaskReportCached(taskId: string): ParsedReport | null {
+  const path = reportPath(taskId);
+  let st;
   try {
-    return statSync(reportPath(taskId)).mtime.toISOString();
+    st = statSync(path);
   } catch {
-    return fallback;
+    reportParseCache.delete(taskId);
+    return null;
   }
+  const cached = reportParseCache.get(taskId);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+    reportParseHits += 1;
+    // Perbarui urutan LRU
+    reportParseCache.delete(taskId);
+    reportParseCache.set(taskId, cached);
+    return cached.parsed;
+  }
+  reportParseMisses += 1;
+  const report = readReport(taskId);
+  const parsed: ParsedReport | null = report?.trim()
+    ? {
+        verdict: verdictOf(report),
+        summary: summaryOf(report),
+        findings: findingsOf(report),
+        changedAt: st.mtime.toISOString(),
+      }
+    : null;
+  reportParseCache.delete(taskId);
+  reportParseCache.set(taskId, { mtimeMs: st.mtimeMs, size: st.size, parsed });
+  if (reportParseCache.size > REPORT_CACHE_MAX) {
+    const oldest = reportParseCache.keys().next().value;
+    if (oldest !== undefined) reportParseCache.delete(oldest);
+  }
+  return parsed;
 }
 
 const recapCache = new Map<string, { at: number; value: ProjectRecap }>();
@@ -300,8 +352,8 @@ const recapCache = new Map<string, { at: number; value: ProjectRecap }>();
 const RECAP_TTL_MS = 3_000;
 
 /**
- * Rekap project. `fresh` memaksa baca ulang dari disk (tombol Sync); selain itu hasil
- * yang berumur < 3 detik dipakai lagi.
+ * Rekap project. `fresh` memaksa baca ulang daftar & mtime dari disk (tombol Sync); berkas
+ * `report.md` yang `(mtimeMs, size)`-nya tidak berubah tetap memakai hasil parse cache.
  */
 export function buildProjectRecap(projectId: string, options: { fresh?: boolean } = {}): ProjectRecap {
   const cached = recapCache.get(projectId);
@@ -331,18 +383,18 @@ function computeProjectRecap(projectId: string): ProjectRecap {
       updatedAt: task.updatedAt,
       finishedAt: task.finishedAt,
     };
-    const report = readReport(task.id);
-    if (report?.trim()) {
+    const parsed = parseTaskReportCached(task.id);
+    if (parsed) {
       // Laporan tanpa heading "## Ringkasan" tidak boleh membuat barisnya kosong —
       // ringkasan serah terima dipakai sebagai cadangan.
-      const summary = summaryOf(report) ?? lastSummary(task);
+      const summary = parsed.summary ?? lastSummary(task);
       entries.push({
         ...common,
         source: "report",
-        verdict: verdictOf(report),
+        verdict: parsed.verdict,
         summary: summary ? clip(summary, SUMMARY_MAX) : undefined,
-        findings: findingsOf(report),
-        changedAt: reportChangedAt(task.id, task.updatedAt),
+        findings: parsed.findings,
+        changedAt: parsed.changedAt,
       });
       continue;
     }

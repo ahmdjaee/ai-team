@@ -65,8 +65,11 @@ for (const role of ROLE_IDS) {
     deny.includes(`Read(/${CONFIG.accountsDir}/**)`) &&
     deny.includes(`Write(/${CONFIG.accountsDir}/**)`) &&
     deny.includes(`Edit(/${CONFIG.accountsDir}/**)`) &&
+    deny.includes(`Read(/${CONFIG.browserSessionsDir}/**)`) &&
+    deny.includes(`Write(/${CONFIG.browserSessionsDir}/**)`) &&
+    deny.includes(`Edit(/${CONFIG.browserSessionsDir}/**)`) &&
     deny.includes(`Read(/${CONFIG.dataDir}/accounts.json)`);
-  expect(`${role}: akun AI milik app diblokir`, accounts, true);
+  expect(`${role}: akun AI & profil sesi browser milik app diblokir`, accounts, true);
 }
 // Sesi pemberi judul otomatis juga sesi Claude milik app: aturan Artifact di CLAUDE.md berlaku.
 const titleSession = titleOptions(new AbortController());

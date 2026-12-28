@@ -31,6 +31,8 @@ export type DecideInput = {
   workspaceDir: string;
   /** Folder tugas ini. */
   taskDir: string;
+  /** Id percakapan agy yang sedang berjalan (untuk membaca output tool yang terpotong milik sesi ini sendiri). */
+  conversationId?: string;
   /** Pagar keras perintah shell (`commandVerdict` di guard.ts), disuntikkan supaya modul ini bisa diuji. */
   commandVerdict: (command: string) => { decision: "deny" | "ask" | "pass"; message: string };
 };
@@ -51,7 +53,7 @@ const READ_ONLY_COMMANDS = [
 
 /** `find -delete/-exec` dan sejenisnya mengubah berkas walau perintahnya "membaca". */
 // `rg --pre` menjalankan program per berkas; `git … --output` menulis berkas.
-const READ_ONLY_ESCAPES = /\s-(delete|exec|execdir|ok|fprint\w*)\b|\bsed\s+(?:-\S*\s+)*-i|\s--pre(-glob)?\b|\s--output(-directory)?\b|\s--ext-diff\b/;
+export const READ_ONLY_ESCAPES = /\s-(delete|exec|execdir|ok|fprint\w*)\b|\bsed\s+(?:-\S*\s+)*-i|\s--pre(-glob)?\b|\s--output(-directory)?\b|\s--ext-diff\b/;
 
 function within(path: string, dir: string): boolean {
   const base = dir.replace(/\/+$/, "");
@@ -87,9 +89,32 @@ function protectedHit(path: string): string | undefined {
     .find((dir) => within(path, dir));
 }
 
+const SAFE_CONV_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const AGY_MCP_FILE = /^\/mcp\/(?:browser|team|curator)\/[^/]+\.(?:json|md)$/;
+const AGY_STEP_OUTPUT = /^\/brain\/([A-Za-z0-9_-]{1,128})\/\.system_generated\/steps\/\d+\/[^/]+$/;
+
+/**
+ * Pengecualian baca sempit untuk mekanisme runtime `agy` sendiri:
+ * - skema & `instructions.md` server MCP milik AI Team (`mcp/browser|team|curator/*.json|md`);
+ * - berkas output tool yang dipotong `agy` untuk sesi ini sendiri (`brain/<conversationId>/.system_generated/steps/<n>/output.txt`).
+ * Kredensial, keyring, hooks.json, percakapan lain, dan seluruh operasi tulis tetap ditolak keras.
+ */
+export function isAgyRuntimeRead(real: string, conversationId?: string): boolean {
+  const cliDir = join(realPath(CONFIG.antigravity.dir, "/"), "antigravity-cli").replace(/\/+$/, "");
+  if (!real.startsWith(`${cliDir}/`)) return false;
+  const rel = real.slice(cliDir.length);
+  if (AGY_MCP_FILE.test(rel)) return true;
+  if (conversationId && SAFE_CONV_ID.test(conversationId)) {
+    const match = AGY_STEP_OUTPUT.exec(rel);
+    if (match && match[1] === conversationId) return true;
+  }
+  return false;
+}
+
 function decideRead(input: DecideInput, path: string): Verdict {
   if (!path) return { decision: "deny", reason: "path berkas kosong" };
   const real = realPath(path, input.workspaceDir);
+  if (isAgyRuntimeRead(real, input.conversationId)) return { decision: "allow" };
   const hit = protectedHit(real);
   if (hit) return { decision: "deny", reason: `folder ${hit} terlindung — berisi data dan pagar mesin agen` };
   const rule = matchPathRules(permissionsFor(input.role, input.workspaceDir).deny, ["Read"], real);
@@ -125,20 +150,36 @@ function decideWrite(input: DecideInput, path: string): Verdict {
 }
 
 /**
- * `cd <folder> && …` dengan folder di dalam workspace atau folder tugas tidak mengubah apa pun; Gemini
- * hampir selalu menulisnya di depan perintah. Bagian itu dibuang sebelum allow-list dicocokkan,
- * supaya `cd ws && cat x` diperlakukan seperti `cat x`. `cd` ke tempat lain tetap ikut dinilai.
+ * Peringatan eksplisit saat tugas berjalan dalam mode "Hanya baca" (Read-Only).
+ * Dipakai bersama oleh kedua mesin (Claude & Antigravity) supaya agen tidak membuang puluhan
+ * tool call tulis/exec yang pasti ditolak pagar sebelum sadar sedang read-only.
  */
-function withoutHarmlessCd(input: DecideInput, command: string): string {
-  const areas = [realPath(input.workspaceDir, "/"), realPath(CONFIG.tasksDir, "/")];
+export const READONLY_MODE_NOTE =
+  "\n\n# Mode tugas: Hanya baca (Read-Only)\n" +
+  "Tugas ini sedang berjalan di mode **Hanya baca**. Anda TIDAK boleh membuat/mengubah berkas " +
+  "(termasuk report.md) atau menjalankan perintah yang memodifikasi workspace/server — setiap operasi tulis " +
+  "akan ditolak otomatis oleh pagar. Gunakan hanya tool baca (baca berkas, grep/rg, browser, perintah inspeksi " +
+  "read-only) lalu sampaikan analisis, temuan, atau rencana Anda langsung di chat.";
+
+/**
+ * `cd <folder> && …` dengan folder di dalam workspace atau folder tugas tidak mengubah apa pun; model
+ * sering menulisnya di depan perintah. Bagian itu dibuang sebelum allow-list dicocokkan, supaya
+ * `cd ws && git log` diperlakukan seperti `git log`. `cd` ke luar area kerja tetap dipertahankan.
+ */
+export function stripHarmlessCd(workspaceDir: string, command: string): string {
+  const areas = [realPath(workspaceDir, "/"), realPath(CONFIG.tasksDir, "/")];
   const parts = splitCommand(command);
   const kept = parts.filter((part) => {
     const match = /^cd\s+(?:--\s+)?(['"]?)([^'"\s]+)\1$/.exec(part);
     if (!match) return true;
-    const target = realPath(match[2] ?? "", input.workspaceDir);
+    const target = realPath(match[2] ?? "", workspaceDir);
     return !areas.some((area) => within(target, area));
   });
   return kept.length === parts.length ? command : kept.join(" && ");
+}
+
+function withoutHarmlessCd(input: DecideInput, command: string): string {
+  return stripHarmlessCd(input.workspaceDir, command);
 }
 
 function decideCommand(input: DecideInput, raw: string): Verdict {

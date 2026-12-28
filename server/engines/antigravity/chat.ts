@@ -114,12 +114,12 @@ export class AgyChat {
     const name = typeof call?.name === "string" ? call.name : "";
     const args = call?.args && typeof call.args === "object" ? call.args : {};
     const id = typeof call?.id === "string" ? call.id : "";
-    const answer = this.judge(name, args);
+    const answer = this.judge(name, args, payload.conversationId ?? this.sessionId);
     if (id) this.decisions.set(id, answer.decision);
     return answer;
   }
 
-  private judge(name: string, args: Record<string, unknown>): HookAnswer {
+  private judge(name: string, args: Record<string, unknown>, conversationId?: string): HookAnswer {
     if (this.closed) return { decision: "deny", reason: "Sesi sudah ditutup." };
     if (!name) return { decision: "deny", reason: "Tool tanpa nama tidak bisa dinilai." };
     const mcp = resolveMcpCall(name, args);
@@ -146,6 +146,7 @@ export class AgyChat {
       args,
       workspaceDir: cwd,
       taskDir: areaDir,
+      conversationId,
       commandVerdict: (command) => commandVerdictIn(cwd, areaDir, command),
     });
     if (verdict.decision === "allow") return { decision: "allow" };

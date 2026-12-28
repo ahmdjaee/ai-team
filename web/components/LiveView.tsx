@@ -1,25 +1,15 @@
 import { memo, useEffect, useRef, useState } from "react";
-import type { LiveState, StoredEvent } from "../api.ts";
+import { api, type LiveState } from "../api.ts";
 import { isDesktop } from "../desktop.ts";
-import { playMjpeg } from "../lib/mjpeg.ts";
-import { requestControl } from "../realtime.ts";
+import { lastBrowserAction } from "../lib/live-action.ts";
+import { liveStreamUrl, playLiveCanvas } from "../lib/live-canvas.ts";
+import { requestControl, sendInput } from "../realtime.ts";
 import { Button } from "./Button.tsx";
 import { FullscreenButton, useFullscreen } from "./FullscreenButton.tsx";
 import { LiveControl } from "./LiveControl.tsx";
 import { LiveOverlay } from "./LiveOverlay.tsx";
 
-/** Aksi browser terakhir dari thread — tidak perlu data tambahan dari server. */
-export function lastBrowserAction(events: StoredEvent[]): string | undefined {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const event = events[i];
-    if (event?.type === "tool" && event.name.startsWith("mcp__browser__")) {
-      const name = event.name.replace("mcp__browser__", "browser.");
-      const input = JSON.stringify(event.input);
-      return `${name} ${input === "{}" ? "" : input}`.trim();
-    }
-  }
-  return undefined;
-}
+export { lastBrowserAction };
 
 function useDocumentHidden(): boolean {
   const [hidden, setHidden] = useState(() => document.hidden);
@@ -32,7 +22,6 @@ function useDocumentHidden(): boolean {
 }
 
 const FOCUS_RECONNECT_GRACE_MS = 1_000;
-const BROWSER_RETRY_MS = 1_000;
 
 /** Gambar dianggap belum/gagal tampil kalau belum punya `src` atau gagal didekode (`naturalWidth === 0`). */
 export function isLiveImageBroken(
@@ -41,11 +30,30 @@ export function isLiveImageBroken(
   return !element || !element.src || !element.complete || element.naturalWidth === 0;
 }
 
+/** Normalisasi input URL di address bar takeover: tambahkan `http://` jika tanpa skema. */
+export function normalizeTakeoverUrl(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  let candidate = trimmed;
+  if (!/^https?:\/\//i.test(trimmed)) {
+    // Tolak skema non-http (javascript:, file:, data:, mailto:, dll.), tetapi biarkan host:port (mis. localhost:3000).
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d+(?:[/?#]|$))/.test(trimmed)) return undefined;
+    candidate = `http://${trimmed}`;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Tab Live. Keadaannya (`live`) didorong server lewat WebSocket — tidak ada polling. Gambarnya
- * aliran MJPEG biasa di <img> (hingga 60 fps; di aplikasi desktop dibaca lewat fetch, lihat
- * lib/mjpeg.ts), diputus saat tab browser disembunyikan supaya server tidak terus mengirim frame;
- * tanpa penonton screencast di Chromium berhenti sendiri.
+ * Tab Live. Keadaannya (`live`) didorong server lewat WebSocket `/api/ws`, sedangkan aliran gambar
+ * diterima sebagai frame JPEG biner lewat WebSocket `/api/ws/live/:taskId` dan digambar langsung ke
+ * `<canvas>` (identik di browser biasa dan desktop WebKitGTK, tanpa overhead multipart/blob churn).
+ * Diputus otomatis saat tab disembunyikan sehingga screencast Chromium ikut mati.
  */
 export const LiveView = memo(function LiveView({
   taskId,
@@ -60,8 +68,6 @@ export const LiveView = memo(function LiveView({
   const [fullscreen, toggleFullscreen] = useFullscreen();
   const hidden = useDocumentHidden();
   const connected = showStream && !hidden;
-  // Naikkan kunci secara sinkron saat transisi `false -> true` supaya tidak terjadi double-mount /
-  // double-fetch ke server ketika jendela aplikasi dibuka kembali dari tray.
   const [prevConnected, setPrevConnected] = useState(connected);
   const [streamKey, setStreamKey] = useState(1);
   if (connected !== prevConnected) {
@@ -73,8 +79,7 @@ export const LiveView = memo(function LiveView({
   const [readyStream, setReadyStream] = useState<string>();
   const frameReady = connected && readyStream === streamId;
 
-  // Ambil alih: `mine` = tab ini yang memintanya. Kendali sungguhan dipegang server (per sambungan),
-  // jadi begitu server melaporkan tidak ada yang memegang, tanda lokal ikut padam.
+  // Ambil alih: `mine` = tab ini yang memintanya. Kendali sungguhan dipegang server (per sambungan).
   const held = live.controlledSince !== undefined;
   const [mine, setMine] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
@@ -83,7 +88,7 @@ export const LiveView = memo(function LiveView({
   useEffect(() => {
     if (!held) setMine(false);
   }, [held]);
-  // Pindah tugas / tutup tab Live sambil memegang kendali: kembalikan ke agen, jangan biarkan ia menunggu.
+
   const mineRef = useRef(false);
   mineRef.current = controlling;
   useEffect(
@@ -102,65 +107,83 @@ export const LiveView = memo(function LiveView({
     else setMine(action === "take");
   };
 
-  const streamUrl = `/api/tasks/${encodeURIComponent(taskId)}/live?t=${streamKey}`;
-  const image = useRef<HTMLImageElement>(null);
+  // Toolbar takeover: address bar & simpan profil sesi (untuk SSO/2FA).
+  const [urlDraft, setUrlDraft] = useState(live.url ?? "");
+  const [urlFocused, setUrlFocused] = useState(false);
+  useEffect(() => {
+    if (!urlFocused) setUrlDraft(live.url ?? "");
+  }, [live.url, urlFocused]);
+
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const [sessionName, setSessionName] = useState("sso");
+  const [sessionSaving, setSessionSaving] = useState(false);
+  const [sessionFeedback, setSessionFeedback] = useState<{ ok: boolean; text: string }>();
+
+  useEffect(() => {
+    if (!controlling) {
+      setSessionOpen(false);
+      setSessionFeedback(undefined);
+    }
+  }, [controlling]);
+
+  const submitUrl = (event: React.FormEvent) => {
+    event.preventDefault();
+    const target = normalizeTakeoverUrl(urlDraft);
+    if (!target) return;
+    sendInput(taskId, { t: "goto", url: target });
+    setUrlDraft(target);
+  };
+
+  const saveSession = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = sessionName.trim();
+    if (!trimmed) return;
+    setSessionSaving(true);
+    setSessionFeedback(undefined);
+    try {
+      const saved = await api.saveLiveSession(taskId, trimmed);
+      setSessionFeedback({ ok: true, text: `Sesi “${saved.name}” tersimpan (${saved.cookies} cookie)` });
+      setSessionOpen(false);
+    } catch (error) {
+      setSessionFeedback({ ok: false, text: error instanceof Error ? error.message : "Gagal menyimpan sesi" });
+    } finally {
+      setSessionSaving(false);
+    }
+  };
+
+  const canvas = useRef<HTMLCanvasElement>(null);
   const startedAt = useRef(0);
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    if (retryTimer.current) {
-      clearTimeout(retryTimer.current);
-      retryTimer.current = undefined;
-    }
-    const element = image.current;
-    if (!connected) return;
+    const element = canvas.current;
+    if (!connected || !element) return;
     startedAt.current = Date.now();
-    if (isDesktop) {
-      // WebKitGTK tidak pernah menutup aliran multipart di <img>; di aplikasi desktop alirannya
-      // dibaca lewat fetch supaya bisa diputus dengan pasti.
-      if (!element) return;
-      const abort = new AbortController();
-      void playMjpeg(`${streamUrl}&raw=1`, element, abort.signal, {
-        onFrame: () => setReadyStream(streamId),
-      });
-      return () => abort.abort();
-    }
-    // Chrome tidak selalu memutus aliran multipart saat <img> dilepas dari DOM; src kosong memaksanya.
-    return () => {
-      if (retryTimer.current) {
-        clearTimeout(retryTimer.current);
-        retryTimer.current = undefined;
-      }
-      if (element) element.src = "";
-    };
-  }, [streamUrl, streamId, connected]);
+    const abort = new AbortController();
+    void playLiveCanvas(liveStreamUrl(taskId), element, abort.signal, {
+      onFrame: () => setReadyStream(streamId),
+    });
+    return () => abort.abort();
+  }, [taskId, streamId, connected]);
 
-  // Di WebKitGTK (terutama Wayland), menyembunyikan lalu menampilkan jendela kadang tidak memicu
-  // `visibilitychange` atau membuat permukaan <img> kosong; cek ulang saat jendela kembali fokus.
+  // Di WebKitGTK (Wayland), permukaan <canvas> bisa kosong setelah jendela keluar dari tray:
+  // sambungkan ulang bila fokus kembali dan belum ada frame tergambar.
   useEffect(() => {
     if (!connected) return;
-    const recoverIfBroken = () => {
+    const recoverIfBlank = () => {
       if (document.hidden) return;
       if (Date.now() - startedAt.current < FOCUS_RECONNECT_GRACE_MS) return;
-      if (isLiveImageBroken(image.current)) {
+      const element = canvas.current;
+      if (!element || element.width === 0 || element.height === 0) {
         setStreamKey((key) => key + 1);
       }
     };
-    window.addEventListener("focus", recoverIfBroken);
-    window.addEventListener("pageshow", recoverIfBroken);
+    window.addEventListener("focus", recoverIfBlank);
+    window.addEventListener("pageshow", recoverIfBlank);
     return () => {
-      window.removeEventListener("focus", recoverIfBroken);
-      window.removeEventListener("pageshow", recoverIfBroken);
+      window.removeEventListener("focus", recoverIfBlank);
+      window.removeEventListener("pageshow", recoverIfBlank);
     };
   }, [connected]);
-
-  const scheduleBrowserReconnect = () => {
-    if (isDesktop || retryTimer.current) return;
-    retryTimer.current = setTimeout(() => {
-      retryTimer.current = undefined;
-      setStreamKey((key) => key + 1);
-    }, BROWSER_RETRY_MS);
-  };
 
   return (
     <div
@@ -176,6 +199,11 @@ export const LiveView = memo(function LiveView({
           <span className={`h-1.5 w-1.5 rounded-full ${live.active ? "animate-pulse bg-tag-red-ink" : "bg-faint"}`} />
           {live.active ? "LIVE" : "tidak aktif"}
         </span>
+        {live.tabCount && live.tabCount > 1 && (
+          <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] text-muted">
+            Tab {live.tabIndex ?? 1}/{live.tabCount}
+          </span>
+        )}
         <span className="truncate font-mono text-muted" title={live.url}>
           {live.url ?? "—"}
         </span>
@@ -218,22 +246,113 @@ export const LiveView = memo(function LiveView({
           {controlError
             ? `Tidak bisa mengubah kendali: ${controlError}`
             : controlling
-              ? "Anda memegang kendali. Klik, gulung, dan ketik langsung di gambar; tool browser bot menunggu. Isi ketikan Anda tidak dikirim ke bot — hanya jumlah karakternya."
+              ? "Anda memegang kendali (kualitas gambar ditingkatkan). Klik, gulung, dan ketik langsung di layar; tool browser bot menunggu. Isi ketikan Anda tidak dikirim ke bot — hanya jumlah karakternya."
               : "Kendali browser sedang dipegang di tab lain; tool browser bot menunggu. Tekan Ambil alih untuk memindahkannya ke sini."}
         </p>
+      )}
+
+      {controlling && live.active && (
+        <div
+          data-takeover-toolbar
+          className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs"
+        >
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => sendInput(taskId, { t: "nav", action: "back" })}
+              title="Kembali (Back)"
+              aria-label="Kembali"
+              className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              onClick={() => sendInput(taskId, { t: "nav", action: "forward" })}
+              title="Maju (Forward)"
+              aria-label="Maju"
+              className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
+            >
+              →
+            </button>
+            <button
+              type="button"
+              onClick={() => sendInput(taskId, { t: "nav", action: "reload" })}
+              title="Muat ulang halaman (Reload)"
+              aria-label="Muat ulang"
+              className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
+            >
+              ↻
+            </button>
+          </div>
+          <form onSubmit={submitUrl} className="flex min-w-[12rem] flex-1 items-center gap-1.5">
+            <input
+              type="text"
+              value={urlDraft}
+              onChange={(event) => setUrlDraft(event.target.value)}
+              onFocus={() => setUrlFocused(true)}
+              onBlur={() => setUrlFocused(false)}
+              placeholder="https://…"
+              aria-label="URL browser"
+              className="h-7 min-w-0 flex-1 rounded-md border border-line bg-page px-2 font-mono text-xs text-ink outline-none focus:border-accent"
+            />
+            <Button type="submit" variant="secondary" size="xs">
+              Buka
+            </Button>
+          </form>
+          {sessionOpen ? (
+            <form onSubmit={(event) => void saveSession(event)} className="flex shrink-0 items-center gap-1">
+              <input
+                type="text"
+                value={sessionName}
+                onChange={(event) => setSessionName(event.target.value)}
+                placeholder="nama profil, mis. admin"
+                aria-label="Nama profil sesi"
+                maxLength={40}
+                autoFocus
+                className="h-7 w-36 rounded-md border border-line bg-page px-2 font-mono text-xs text-ink outline-none focus:border-accent"
+              />
+              <Button type="submit" variant="primary" size="xs" disabled={sessionSaving || !sessionName.trim()}>
+                {sessionSaving ? "Menyimpan…" : "Simpan"}
+              </Button>
+              <Button type="button" variant="ghost" size="xs" onClick={() => setSessionOpen(false)}>
+                Batal
+              </Button>
+            </form>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                setSessionFeedback(undefined);
+                setSessionOpen(true);
+              }}
+              title="Simpan cookie & login browser sekarang ke project supaya tugas QA berikutnya bisa langsung memakainya tanpa login ulang"
+            >
+              Simpan sesi
+            </Button>
+          )}
+          {sessionFeedback && (
+            <span
+              className={`shrink-0 rounded px-2 py-0.5 text-[11px] ${
+                sessionFeedback.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
+              }`}
+            >
+              {sessionFeedback.text}
+            </span>
+          )}
+        </div>
       )}
 
       <div className="relative mt-3 min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-sunken">
         {showStream ? (
           connected && (
             <>
-              <img
-                ref={image}
+              <canvas
+                ref={canvas}
                 key={streamId}
-                src={isDesktop ? undefined : streamUrl}
-                alt="Tampilan browser bot secara langsung"
-                onLoad={isDesktop ? undefined : () => setReadyStream(streamId)}
-                onError={isDesktop ? undefined : scheduleBrowserReconnect}
+                aria-label="Tampilan browser bot secara langsung"
                 className={`h-full w-full object-contain ${frameReady ? "" : "opacity-0"}`}
               />
               {!frameReady && (
@@ -245,7 +364,7 @@ export const LiveView = memo(function LiveView({
                 (controlling && live.viewport ? (
                   <LiveControl taskId={taskId} viewport={live.viewport} />
                 ) : (
-                  <LiveOverlay taskId={taskId} viewport={live.viewport} />
+                  <LiveOverlay taskId={taskId} viewport={live.viewport} url={live.url} />
                 ))}
             </>
           )

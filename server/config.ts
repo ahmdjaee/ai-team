@@ -82,6 +82,8 @@ export const CONFIG = {
    * dan setelan CLI milik app — terpisah dari `claude`/`agy` yang dipakai pemilik di terminal.
    */
   accountsDir: join(dataDir, "accounts"),
+  /** Profil sesi login browser (cookies & localStorage) per project — terlindung dari Read/Bash agen. */
+  browserSessionsDir: join(dataDir, "browser-sessions"),
   /** `CLAUDE_CONFIG_DIR` untuk semua proses Claude milik app. */
   claudeDir: join(dataDir, "accounts", "claude"),
   antigravity: {

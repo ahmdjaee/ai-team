@@ -9,6 +9,10 @@ export type LiveState = {
   viewport?: Viewport;
   /** Owner sedang memegang kendali browser sejak waktu ini (ms epoch); agen menunggu. */
   controlledSince?: number;
+  /** Jumlah tab terbuka (hanya diisi saat > 1). */
+  tabCount?: number;
+  /** Indeks tab aktif 1-based (hanya diisi saat > 1). */
+  tabIndex?: number;
 };
 
 /** Yang dilihat UI: berubah hanya saat sesi mulai/berhenti, pindah halaman, atau frame pertama datang. */
@@ -19,6 +23,8 @@ export type LiveView = {
   hasFrame: boolean;
   viewport?: Viewport;
   controlledSince?: number;
+  tabCount?: number;
+  tabIndex?: number;
 };
 
 /** Kotak elemen dalam px CSS viewport (sama dengan getBoundingClientRect). */
@@ -61,8 +67,16 @@ export type Viewer = {
   once?(event: "drain", listener: () => void): unknown;
 };
 
+/** Penonton WebSocket biner (satu pesan biner = satu frame JPEG mentah, tanpa pembungkus multipart). */
+export type BinaryViewer = {
+  send(frame: Buffer): void;
+  readonly bufferedAmount?: number;
+};
+
 /** Penonton yang antreannya sebesar ini (jaringan lambat, tab di latar) dilewati sampai antreannya surut. */
 const VIEWER_BACKLOG_BYTES = 1.5 * 1024 * 1024;
+/** Jeda pemeriksaan ulang antrean WebSocket biner agar frame akhir animasi tidak pernah tertinggal. */
+const BINARY_RETRY_MS = 40;
 /**
  * Penonton terakhir pergi → screencast dimatikan setelah jeda ini. Jedanya batal kalau ada yang
  * menyambung lagi, jadi <img> yang dipasang ulang tidak mematikan lalu menyalakan screencast.
@@ -83,6 +97,7 @@ const PART_HEADER = Buffer.from(`--${BOUNDARY}\r\nContent-Type: image/jpeg\r\n\r
 const PART_TAIL = Buffer.concat([Buffer.from("\r\n"), PART_HEADER]);
 
 type ViewerSlot = { viewer: Viewer; waiting: boolean };
+type BinarySlot = { viewer: BinaryViewer; retryTimer?: NodeJS.Timeout };
 type DemandListener = (watched: boolean) => void;
 
 /**
@@ -97,6 +112,7 @@ export class LiveHub {
   private readonly fresh = new Set<string>();
   private readonly states = new Map<string, LiveState>();
   private readonly viewers = new Map<string, Set<ViewerSlot>>();
+  private readonly binaryViewers = new Map<string, Set<BinarySlot>>();
   private readonly demand = new Map<string, DemandListener>();
   private readonly idleTimers = new Map<string, NodeJS.Timeout>();
   private readonly watchers = new Map<string, Set<(view: LiveView) => void>>();
@@ -109,8 +125,17 @@ export class LiveHub {
     this.idleGraceMs = options.idleGraceMs ?? IDLE_GRACE_MS;
   }
 
-  /** Semua frame diteruskan — lajunya diatur di sumber (everyNthFrame) dan oleh antrean tiap penonton. */
-  publishFrame(taskId: string, jpeg: Buffer): void {
+  /**
+   * Siarkan frame JPEG baru ke semua penonton MJPEG dan WebSocket biner.
+   * Frame yang identik persis byte-demi-byte saat aliran sudah segar dilewati (dedup) supaya
+   * tidak memboroskan bandwidth dan decode di klien saat halaman diam.
+   * Mengembalikan `false` bila frame di-dedup (tidak disiarkan ulang).
+   */
+  publishFrame(taskId: string, jpeg: Buffer): boolean {
+    const previous = this.frames.get(taskId);
+    if (this.fresh.has(taskId) && previous && previous.length === jpeg.length && previous.equals(jpeg)) {
+      return false;
+    }
     // Hapus dulu supaya urutan Map (dipakai sebagai LRU) ikut diperbarui.
     this.frames.delete(taskId);
     this.frames.set(taskId, jpeg);
@@ -120,6 +145,32 @@ export class LiveHub {
     this.setState(taskId, { lastFrameAt: Date.now() });
 
     for (const slot of this.viewers.get(taskId) ?? []) this.deliver(taskId, slot);
+    for (const slot of this.binaryViewers.get(taskId) ?? []) this.deliverBinary(taskId, slot);
+    return true;
+  }
+
+  private deliverBinary(taskId: string, slot: BinarySlot): void {
+    const frame = this.frames.get(taskId);
+    if (!frame) return;
+    if ((slot.viewer.bufferedAmount ?? 0) > VIEWER_BACKLOG_BYTES) {
+      if (!slot.retryTimer) {
+        slot.retryTimer = setTimeout(() => {
+          slot.retryTimer = undefined;
+          if (this.binaryViewers.get(taskId)?.has(slot)) this.deliverBinary(taskId, slot);
+        }, BINARY_RETRY_MS);
+        slot.retryTimer.unref?.();
+      }
+      return;
+    }
+    if (slot.retryTimer) {
+      clearTimeout(slot.retryTimer);
+      slot.retryTimer = undefined;
+    }
+    try {
+      slot.viewer.send(frame);
+    } catch {
+      // penonton sudah putus; dibersihkan lewat ws.on("close")
+    }
   }
 
   private trimCache(keep: string): void {
@@ -190,6 +241,7 @@ export class LiveHub {
       hasFrame: this.frames.has(taskId),
       viewport: state.viewport,
       controlledSince: state.controlledSince,
+      ...(state.tabCount && state.tabCount > 1 ? { tabCount: state.tabCount, tabIndex: state.tabIndex } : {}),
     };
   }
 
@@ -246,7 +298,8 @@ export class LiveHub {
   private announce(taskId: string): void {
     const view = this.view(taskId);
     const size = view.viewport ? `${view.viewport.width}x${view.viewport.height}` : "";
-    const key = `${view.active}|${view.hasFrame}|${view.url ?? ""}|${view.title ?? ""}|${size}|${view.controlledSince ?? ""}`;
+    const tabs = view.tabCount ? `${view.tabIndex ?? 1}/${view.tabCount}` : "";
+    const key = `${view.active}|${view.hasFrame}|${view.url ?? ""}|${view.title ?? ""}|${size}|${view.controlledSince ?? ""}|${tabs}`;
     const previous = this.announced.get(taskId);
     if (previous === key) return;
     this.announced.set(taskId, key);
@@ -274,6 +327,7 @@ export class LiveHub {
    * ±25 ms setelah screencast menyala. Sesi yang sudah berhenti tetap menampilkan frame terakhirnya.
    */
   subscribe(taskId: string, viewer: Viewer): () => void {
+    const wasEmpty = this.viewerCount(taskId) === 0;
     let set = this.viewers.get(taskId);
     if (!set) {
       set = new Set();
@@ -283,16 +337,42 @@ export class LiveHub {
     set.add(slot);
     this.write(viewer, PART_HEADER);
     if (this.fresh.has(taskId) || !this.state(taskId).active) this.deliver(taskId, slot);
-    if (set.size === 1) this.wanted(taskId);
+    if (wasEmpty) this.wanted(taskId);
     return () => {
-      if (!set.delete(slot) || set.size > 0) return;
-      if (this.viewers.get(taskId) === set) this.viewers.delete(taskId);
-      this.scheduleIdle(taskId);
+      if (!set.delete(slot)) return;
+      if (set.size === 0 && this.viewers.get(taskId) === set) this.viewers.delete(taskId);
+      if (this.viewerCount(taskId) === 0) this.scheduleIdle(taskId);
+    };
+  }
+
+  /**
+   * Penonton WebSocket biner baru (dipakai <canvas> LiveView): berbagi hitungan penonton &
+   * onDemand screencast dengan penonton MJPEG tanpa overhead header multipart.
+   */
+  subscribeBinary(taskId: string, viewer: BinaryViewer): () => void {
+    const wasEmpty = this.viewerCount(taskId) === 0;
+    let set = this.binaryViewers.get(taskId);
+    if (!set) {
+      set = new Set();
+      this.binaryViewers.set(taskId, set);
+    }
+    const slot: BinarySlot = { viewer };
+    set.add(slot);
+    if (this.fresh.has(taskId) || !this.state(taskId).active) this.deliverBinary(taskId, slot);
+    if (wasEmpty) this.wanted(taskId);
+    return () => {
+      if (slot.retryTimer) {
+        clearTimeout(slot.retryTimer);
+        slot.retryTimer = undefined;
+      }
+      if (!set.delete(slot)) return;
+      if (set.size === 0 && this.binaryViewers.get(taskId) === set) this.binaryViewers.delete(taskId);
+      if (this.viewerCount(taskId) === 0) this.scheduleIdle(taskId);
     };
   }
 
   viewerCount(taskId: string): number {
-    return this.viewers.get(taskId)?.size ?? 0;
+    return (this.viewers.get(taskId)?.size ?? 0) + (this.binaryViewers.get(taskId)?.size ?? 0);
   }
 
   /**

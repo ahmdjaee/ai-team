@@ -6,6 +6,7 @@ import { resolveEngine, scheduler } from "../agent/scheduler.ts";
 import { titler } from "../agent/titler.ts";
 import { ENGINE_LABEL, engineUsable } from "../engines/index.ts";
 import { BOUNDARY, live } from "../browser/live.ts";
+import { saveBrowserSessionFor } from "../browser/mcp.ts";
 import { CONFIG } from "../config.ts";
 import { deletedRefs, getDeleted } from "../deleted-tasks.ts";
 import { evidenceOrigins } from "../evidence.ts";
@@ -382,6 +383,28 @@ tasksRouter.get("/tasks/:id/live", (req, res) => {
     clearInterval(heartbeat);
     unsubscribe();
   });
+});
+
+/** Simpan profil sesi login browser aktif ke project (dipakai tombol "Simpan sesi" di toolbar takeover Live). */
+tasksRouter.post("/tasks/:id/live/session", async (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  if (!name) {
+    res.status(400).json({ error: "nama profil sesi wajib diisi" });
+    return;
+  }
+  try {
+    const meta = await saveBrowserSessionFor(task.id, name);
+    res.json({ ok: true, name: meta.name, cookies: meta.cookies, origins: meta.origins, savedAt: meta.savedAt });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const status = /tidak berjalan|belum ada halaman/i.test(message) ? 409 : 400;
+    res.status(status).json({ error: message });
+  }
 });
 
 /**

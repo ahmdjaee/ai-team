@@ -22,6 +22,7 @@ export function LiveControl({ taskId, viewport }: { taskId: string; viewport: Si
 
   const pressedKeys = useRef(new Set<string>());
   const pressedButtons = useRef(new Map<string, { clicks: number }>());
+  const composing = useRef(false);
   const lastPoint = useRef<Point>({ x: 0, y: 0 });
   const pendingMove = useRef<Point | undefined>(undefined);
   const wheel = useRef<{ x: number; y: number; dx: number; dy: number } | undefined>(undefined);
@@ -94,7 +95,7 @@ export function LiveControl({ taskId, viewport }: { taskId: string; viewport: Si
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  });
+  }, [taskId, viewport.width, viewport.height]);
 
   useEffect(
     () => () => {
@@ -145,6 +146,7 @@ export function LiveControl({ taskId, viewport }: { taskId: string; viewport: Si
         send({ t: "up", ...point, button, clicks: held.clicks });
       }}
       onKeyDown={(event) => {
+        if (composing.current || event.nativeEvent.isComposing || event.key === "Process") return;
         // Ctrl/Cmd+V dibiarkan supaya event paste muncul; isinya dikirim lewat onPaste.
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") return;
         event.preventDefault();
@@ -153,10 +155,19 @@ export function LiveControl({ taskId, viewport }: { taskId: string; viewport: Si
         send({ t: "key", phase: "down", key: event.key, ctrl: event.ctrlKey, meta: event.metaKey });
       }}
       onKeyUp={(event) => {
+        if (composing.current || event.nativeEvent.isComposing) return;
         if (!pressedKeys.current.delete(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
         send({ t: "key", phase: "up", key: event.key });
+      }}
+      onCompositionStart={() => {
+        composing.current = true;
+      }}
+      onCompositionEnd={(event) => {
+        composing.current = false;
+        const text = event.data;
+        if (text) send({ t: "text", text: text.slice(0, 5_000) });
       }}
       onPaste={(event) => {
         event.preventDefault();

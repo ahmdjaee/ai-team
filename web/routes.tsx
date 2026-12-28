@@ -1,11 +1,15 @@
+import { Suspense, lazy } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ActivePage } from "./components/ActivePage.tsx";
-import { InboxPage } from "./components/InboxPage.tsx";
-import { Memory } from "./components/Memory.tsx";
 import { NewTaskChat } from "./components/NewTaskChat.tsx";
-import { ProjectPage } from "./components/ProjectPage.tsx";
-import { Settings } from "./components/Settings.tsx";
 import { TaskDetail } from "./components/TaskDetail.tsx";
+
+const ActivePage = lazy(() => import("./components/ActivePage.tsx").then((m) => ({ default: m.ActivePage })));
+const InboxPage = lazy(() => import("./components/InboxPage.tsx").then((m) => ({ default: m.InboxPage })));
+const Memory = lazy(() => import("./components/Memory.tsx").then((m) => ({ default: m.Memory })));
+const ProjectPage = lazy(() => import("./components/ProjectPage.tsx").then((m) => ({ default: m.ProjectPage })));
+const Settings = lazy(() => import("./components/Settings.tsx").then((m) => ({ default: m.Settings })));
+
+const routeFallback = <p className="p-6 text-xs text-faint">Memuat halaman…</p>;
 
 export { TABS, ROLE_IDS, STATUSES, isTab, keepFilters, projectPath, taskPath, newTaskPath } from "./lib/paths.ts";
 export type { Tab } from "./lib/paths.ts";
@@ -77,24 +81,44 @@ export function ProjectRoute() {
   const { projectId } = useParams();
   const { projects, refresh } = useAppContext();
   if (!projectId) return <Navigate to="/" replace />;
-  return <ProjectPage projectId={projectId} projects={projects} onChanged={refresh} />;
+  return (
+    <Suspense fallback={routeFallback}>
+      <ProjectPage projectId={projectId} projects={projects} onChanged={refresh} />
+    </Suspense>
+  );
 }
 
 export function InboxRoute() {
   const { allTasks, projects, seenTasks } = useAppContext();
-  return <InboxPage tasks={allTasks} projects={projects} seenTasks={seenTasks} />;
+  return (
+    <Suspense fallback={routeFallback}>
+      <InboxPage tasks={allTasks} projects={projects} seenTasks={seenTasks} />
+    </Suspense>
+  );
 }
 
 export function ActiveRoute() {
   const { allTasks, projects, slots, refresh } = useAppContext();
-  return <ActivePage tasks={allTasks} projects={projects} slots={slots} onChanged={refresh} />;
+  return (
+    <Suspense fallback={routeFallback}>
+      <ActivePage tasks={allTasks} projects={projects} slots={slots} onChanged={refresh} />
+    </Suspense>
+  );
 }
 
 export function MemoryRoute() {
-  return <Memory />;
+  return (
+    <Suspense fallback={routeFallback}>
+      <Memory />
+    </Suspense>
+  );
 }
 
 export function SettingsRoute() {
   const { roles, tasks, onSettingsSaved } = useAppContext();
-  return <Settings roles={roles} tasks={tasks} onSaved={onSettingsSaved} />;
+  return (
+    <Suspense fallback={routeFallback}>
+      <Settings roles={roles} tasks={tasks} onSaved={onSettingsSaved} />
+    </Suspense>
+  );
 }

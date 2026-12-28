@@ -1,11 +1,18 @@
-import { memo, type ReactNode } from "react";
+import { memo, useId, useMemo, useState, type ReactNode } from "react";
 import { ROLE_SHORT, attachmentUrl, isImageFile, type EngineId, type RoleId, type StoredEvent } from "../../api.ts";
 import { formatElapsed, formatTokens, type Activity } from "../../activity.ts";
 import { useNow } from "../../lib/clock.ts";
 import { attachmentLabel } from "../../lib/composer.ts";
-import type { BotBlock, ThreadItem } from "../../thread-items.ts";
+import {
+  groupBotBlocks,
+  summarizeProcess,
+  type BotBlock,
+  type GroupedBotBlock,
+  type ProcessStep,
+  type ThreadItem,
+} from "../../thread-items.ts";
 import { ApprovalCard, QuestionCard, ToolCall } from "../Cards.tsx";
-import { AlertCircleIcon, CheckCircleIcon, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "../ChatBits.tsx";
+import { AlertCircleIcon, CheckCircleIcon, ChevronIcon, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "../ChatBits.tsx";
 import { PaperclipIcon, RoleAvatar } from "../composer/ComposerIcons.tsx";
 import { CopyImageButton } from "../CopyImageButton.tsx";
 import { ENGINE_SHORT } from "../EnginePicker.tsx";
@@ -111,8 +118,103 @@ function ErrorCallout({ message }: { message: string }) {
   );
 }
 
-function renderBlock(block: BotBlock): ReactNode {
+function renderStep(step: ProcessStep): ReactNode {
+  if (step.kind === "thinking") {
+    return <ThinkingBlock key={step.key} text={step.text} durationMs={step.durationMs} live={false} />;
+  }
+  return (
+    <ToolCall
+      key={step.key}
+      name={step.name}
+      input={step.input}
+      result={step.result}
+      state={step.state}
+      startedAt={step.startedAt}
+      endedAt={step.endedAt}
+    />
+  );
+}
+
+const PROCESS_ICON = {
+  running: <SpinnerIcon className="h-3.5 w-3.5 text-accent" />,
+  done: <CheckCircleIcon className="h-3.5 w-3.5 text-faint" />,
+  failed: <AlertCircleIcon className="h-3.5 w-3.5 text-tag-red-ink" />,
+  stopped: <StopSquareIcon className="h-3.5 w-3.5 text-faint" />,
+} as const;
+
+/**
+ * Grup lipat proses AI (berpikir + pemanggilan tool berurutan dalam satu giliran).
+ * Bawaannya tertutup dalam satu baris ringkas supaya chat tetap bersih; klik untuk membuka seluruh
+ * rincian langkah dan klik lagi untuk melipatnya kembali.
+ */
+export const ProcessGroup = memo(function ProcessGroup({
+  steps,
+  liveThinking,
+}: {
+  steps: ProcessStep[];
+  liveThinking?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const summary = useMemo(() => summarizeProcess(steps, liveThinking), [steps, liveThinking]);
+  const running = summary.state === "running";
+  const countBadge =
+    summary.toolCount > 0 ? `${summary.toolCount} aksi` : `${summary.thinkingCount + (liveThinking ? 1 : 0)} proses`;
+
+  return (
+    <div data-process-group={summary.state} className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((value) => !value)}
+        title={open ? "Lipat proses AI" : "Lihat rincian proses AI"}
+        className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
+          open
+            ? "border-line bg-panel/60 text-ink hover:bg-hover/65"
+            : "border-line/70 bg-panel/35 text-muted hover:border-line hover:bg-hover/65 hover:text-ink"
+        }`}
+      >
+        <span aria-hidden="true" className="flex shrink-0">
+          {PROCESS_ICON[summary.state]}
+        </span>
+        <span className={`min-w-0 flex-1 truncate ${running ? "text-ink" : "text-muted"}`}>{summary.label}</span>
+        {running && <span className="shrink-0 text-[11px] tabular-nums text-faint">{countBadge}</span>}
+        {summary.failedCount > 0 && summary.state !== "failed" && (
+          <span className="shrink-0 text-[11px] tabular-nums text-tag-red-ink">{summary.failedCount} gagal</span>
+        )}
+        {!running && summary.durationMs !== undefined && summary.durationMs >= 1_000 && (
+          <span className="shrink-0 text-[11px] tabular-nums text-faint">{formatElapsed(summary.durationMs)}</span>
+        )}
+        <ChevronIcon open={open} className="h-3.5 w-3.5 shrink-0 text-faint" />
+      </button>
+
+      {open && (
+        <div
+          id={bodyId}
+          className="mt-1.5 ml-1.5 flex flex-col gap-1 border-l border-line pl-2.5"
+        >
+          {steps.map(renderStep)}
+          {liveThinking && <ThinkingBlock text={liveThinking} live />}
+          {steps.length >= 8 && (
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="mt-1 w-fit rounded px-2 py-0.5 text-[11px] text-faint transition-colors hover:bg-hover/65 hover:text-muted"
+            >
+              Lipat proses
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+function renderGroupedBlock(block: GroupedBotBlock, liveThinking?: string): ReactNode {
   switch (block.kind) {
+    case "process":
+      return <ProcessGroup key={block.key} steps={block.steps} liveThinking={liveThinking} />;
     case "thinking":
       return <ThinkingBlock key={block.key} text={block.text} durationMs={block.durationMs} live={false} />;
     case "text":
@@ -148,8 +250,31 @@ function renderBlock(block: BotBlock): ReactNode {
   }
 }
 
-/** Satu giliran bot: kepala (avatar + nama) sekali per giliran, lalu blok-bloknya; `tail` = teks yang masih mengalir. */
-export function BotGroup({ role, header, blocks, tail }: { role: RoleId; header: boolean; blocks: BotBlock[]; tail?: ReactNode }) {
+export type LiveTail = { thinking?: string; text?: string };
+
+/** Satu giliran bot: kepala (avatar + nama) sekali per giliran, lalu blok-bloknya; `live` = teks/pikiran yang masih mengalir. */
+export function BotGroup({
+  role,
+  header,
+  blocks,
+  live,
+}: {
+  role: RoleId;
+  header: boolean;
+  blocks: BotBlock[];
+  live?: LiveTail;
+}) {
+  const thinkingOnly = Boolean(live?.thinking) && !live?.text;
+  const grouped = useMemo(
+    () => groupBotBlocks(blocks, { hasLiveThinking: thinkingOnly }),
+    [blocks, thinkingOnly],
+  );
+  // Jika blok terakhir berupa grup proses dan agen masih berpikir (belum menulis teks jawaban),
+  // gabungkan indikator berpikir ke grup proses itu supaya tidak melompat-lompat baris baru.
+  const foldThinkingIntoLast = thinkingOnly && grouped.at(-1)?.kind === "process";
+  const trailingThinking = !foldThinkingIntoLast && live?.thinking ? live.thinking : undefined;
+  const hasTail = Boolean(trailingThinking || live?.text);
+
   return (
     <article aria-label={`Balasan ${ROLE_SHORT[role] ?? role}`} className="flex min-w-0 flex-col gap-2.5">
       {header && (
@@ -158,13 +283,23 @@ export function BotGroup({ role, header, blocks, tail }: { role: RoleId; header:
           {ROLE_SHORT[role] ?? role}
         </p>
       )}
-      {blocks.map(renderBlock)}
-      {tail}
+      {grouped.map((block, index) =>
+        renderGroupedBlock(
+          block,
+          foldThinkingIntoLast && index === grouped.length - 1 ? live?.thinking : undefined,
+        ),
+      )}
+      {hasTail && (
+        <div key="live" data-live className="contents">
+          {trailingThinking && <ThinkingBlock text={trailingThinking} live={!live?.text} />}
+          {live?.text && <BotText text={live.text} streaming />}
+        </div>
+      )}
     </article>
   );
 }
 
-export function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): ReactNode {
+export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail): ReactNode {
   switch (item.kind) {
     case "user":
       return <OwnerMessage key={item.key} text={item.event.text} attachments={item.event.attachments} taskId={taskId} />;
@@ -204,7 +339,7 @@ export function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): 
         </p>
       );
     case "bot":
-      return <BotGroup key={item.key} role={item.role} header={item.header} blocks={item.blocks} tail={tail} />;
+      return <BotGroup key={item.key} role={item.role} header={item.header} blocks={item.blocks} live={live} />;
   }
 }
 

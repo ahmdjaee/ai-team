@@ -5,6 +5,7 @@ import { useEngines } from "../accounts.ts";
 import { AccountsSection } from "./AccountsSection.tsx";
 import { BotSettings } from "./BotSettings.tsx";
 import { Button } from "./Button.tsx";
+import { StorageSection } from "./StorageSection.tsx";
 import { Switch } from "./Switch.tsx";
 import { isDesktop } from "../desktop.ts";
 import { playNotificationSound } from "../lib/sound.ts";
@@ -194,6 +195,8 @@ export function Settings({
           Jumlah tugas yang menunggu keputusan Anda selalu tampil di judul tab, mis. “(2) AI Team”.
         </p>
       </section>
+
+      <StorageSection />
     </div>
   );
 }

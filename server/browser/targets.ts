@@ -21,6 +21,11 @@ const FIND_TIMEOUT_MS = 10_000;
  * kalau-kalau sedang beranimasi, lalu berhenti. Dulu kasus ini selalu menghabiskan 10 detik.
  */
 const HIDDEN_GRACE_MS = 2_000;
+/**
+ * Jeda singkat sebelum fail-fast pada elemen disabled/readonly (mis. tombol yang sedang transisi
+ * aktif setelah aksi sebelumnya). Jauh lebih cepat daripada menunggu 5 detik timeout Playwright.
+ */
+const ACTIONABLE_GRACE_MS = 450;
 const POLL_MS = 100;
 
 /** Ref seperti yang disalin agen: `e12`, `ref=e12`, atau `[ref=e12]`. */
@@ -47,17 +52,160 @@ export async function resolveTarget(page: Page, args: TargetArgs): Promise<Locat
   throw new TargetError("butuh `ref` (dari snapshot), `selector`, atau `text`");
 }
 
+/** Hitung elemen tanpa melempar bila ref iframe sudah basi ("Invalid frame in aria-ref selector"). */
+export async function safeCount(locator: Locator): Promise<number> {
+  try {
+    return await locator.count();
+  } catch {
+    return 0;
+  }
+}
+
 async function byRef(page: Page, raw: string): Promise<Locator> {
   const ref = cleanRef(raw);
   if (!REF_RE.test(ref)) throw new TargetError(`ref "${raw}" tidak dikenal — salin dari snapshot, mis. e12 atau f1e3`);
   const locator = page.locator(`aria-ref=${ref}`);
-  if ((await locator.count()) > 0) return locator;
+  if ((await safeCount(locator)) > 0) return locator;
   // Snapshot terbatas (`selector`) hanya mendaftarkan ref di dalam bagiannya. Snapshot penuh
   // mendaftarkan ulang semua elemen dengan nomor yang sama, jadi ref lama yang elemennya masih ada
   // kembali berlaku.
   await page.ariaSnapshot({ mode: "ai", timeout: 5_000 }).catch(() => undefined);
-  if ((await locator.count()) > 0) return locator;
+  if ((await safeCount(locator)) > 0) return locator;
   throw new TargetError(`ref ${ref} tidak ada lagi di halaman (elemennya hilang atau halaman berganti) — panggil snapshot lagi`);
+}
+
+type ActionabilityProbe =
+  | { ok: true }
+  | { ok: false; retry: boolean; message: string };
+
+/**
+ * Dijalankan DI halaman: periksa secara cepat apakah elemen benar-benar siap menerima `click`/`fill`/`select`,
+ * termasuk mendeteksi wrapper Select2 (sering tampak sebagai `textbox` readonly di snapshot).
+ */
+function probeActionability(el: Element, mode: "click" | "fill" | "select"): ActionabilityProbe {
+  const findSelect2Backing = (node: Element): { hint: string; options: string[] } | undefined => {
+    const container = node.closest(".select2-container");
+    if (!container && !node.className?.toString().includes("select2")) return undefined;
+    let select: HTMLSelectElement | null = null;
+    if (node.id) {
+      const m = /^select2-(.+)-container$/.exec(node.id);
+      if (m?.[1]) {
+        const candidate = document.getElementById(m[1]);
+        if (candidate instanceof HTMLSelectElement) select = candidate;
+      }
+    }
+    if (!select && container?.previousElementSibling instanceof HTMLSelectElement) {
+      select = container.previousElementSibling;
+    }
+    if (!select && container?.parentElement) {
+      select = container.parentElement.querySelector("select.select2-hidden-accessible, select");
+    }
+    if (!select) return { hint: "elemen <select> pasangannya", options: [] };
+    const hint = select.id
+      ? `#${select.id}`
+      : select.name
+        ? `select[name="${select.name}"]`
+        : "elemen <select> pasangannya";
+    const options = Array.from(select.options)
+      .slice(0, 20)
+      .map((o) => (o.label === o.value ? o.label : `${o.label} (value=${o.value})`));
+    return { hint, options };
+  };
+
+  const disabled = (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true";
+
+  if (mode === "click") {
+    if (disabled) {
+      return {
+        ok: false,
+        retry: true,
+        message: "elemen disabled — periksa syarat yang belum terpenuhi; kalau seharusnya aktif, itu temuan",
+      };
+    }
+    return { ok: true };
+  }
+
+  if (mode === "select") {
+    if (!(el instanceof HTMLSelectElement)) {
+      const s2 = findSelect2Backing(el);
+      if (s2) {
+        return {
+          ok: false,
+          retry: false,
+          message: `elemen ini pembungkus Select2, bukan <select> aslinya — pakai select_option({ selector: ${JSON.stringify(s2.hint)}, ... })${s2.options.length ? `. Opsi: ${s2.options.join(" | ")}` : ""}`,
+        };
+      }
+      return {
+        ok: false,
+        retry: false,
+        message: "elemen ini bukan <select> native — buka dropdown-nya dengan click, lalu klik opsinya (opsi yang muncul tercantum di hasil click)",
+      };
+    }
+    if (disabled) {
+      return {
+        ok: false,
+        retry: true,
+        message: "elemen <select> disabled — periksa syarat yang belum terpenuhi; kalau seharusnya aktif, itu temuan",
+      };
+    }
+    return { ok: true };
+  }
+
+  // mode === "fill"
+  const isInput = el instanceof HTMLInputElement;
+  const isTextarea = el instanceof HTMLTextAreaElement;
+  const isEditableHost = (el as HTMLElement).isContentEditable === true;
+  if (!isInput && !isTextarea && !isEditableHost) {
+    const s2 = findSelect2Backing(el);
+    if (s2) {
+      return {
+        ok: false,
+        retry: false,
+        message: `elemen ini tampilan Select2 (bukan field ketik) — pakai select_option({ selector: ${JSON.stringify(s2.hint)}, ... })${s2.options.length ? `. Opsi: ${s2.options.join(" | ")}` : ""}`,
+      };
+    }
+    if (el instanceof HTMLSelectElement) {
+      return { ok: false, retry: false, message: "elemen ini <select> native — pakai select_option, bukan fill" };
+    }
+    return {
+      ok: false,
+      retry: false,
+      message: `elemen ini bukan field isian (<${el.tagName.toLowerCase()}>) — panggil snapshot dan pakai ref textbox-nya`,
+    };
+  }
+  if (disabled) {
+    return {
+      ok: false,
+      retry: true,
+      message: "field ini disabled — periksa syarat yang belum terpenuhi; kalau seharusnya aktif, itu temuan",
+    };
+  }
+  const readonly =
+    (isInput && (el.readOnly || el.getAttribute("aria-readonly") === "true")) ||
+    (isTextarea && (el.readOnly || el.getAttribute("aria-readonly") === "true"));
+  if (readonly) {
+    return { ok: false, retry: true, message: "field ini read-only, tidak bisa diisi" };
+  }
+  return { ok: true };
+}
+
+/**
+ * Fail-fast untuk elemen yang sudah pasti disabled, read-only, bukan field isian, atau pembungkus
+ * Select2 — memangkas timeout 5 detik Playwright menjadi ~2–450 ms.
+ */
+export async function assertActionable(locator: Locator, mode: "click" | "fill" | "select"): Promise<void> {
+  const deadline = Date.now() + ACTIONABLE_GRACE_MS;
+  for (;;) {
+    let check: ActionabilityProbe | undefined;
+    try {
+      check = await locator.evaluate(probeActionability, mode, { timeout: 1_000 });
+    } catch {
+      return;
+    }
+    if (!check || check.ok) return;
+    if (!check.retry || Date.now() >= deadline) throw new TargetError(check.message);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
 }
 
 async function byQuery(page: Page, args: TargetArgs): Promise<Locator> {
