@@ -34,6 +34,7 @@ export type { AskDefaults, AskMessage, Assignment, AttentionEvent, AutonomyMode,
 
 export type { AccountView, ClaudeSource, Effort, GatewayView, ModelDefaults, ModelKey, ModelOption, ProviderId };
 export type { AgentUsage, UsageWindow } from "../server/accounts/usage.ts";
+export type { CleanupResult, CleanupTarget, StorageSummary } from "../server/maintenance.ts";
 
 /** Pengaturan dari server plus nilai `.env` yang berlaku kalau model/penalaran dikosongkan. */
 export type SettingsView = Settings & { defaults: ModelDefaults };
@@ -138,6 +139,10 @@ export type LiveState = {
   viewport?: { width: number; height: number };
   /** Owner memegang kendali browser sejak (ms epoch); agen menunggu. */
   controlledSince?: number;
+  /** Jumlah tab terbuka (hanya diisi saat > 1). */
+  tabCount?: number;
+  /** Indeks tab aktif 1-based (hanya diisi saat > 1). */
+  tabIndex?: number;
 };
 
 /** Aksi bot di browser untuk overlay Live (topik `live:<id>`); lihat server/browser/live.ts. */
@@ -319,9 +324,21 @@ export const api = {
     }),
   setMode: (id: string, mode: AutonomyMode) =>
     request<{ ok: true; task: Task }>(`/api/tasks/${id}/mode`, { method: "POST", body: JSON.stringify({ mode }) }),
+  /** Simpan profil sesi login browser aktif tugas ini ke project (untuk dipakai ulang tugas QA berikutnya). */
+  saveLiveSession: (id: string, name: string) =>
+    request<{ ok: true; name: string; cookies: number; origins: number; savedAt: string }>(
+      `/api/tasks/${encodeURIComponent(id)}/live/session`,
+      { method: "POST", body: JSON.stringify({ name }) },
+    ),
   settings: () => request<SettingsView>("/api/settings"),
   saveSettings: (patch: SettingsPatch) =>
     request<SettingsView>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  storage: () => request<import("../server/maintenance.ts").StorageSummary>("/api/maintenance/storage"),
+  cleanStorage: (target: import("../server/maintenance.ts").CleanupTarget = "all") =>
+    request<import("../server/maintenance.ts").CleanupResult>("/api/maintenance/clean", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    }),
 
   accounts: () => request<{ accounts: AccountView[] }>("/api/accounts"),
   /** Pemakaian satu agen; `force` = baca ulang tanpa cache server. */

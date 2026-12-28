@@ -1,4 +1,4 @@
-import type { Locator, Page, Request } from "playwright";
+import type { Locator, Page, Request, Response } from "playwright";
 
 /**
  * Hasil sebuah aksi browser untuk agen: menunggu halaman tenang, lalu melaporkan apa yang berubah.
@@ -37,6 +37,8 @@ export type SettleOptions = {
 
 /** Klik, Enter, pilih opsi, drag: bisa memicu request dan render ulang. */
 export const SETTLE_FULL: SettleOptions = { quietMs: 300, domQuietMs: 150, maxMs: 5_000 };
+/** Kontrol lokal ringan (checkbox, radio): cepat kalau tidak memicu request, tetap tunggu bila ada fetch. */
+export const SETTLE_CONTROL: SettleOptions = { quietMs: 120, domQuietMs: 100, maxMs: 2_500 };
 /** Mengisi, mengetik, hover: biasanya hanya validasi atau saran yang muncul. */
 export const SETTLE_LIGHT: SettleOptions = { quietMs: 150, domQuietMs: 100, maxMs: 2_000 };
 /**
@@ -71,6 +73,57 @@ const BACKGROUND_URL =
  */
 const LINGER_MS = 3_000;
 const FORGET_MS = 60_000;
+const MAX_NETWORK_ENTRIES = 100;
+const NETWORK_BODY_PREVIEW_CHARS = 400;
+const CAPTURED_TYPES = new Set(["xhr", "fetch", "document"]);
+const TEXTUAL_CONTENT_TYPE = /json|text\/|xml|javascript|problem\+json|html/i;
+
+export type NetworkEntry = {
+  seq: number;
+  at: number;
+  method: string;
+  url: string;
+  resourceType: string;
+  status?: number;
+  statusText?: string;
+  durationMs?: number;
+  contentType?: string;
+  bodyPreview?: string;
+  error?: string;
+};
+
+export type NetworkFilter = {
+  url?: string;
+  status?: "error" | "ok" | number;
+  method?: string;
+  limit?: number;
+  sinceSeq?: number;
+};
+
+/** Samarkan nilai sensitif (password/token/secret) pada cuplikan body JSON/teks respons jaringan. */
+export function redactNetworkBody(raw: string): string {
+  return raw
+    .replace(
+      /("(?:password|passwd|pwd|secret|token|access_token|refresh_token|api_key|apiKey|authorization|cookie|set-cookie)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi,
+      '$1"••••••"',
+    )
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1••••••");
+}
+
+function summarizeBody(raw: string, contentType: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const cleaned = /html/i.test(contentType)
+    ? trimmed
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    : trimmed.replace(/\s+/g, " ");
+  if (!cleaned) return undefined;
+  return clip(redactNetworkBody(cleaned), NETWORK_BODY_PREVIEW_CHARS);
+}
 
 /**
  * Dijalankan DI halaman: selesai saat DOM tidak berubah selama `quietMs` (true) atau saat batas
@@ -79,14 +132,22 @@ const FORGET_MS = 60_000;
 function domQuiet([quietMs, maxMs]: [number, number]): Promise<boolean> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const isOverlay = (node: unknown): boolean =>
+      node instanceof Element && Boolean(node.id === "__ai_team_view_overlay" || node.closest?.("#__ai_team_view_overlay"));
     const observer = new MutationObserver((records) => {
       // Animasi JS (marquee, carousel, framer-motion, transisi grafik SVG) mengubah style atau
-      // atribut SVG di setiap frame. Itu bukan perubahan isi, dan menunggunya membuat setiap aksi
-      // di halaman seperti itu habis sampai batas waktu.
-      const animation = records.every(
-        (record) => record.type === "attributes" && (record.attributeName === "style" || record.target instanceof SVGElement),
-      );
-      if (animation) return;
+      // atribut SVG di setiap frame; overlay sementara annotated `view` juga diabaikan.
+      const ignorable = records.every((record) => {
+        if (isOverlay(record.target)) return true;
+        if (
+          record.type === "childList" &&
+          [...record.addedNodes, ...record.removedNodes].every((node) => isOverlay(node))
+        ) {
+          return true;
+        }
+        return record.type === "attributes" && (record.attributeName === "style" || record.target instanceof SVGElement);
+      });
+      if (ignorable) return;
       clearTimeout(timer);
       timer = setTimeout(() => finish(true), quietMs);
     });
@@ -104,22 +165,140 @@ function domQuiet([quietMs, maxMs]: [number, number]): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Request jaringan yang belum selesai di satu halaman. */
+/** Request jaringan yang belum selesai dan ring-buffer respons API (`xhr`/`fetch`/`document`) satu halaman. */
 export class NetworkTracker {
   private readonly pending = new Map<Request, number>();
+  private readonly startedAt = new WeakMap<Request, number>();
+  private readonly entries: NetworkEntry[] = [];
+  private readonly reading = new Set<Promise<void>>();
+  private seq = 0;
   private lastChange = 0;
+
+  constructor(private readonly onHttpError?: (line: string) => void) {}
 
   attach(page: Page): void {
     page.on("request", (request) => {
-      if (!BUSY_TYPES.has(request.resourceType()) || BACKGROUND_URL.test(request.url())) return;
-      this.pending.set(request, Date.now());
-      this.lastChange = Date.now();
+      const type = request.resourceType();
+      const url = request.url();
+      if (BACKGROUND_URL.test(url)) return;
+      const now = Date.now();
+      if (CAPTURED_TYPES.has(type)) this.startedAt.set(request, now);
+      if (!BUSY_TYPES.has(type)) return;
+      this.pending.set(request, now);
+      this.lastChange = now;
     });
-    const done = (request: Request): void => {
+    page.on("response", (response) => {
+      this.recordResponse(response);
+    });
+    page.on("requestfinished", (request) => {
       if (this.pending.delete(request)) this.lastChange = Date.now();
+    });
+    page.on("requestfailed", (request) => {
+      if (this.pending.delete(request)) this.lastChange = Date.now();
+      const type = request.resourceType();
+      const url = request.url();
+      if (!CAPTURED_TYPES.has(type) || BACKGROUND_URL.test(url)) return;
+      const started = this.startedAt.get(request);
+      this.push({
+        seq: ++this.seq,
+        at: Date.now(),
+        method: request.method(),
+        url,
+        resourceType: type,
+        durationMs: started ? Math.max(0, Date.now() - started) : undefined,
+        error: request.failure()?.errorText ?? "request failed",
+      });
+    });
+  }
+
+  private push(entry: NetworkEntry): void {
+    this.entries.push(entry);
+    if (this.entries.length > MAX_NETWORK_ENTRIES) this.entries.shift();
+  }
+
+  private recordResponse(response: Response): void {
+    const request = response.request();
+    const type = request.resourceType();
+    const url = response.url();
+    const status = response.status();
+    if (BACKGROUND_URL.test(url)) return;
+    const isApi = type === "xhr" || type === "fetch";
+    const isError = status >= 400;
+    if (!CAPTURED_TYPES.has(type) && !isError) return;
+
+    const started = this.startedAt.get(request);
+    const contentType = response.headers()["content-type"] ?? "";
+    const entry: NetworkEntry = {
+      seq: ++this.seq,
+      at: Date.now(),
+      method: request.method(),
+      url,
+      resourceType: type,
+      status,
+      statusText: response.statusText(),
+      durationMs: started ? Math.max(0, Date.now() - started) : undefined,
+      contentType: contentType.split(";")[0]?.trim() || undefined,
     };
-    page.on("requestfinished", done);
-    page.on("requestfailed", done);
+    if (CAPTURED_TYPES.has(type) || isError) this.push(entry);
+
+    const shouldReadBody = (isApi || isError) && status !== 204 && status !== 304 && (!contentType || TEXTUAL_CONTENT_TYPE.test(contentType));
+    if (!shouldReadBody) {
+      if (isError) this.onHttpError?.(`[http ${status}] ${entry.method} ${url}`);
+      return;
+    }
+
+    const task = (async () => {
+      try {
+        const body = await within(response.text(), 1_000);
+        if (body) entry.bodyPreview = summarizeBody(body, contentType);
+      } catch {
+        // respons redirect/stream/batal tidak punya body teks
+      } finally {
+        if (isError) {
+          this.onHttpError?.(
+            `[http ${status}] ${entry.method} ${url}${entry.bodyPreview ? ` — ${clip(entry.bodyPreview, 240)}` : ""}`,
+          );
+        }
+      }
+    })();
+    this.reading.add(task);
+    void task.finally(() => this.reading.delete(task));
+  }
+
+  /** Tunggu pembacaan cuplikan body respons yang masih berjalan (paling lama `ms`). */
+  async flushBodies(ms = 300): Promise<void> {
+    if (this.reading.size === 0) return;
+    await within(Promise.allSettled([...this.reading]), ms);
+  }
+
+  count(): number {
+    return this.seq;
+  }
+
+  since(seq: number): NetworkEntry[] {
+    return this.entries.filter((entry) => entry.seq > seq);
+  }
+
+  history(filter: NetworkFilter = {}): NetworkEntry[] {
+    let list = this.entries;
+    if (filter.sinceSeq !== undefined) list = list.filter((entry) => entry.seq > filter.sinceSeq!);
+    if (filter.url) {
+      const needle = filter.url.toLowerCase();
+      list = list.filter((entry) => entry.url.toLowerCase().includes(needle));
+    }
+    if (filter.method) {
+      const method = filter.method.toUpperCase();
+      list = list.filter((entry) => entry.method.toUpperCase() === method);
+    }
+    if (filter.status === "error") {
+      list = list.filter((entry) => entry.error !== undefined || (entry.status !== undefined && entry.status >= 400));
+    } else if (filter.status === "ok") {
+      list = list.filter((entry) => entry.error === undefined && entry.status !== undefined && entry.status < 400);
+    } else if (typeof filter.status === "number") {
+      list = list.filter((entry) => entry.status === filter.status);
+    }
+    const limit = filter.limit ?? 20;
+    return list.slice(-limit);
   }
 
   /** Request yang masih berjalan dan dimulai sejak `since`. */
@@ -195,6 +374,31 @@ function describePending(busy: Array<[Request, number]>, now: number, page: Page
     });
 }
 
+/** Format daftar entri jaringan (`xhr`/`fetch`/`document`) untuk tool `network`. */
+export function formatNetwork(entries: NetworkEntry[], pageUrl: string): string {
+  if (entries.length === 0) return "Tidak ada request jaringan yang cocok.";
+  let origin = "";
+  try {
+    origin = new URL(pageUrl).origin;
+  } catch {
+    // halaman kosong
+  }
+  const lines = entries.map((entry) => {
+    let where = entry.url;
+    try {
+      const parsed = new URL(where);
+      where = parsed.origin === origin ? `${parsed.pathname}${parsed.search}` : `${parsed.host}${parsed.pathname}${parsed.search}`;
+    } catch {
+      // URL non-standar
+    }
+    const status = entry.error ? `FAILED (${entry.error})` : `${entry.status ?? "?"}`;
+    const ms = entry.durationMs !== undefined ? ` · ${entry.durationMs}ms` : "";
+    const head = `[${status}] ${entry.method} ${clip(where, 110)} (${entry.resourceType}${ms})`;
+    return entry.bodyPreview ? `${head}\n  ↳ ${entry.bodyPreview}` : head;
+  });
+  return `${entries.length} request terakhir:\n${lines.join("\n")}`;
+}
+
 /** "tenang setelah 0,5 s" — dipakai di tengah kalimat. */
 export function formatSettle(result: SettleResult): string {
   const lingering = result.lingering?.length ? `, kecuali request yang masih berjalan lama: ${result.lingering.join(", ")}` : "";
@@ -205,19 +409,32 @@ export function formatSettle(result: SettleResult): string {
 
 // ---------- tab baru ----------
 
-export type PopupRecord = { seq: number; url: string; title: string; done: Promise<void> };
+export type PopupRecord = {
+  seq: number;
+  url: string;
+  title: string;
+  kept: boolean;
+  page?: Page;
+  done: Promise<void>;
+};
 
 /**
- * Tab yang dibuka halaman (target=_blank, window.open). Tool hanya bekerja di tab utama, jadi tab
- * baru dicatat alamatnya lalu ditutup — agen membukanya dengan `open` bila perlu diuji. Tanpa ini
- * tab itu tak terlihat agen dan terus memakan CPU.
+ * Tab yang dibuka halaman (target=_blank, window.open). Secara bawaan tab baru dicatat alamatnya
+ * lalu ditutup supaya tidak menumpuk dan memakan CPU. Bila `keepPopups` diaktifkan (mis. `click({ keepPopup: true })`
+ * untuk alur SSO/OAuth atau pratinjau multi-tab), tab dibiarkan hidup agar sesi dapat mengadopsinya.
  */
 export class PopupTracker {
   private records: PopupRecord[] = [];
   private seq = 0;
+  private keep = false;
 
   attach(page: Page): void {
     page.on("popup", (popup) => this.capture(popup));
+  }
+
+  /** Aktifkan/nonaktifkan mode pertahankan popup untuk aksi yang sedang berjalan. */
+  setKeep(enabled: boolean): void {
+    this.keep = enabled;
   }
 
   count(): number {
@@ -226,7 +443,15 @@ export class PopupTracker {
 
   private capture(popup: Page): void {
     this.seq += 1;
-    const record: PopupRecord = { seq: this.seq, url: popup.url(), title: "", done: Promise.resolve() };
+    const kept = this.keep;
+    const record: PopupRecord = {
+      seq: this.seq,
+      url: popup.url(),
+      title: "",
+      kept,
+      ...(kept ? { page: popup } : {}),
+      done: Promise.resolve(),
+    };
     popup.on("request", (request) => {
       try {
         if (request.isNavigationRequest() && request.frame() === popup.mainFrame()) record.url = request.url();
@@ -239,7 +464,7 @@ export class PopupTracker {
       const url = popup.url();
       if (url && url !== "about:blank") record.url = url;
       record.title = (await within(popup.title().catch(() => ""), 1_000)) ?? "";
-      await popup.close().catch(() => undefined);
+      if (!kept) await popup.close().catch(() => undefined);
     })();
     this.records.push(record);
     if (this.records.length > 20) this.records.shift();
@@ -427,6 +652,103 @@ export function pageOverview(text: string): string {
   return `Isi: ${headings.length > 0 ? `${headings.join(" · ")} — ` : ""}${links} tautan, ${buttons} tombol, ${fields} field. Panggil snapshot untuk ref-nya.`;
 }
 
+const INTERACTIVE_LINE =
+  /^\s*- (?:button|link|textbox|searchbox|combobox|checkbox|radio|spinbutton|slider|switch|listbox|option|menuitem|menuitemcheckbox|menuitemradio|treeitem|tab)\b|\[cursor=pointer\]/;
+const STRUCTURAL_KEEP_LINE = /^\s*- (?:heading|alert|status|dialog|alertdialog)\b/;
+const ROW_LINE = /^(\s*)- row\b/;
+
+/**
+ * Ringkas snapshot panjang tanpa memotong bagian bawah halaman (tombol Submit / pagination):
+ * - Baris tabel berurutan yang melebihi `maxTableRows` diringkas (sisakan awal + 2 baris akhir);
+ * - Mode `interactiveOnly` hanya mempertahankan kontrol interaktif, heading, alert/dialog, beserta
+ *   kontainer leluhurnya.
+ */
+export function compactSnapshot(
+  text: string,
+  options: { interactiveOnly?: boolean; maxTableRows?: number } = {},
+): string {
+  const maxRows = options.maxTableRows ?? 10;
+  let lines = text.split("\n");
+
+  // 1. Ringkas deretan baris tabel panjang (`- row ...` pada indentasi yang sama).
+  if (maxRows > 0) {
+    type Block = { indent: number; isRow: boolean; lines: string[] };
+    const collapsed: string[] = [];
+    let i = 0;
+    while (i < lines.length) {
+      const match = ROW_LINE.exec(lines[i]!);
+      if (!match) {
+        collapsed.push(lines[i]!);
+        i += 1;
+        continue;
+      }
+      const rowIndent = match[1]!.length;
+      const run: Block[] = [];
+      while (i < lines.length) {
+        const cur = ROW_LINE.exec(lines[i]!);
+        if (!cur || cur[1]!.length !== rowIndent) break;
+        const start = i;
+        i += 1;
+        while (i < lines.length && lines[i]!.trim() !== "" && indentOf(lines[i]!) > rowIndent) i += 1;
+        run.push({ indent: rowIndent, isRow: true, lines: lines.slice(start, i) });
+      }
+      if (run.length <= maxRows) {
+        for (const block of run) collapsed.push(...block.lines);
+      } else {
+        const tailCount = Math.min(2, Math.max(1, Math.floor(maxRows / 4)));
+        const headCount = Math.max(1, maxRows - tailCount);
+        const omitted = run.length - headCount - tailCount;
+        for (const block of run.slice(0, headCount)) collapsed.push(...block.lines);
+        collapsed.push(
+          `${" ".repeat(rowIndent)}… (${omitted} baris tabel lain diringkas — pakai snapshot({ selector: "table" }) atau text untuk semua baris)`,
+        );
+        for (const block of run.slice(run.length - tailCount)) collapsed.push(...block.lines);
+      }
+    }
+    lines = collapsed;
+  }
+
+  if (!options.interactiveOnly) return lines.join("\n");
+
+  // 2. Saring ke elemen interaktif + heading/alert/dialog + leluhur langsungnya.
+  const keep = new Uint8Array(lines.length);
+  const parents: Array<{ index: number; indent: number }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    const indent = indentOf(line);
+    while (parents.length > 0 && parents[parents.length - 1]!.indent >= indent) parents.pop();
+    const isSummary = /^\s*… \(/.test(line);
+    if (isSummary || INTERACTIVE_LINE.test(line) || STRUCTURAL_KEEP_LINE.test(line)) {
+      keep[i] = 1;
+      for (const ancestor of parents) keep[ancestor.index] = 1;
+    }
+    parents.push({ index: i, indent });
+  }
+  return lines.filter((_, idx) => keep[idx] === 1).join("\n");
+}
+
+/**
+ * Snapshot ringkas yang siap ditempel langsung ke hasil `open`, supaya agen tidak perlu memanggil
+ * `snapshot` terpisah setiap membuka halaman. Mengembalikan `undefined` kalau halaman tetap terlalu besar.
+ */
+export function inlineSnapshotForOpen(text: string, maxChars = 6_000): { text: string; compacted: boolean } | undefined {
+  if (!text.trim()) return undefined;
+  if (text.length <= maxChars) return { text, compacted: false };
+  const compact = compactSnapshot(text, { interactiveOnly: true, maxTableRows: 6 });
+  if (compact.trim() && compact.length <= maxChars) return { text: compact, compacted: true };
+  return undefined;
+}
+
+/** Apakah daftar perubahan memuat elemen fana (toast/alert/dialog/tooltip) yang rawan hilang saat jeda LLM? */
+export function hasTransientUi(changes: Change[]): boolean {
+  return changes.some(
+    (change) =>
+      (change.kind === "+" || change.kind === "~") &&
+      change.lines.some((line) => !/^\s*−/.test(line) && /\b(?:alert|alertdialog|dialog|status|tooltip)\b/i.test(line)),
+  );
+}
+
 // ---------- perubahan antar-snapshot ----------
 
 type Entry = { index: number; indent: number; text: string; ref?: string; owner?: string };
@@ -514,12 +836,37 @@ function ownDelta(old: string[], now: string[]): { added: string[]; removed: str
  * `−` elemen teratas yang hilang. Murni — tanpa browser.
  */
 export function diffSnapshots(beforeText: string, afterText: string): Change[] {
+  const beforeEntries = parse(beforeText);
   const afterEntries = parse(afterText);
-  const before = nodesOf(parse(beforeText));
+  const before = nodesOf(beforeEntries);
   const after = nodesOf(afterEntries);
 
   const added = new Set([...after.keys()].filter((ref) => !before.has(ref)));
   const removed = new Set([...before.keys()].filter((ref) => !after.has(ref)));
+
+  // Wrapper struktural (mis. `<body>` baru muncul sebagai `generic` saat toast/modal portal ditempel
+  // ke `document.body` di sebelah `<main>` yang sudah ada, atau lenyap lagi saat portal ditutup)
+  // bukan elemen baru/hilang utuh: buang dari added/removed supaya anak barunya (toast/modal) yang dilaporkan.
+  for (const ref of [...added]) {
+    const node = after.get(ref)!;
+    for (let i = node.entry.index + 1; i < node.end; i += 1) {
+      const childRef = afterEntries[i]!.ref;
+      if (childRef && before.has(childRef)) {
+        added.delete(ref);
+        break;
+      }
+    }
+  }
+  for (const ref of [...removed]) {
+    const node = before.get(ref)!;
+    for (let i = node.entry.index + 1; i < node.end; i += 1) {
+      const childRef = beforeEntries[i]!.ref;
+      if (childRef && after.has(childRef)) {
+        removed.delete(ref);
+        break;
+      }
+    }
+  }
 
   // Elemen kosong (paragraf hasil, listbox saran) belum punya ref dan tampil sebagai baris biasa di
   // induknya; begitu berisi ia mendapat ref, dan kehilangannya lagi saat kosong. Baris lama di induk

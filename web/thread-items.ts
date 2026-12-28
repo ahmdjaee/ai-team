@@ -10,6 +10,7 @@
  * - Teks/thinking yang masih mengalir tidak ada di sini: thread merendernya di ekor grup terakhir, supaya flush
  *   10×/detik tidak menghitung ulang ribuan event.
  */
+import { toolPhrase } from "./activity.ts";
 import type { RoleId, StoredEvent, UiEvent } from "./api.ts";
 
 type Of<T extends StoredEvent["type"]> = Extract<StoredEvent, { type: T }>;
@@ -206,4 +207,150 @@ export function threadItems(events: readonly StoredEvent[], options: { active: b
 
   if (!options.active) out.stopOpenTools(undefined);
   return { items: out.items, openGroup: out.isOpen };
+}
+
+export type ProcessStep = Extract<BotBlock, { kind: "thinking" | "tool" }>;
+
+export type GroupedBotBlock = { kind: "process"; key: string; steps: ProcessStep[] } | BotBlock;
+
+/**
+ * Gabungkan deretan blok proses AI (`thinking` dan `tool`) yang berurutan menjadi satu blok lipat
+ * (`process`), supaya thread tetap ringkas seperti chat AI pada umumnya.
+ * - Satu langkah tunggal tanpa `liveThinking` di ekor tetap dirender langsung (sudah satu baris).
+ * - Teks jawaban bot, error, keputusan, dan baris hasil selalu memotong grup proses dan tetap tampil penuh.
+ */
+export function groupBotBlocks(
+  blocks: readonly BotBlock[],
+  options: { hasLiveThinking?: boolean } = {},
+): GroupedBotBlock[] {
+  const result: GroupedBotBlock[] = [];
+  let run: ProcessStep[] = [];
+
+  const flush = (trailing: boolean) => {
+    if (run.length === 0) return;
+    if (run.length === 1 && !(trailing && options.hasLiveThinking)) {
+      result.push(run[0]!);
+    } else {
+      result.push({ kind: "process", key: `p-${run[0]!.key}`, steps: run });
+    }
+    run = [];
+  };
+
+  for (const block of blocks) {
+    if (block.kind === "thinking" || block.kind === "tool") {
+      run.push(block);
+    } else {
+      flush(false);
+      result.push(block);
+    }
+  }
+  flush(true);
+  return result;
+}
+
+export type ProcessSummary = {
+  state: "running" | "done" | "failed" | "stopped";
+  toolCount: number;
+  thinkingCount: number;
+  failedCount: number;
+  /** Total durasi langkah (ms) dari gabungan interval tool + durasi berpikir; undefined bila tidak diketahui. */
+  durationMs?: number;
+  /** Label langkah aktif saat ini (bila sedang berjalan). */
+  activeLabel?: string;
+  /** Label ringkas utama saat tertutup. */
+  label: string;
+};
+
+/** Hitung gabungan lama interval `[start, end]` yang mungkin tumpang tindih (tool paralel). */
+function mergedIntervalMs(intervals: Array<[number, number]>): number {
+  if (intervals.length === 0) return 0;
+  const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let [curStart, curEnd] = sorted[0]!;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const [start, end] = sorted[i]!;
+    if (start <= curEnd) curEnd = Math.max(curEnd, end);
+    else {
+      total += curEnd - curStart;
+      curStart = start;
+      curEnd = end;
+    }
+  }
+  return total + (curEnd - curStart);
+}
+
+/** Ringkasan satu blok lipat proses AI: status, jumlah aksi, error, durasi, dan label satu baris. */
+export function summarizeProcess(steps: readonly ProcessStep[], liveThinking?: string): ProcessSummary {
+  const tools: ToolBlock[] = [];
+  let thinkingCount = 0;
+  let thinkingMs = 0;
+  let hasDuration = false;
+  const intervals: Array<[number, number]> = [];
+
+  for (const step of steps) {
+    if (step.kind === "thinking") {
+      thinkingCount += 1;
+      if (step.durationMs !== undefined) {
+        thinkingMs += Math.max(0, step.durationMs);
+        hasDuration = true;
+      }
+      continue;
+    }
+    tools.push(step);
+    const start = time(step.startedAt);
+    const end = time(step.endedAt);
+    if (start !== undefined && end !== undefined && end >= start) {
+      intervals.push([start, end]);
+      hasDuration = true;
+    }
+  }
+
+  const runningTools = tools.filter((t) => t.state === "running");
+  const failedCount = tools.filter((t) => t.state === "failed").length;
+  const stoppedCount = tools.filter((t) => t.state === "stopped").length;
+  const durationMs = hasDuration ? thinkingMs + mergedIntervalMs(intervals) : undefined;
+  const isLiveThinking = Boolean(liveThinking?.trim());
+
+  const countText = tools.length > 0 ? `${tools.length} aksi` : `${thinkingCount + (isLiveThinking ? 1 : 0)} proses berpikir`;
+
+  if (runningTools.length > 0 || isLiveThinking) {
+    let activeLabel: string;
+    if (runningTools.length > 0) {
+      const newest = runningTools[runningTools.length - 1]!;
+      const others = runningTools.length - 1;
+      activeLabel = `${toolPhrase(newest.name, newest.input)}${others > 0 ? ` +${others} lainnya` : ""}…`;
+    } else {
+      activeLabel = "Sedang berpikir…";
+    }
+    return {
+      state: "running",
+      toolCount: tools.length,
+      thinkingCount,
+      failedCount,
+      durationMs,
+      activeLabel,
+      label: activeLabel,
+    };
+  }
+
+  if (stoppedCount > 0 && tools.at(-1)?.state === "stopped") {
+    return {
+      state: "stopped",
+      toolCount: tools.length,
+      thinkingCount,
+      failedCount,
+      durationMs,
+      label: `Proses dihentikan · ${countText}`,
+    };
+  }
+
+  const allFailed = tools.length > 0 && failedCount === tools.length;
+  return {
+    state: allFailed ? "failed" : "done",
+    toolCount: tools.length,
+    thinkingCount,
+    failedCount,
+    durationMs,
+    label: `Proses AI · ${countText}`,
+  };
 }

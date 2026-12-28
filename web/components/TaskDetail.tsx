@@ -1,21 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type AutonomyMode, type EngineId, type RoleInfo } from "../api.ts";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
+import { lastBrowserAction } from "../lib/live-action.ts";
 import { nextSettingsTab } from "../lib/task-header.ts";
 import { projectPath, type Tab } from "../lib/paths.ts";
 import { useTaskThread } from "../useTaskThread.ts";
-import { AskPanel } from "./AskPanel.tsx";
 import { ENGINE_SHORT, useEngines } from "./EnginePicker.tsx";
-import { Attachments } from "./Attachments.tsx";
-import { Diff } from "./Diff.tsx";
-import { LiveView, lastBrowserAction } from "./LiveView.tsx";
-import { TaskNotes } from "./TaskNotes.tsx";
-import { TaskReport } from "./TaskReport.tsx";
-import { TaskSettings } from "./TaskSettings.tsx";
 import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
 import { TaskThread } from "./TaskThread.tsx";
 import { OwnerMessage } from "./thread/ThreadMessages.tsx";
+
+const AskPanel = lazy(() => import("./AskPanel.tsx").then((m) => ({ default: m.AskPanel })));
+const Attachments = lazy(() => import("./Attachments.tsx").then((m) => ({ default: m.Attachments })));
+const Diff = lazy(() => import("./Diff.tsx").then((m) => ({ default: m.Diff })));
+const LiveView = lazy(() => import("./LiveView.tsx").then((m) => ({ default: m.LiveView })));
+const TaskNotes = lazy(() => import("./TaskNotes.tsx").then((m) => ({ default: m.TaskNotes })));
+const TaskReport = lazy(() => import("./TaskReport.tsx").then((m) => ({ default: m.TaskReport })));
+const TaskSettings = lazy(() => import("./TaskSettings.tsx").then((m) => ({ default: m.TaskSettings })));
+
+const tabFallback = <p className="p-6 text-xs text-faint">Memuat tampilan…</p>;
 
 const ASK_KEY = "ai-team-ask";
 
@@ -385,24 +389,32 @@ export function TaskDetail({
           />
         )}
 
-        {tab === "live" && <LiveView taskId={task.id} live={live} lastAction={lastAction} />}
+        {tab !== "work" && (
+          <Suspense fallback={tabFallback}>
+            {tab === "live" && <LiveView taskId={task.id} live={live} lastAction={lastAction} />}
 
-        {tab === "report" && (
-          <TaskReport key={task.id} taskId={task.id} projectId={task.projectId} revision={reportRevision} />
+            {tab === "report" && (
+              <TaskReport key={task.id} taskId={task.id} projectId={task.projectId} revision={reportRevision} />
+            )}
+
+            {tab === "docs" && <Attachments taskId={task.id} docs={detail.docs} />}
+
+            {tab === "notes" && <TaskNotes taskId={task.id} onSaved={onChanged} />}
+
+            {tab === "diff" && <Diff projectId={detail.project?.id} />}
+
+            {tab === "settings" && <TaskSettings detail={detail} />}
+          </Suspense>
         )}
-
-        {tab === "docs" && <Attachments taskId={task.id} docs={detail.docs} />}
-
-        {tab === "notes" && <TaskNotes taskId={task.id} onSaved={onChanged} />}
-
-        {tab === "diff" && <Diff projectId={detail.project?.id} />}
-
-        {tab === "settings" && <TaskSettings detail={detail} />}
       </div>
 
       </div>
 
-      {asking && <AskPanel taskId={task.id} onClose={closeAsk} />}
+      {asking && (
+        <Suspense fallback={null}>
+          <AskPanel taskId={task.id} onClose={closeAsk} />
+        </Suspense>
+      )}
     </div>
   );
 }

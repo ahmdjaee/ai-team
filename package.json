@@ -7,6 +7,9 @@
   "scripts": {
     "check:auth": "bun scripts/check-auth.ts",
     "check:browser": "bun scripts/check-browser.ts",
+    "check:browser-v2": "bun scripts/check-browser-v2.ts",
+    "check:browser-v3": "bun scripts/check-browser-v3.ts",
+    "check:optimizations": "bun scripts/check-optimizations.ts",
     "server": "bun server/main.ts",
     "web": "bun --bun vite",
     "dev": "bun scripts/dev.mjs",

@@ -17,6 +17,7 @@ import { accountsRouter } from "./routes/accounts.ts";
 import { approvalsRouter } from "./routes/approvals.ts";
 import { askRouter } from "./routes/ask.ts";
 import { healthRouter } from "./routes/health.ts";
+import { maintenanceRouter } from "./routes/maintenance.ts";
 import { memoryRouter } from "./routes/memory.ts";
 import { projectsRouter } from "./routes/projects.ts";
 import { settingsRouter } from "./routes/settings.ts";
@@ -49,7 +50,7 @@ const app = express();
 // Pagar Host/Origin dulu: permintaan dari situs lain tidak boleh sampai membaca body sekalipun.
 app.use("/api", httpGuard);
 app.use(express.json({ limit: "20mb" }));
-app.use("/api", tasksRouter, askRouter, projectsRouter, approvalsRouter, memoryRouter, settingsRouter, workspaceRouter, healthRouter, accountsRouter);
+app.use("/api", tasksRouter, askRouter, projectsRouter, approvalsRouter, memoryRouter, settingsRouter, workspaceRouter, healthRouter, accountsRouter, maintenanceRouter);
 // Jalur internal untuk mesin Antigravity: server MCP lewat HTTP dan hook PreToolUse `agy`.
 app.use("/api", enginesRouter, mcpRouter, agyHookRouter);
 

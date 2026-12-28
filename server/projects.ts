@@ -151,6 +151,7 @@ export function updateProject(id: string, patch: Partial<Project>): Project | un
 export function deleteProject(id: string): boolean {
   if (!index.has(id)) return false;
   rmSync(projectDir(id), { recursive: true, force: true });
+  rmSync(join(CONFIG.browserSessionsDir, id), { recursive: true, force: true });
   return index.delete(id);
 }
 

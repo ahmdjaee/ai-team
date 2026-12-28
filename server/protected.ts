@@ -26,7 +26,16 @@ export const ACCOUNTS_FILE = join(CONFIG.dataDir, "accounts.json");
 
 /** Folder (dan berkas) terlindung, path absolut. */
 export function protectedDirs(): string[] {
-  return [...new Set([CONFIG.accountsDir, CONFIG.antigravity.dir, ACCOUNTS_FILE, PERSONAL_GEMINI_DIR, ANTIGRAVITY_CODE_DIR])];
+  return [
+    ...new Set([
+      CONFIG.accountsDir,
+      CONFIG.browserSessionsDir,
+      CONFIG.antigravity.dir,
+      ACCOUNTS_FILE,
+      PERSONAL_GEMINI_DIR,
+      ANTIGRAVITY_CODE_DIR,
+    ]),
+  ];
 }
 
 /** Untuk `classifyCommand`: path absolut plus ekor relatifnya. */
@@ -35,6 +44,7 @@ export function protectedCommandPaths(): string[] {
     ...new Set([
       ...protectedDirs(),
       tail(CONFIG.accountsDir),
+      tail(CONFIG.browserSessionsDir),
       tail(ACCOUNTS_FILE),
       tail(CONFIG.antigravity.dir),
       tail(ANTIGRAVITY_CODE_DIR),

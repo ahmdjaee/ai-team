@@ -191,7 +191,9 @@ export type OwnerInput =
   | { t: "down" | "up"; x: number; y: number; button: "left" | "right" | "middle"; clicks: number }
   | { t: "wheel"; x: number; y: number; dx: number; dy: number }
   | { t: "key"; phase: "down" | "up"; key: string; ctrl?: boolean; meta?: boolean }
-  | { t: "text"; text: string };
+  | { t: "text"; text: string }
+  | { t: "nav"; action: "back" | "forward" | "reload" }
+  | { t: "goto"; url: string };
 
 export function sendInput(task: string, input: OwnerInput): void {
   write({ op: "input", task, input });

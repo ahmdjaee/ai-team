@@ -1,5 +1,5 @@
 import { ModeChip } from "./thread/ModeChip.tsx";
-import { BotText, BotGroup, ThreadActivity, renderItem } from "./thread/ThreadMessages.tsx";
+import { BotGroup, ThreadActivity, renderItem, type LiveTail } from "./thread/ThreadMessages.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { projectPath } from "../lib/paths.ts";
@@ -27,7 +27,6 @@ import {
 import { threadItems, type BotBlock, type ThreadItem } from "../thread-items.ts";
 import type { Streaming } from "../useTaskThread.ts";
 import { ApprovalCard, QuestionCard } from "./Cards.tsx";
-import { ThinkingBlock } from "./ChatBits.tsx";
 import {
   ATTACHMENT_MAX_BYTES,
   MAX_ATTACHMENTS,
@@ -533,25 +532,22 @@ export function TaskThread({
   const rendered = useMemo(() => visibleItems.map((item) => renderItem(item, taskId)), [visibleItems, taskId]);
 
   // Teks dan pikiran yang masih mengalir, di ekor grup bot terakhir (atau grup baru kalau giliran ini belum menulis apa pun).
-  const tail =
-    streaming.thinking || streaming.text ? (
-      <div key="live" data-live className="contents">
-        {streaming.thinking && <ThinkingBlock text={streaming.thinking} live={!streaming.text} />}
-        {streaming.text && <BotText text={streaming.text} streaming />}
-      </div>
-    ) : undefined;
+  const live: LiveTail | undefined =
+    streaming.thinking || streaming.text
+      ? { thinking: streaming.thinking || undefined, text: streaming.text || undefined }
+      : undefined;
   const last = visibleItems.at(-1);
-  const joinsLast = Boolean(tail) && model.openGroup && last?.kind === "bot";
+  const joinsLast = Boolean(live) && model.openGroup && last?.kind === "bot";
   // Satu daftar ber-key: grup terakhir yang menerima ekor live tidak di-mount ulang saat giliran ditutup.
-  const rows = joinsLast ? [...rendered.slice(0, -1), renderItem(last!, taskId, tail)] : rendered;
-  const liveGroup = tail && !joinsLast ? <BotGroup key="live-group" role={task.role} header blocks={[]} tail={tail} /> : null;
+  const rows = joinsLast ? [...rendered.slice(0, -1), renderItem(last!, taskId, live)] : rendered;
+  const liveGroup = live && !joinsLast ? <BotGroup key="live-group" role={task.role} header blocks={[]} live={live} /> : null;
 
   const streamingNow = Boolean(streaming.text);
   const activity = useMemo(
     () => deriveActivity({ status, taskStatus, streaming: streamingNow, events }),
     [status, taskStatus, streamingNow, events],
   );
-  const showActivity = showThreadActivity(activity, Boolean(tail), disconnected);
+  const showActivity = showThreadActivity(activity, Boolean(live), disconnected);
 
   // Sinkronkan posisi scroll tepat sebelum paint hanya saat isi thread berubah (bukan setiap ketikan/tick jam):
   // - jika riwayat lama disisipkan di atas (`headSeq` turun), pertahankan baris yang sedang dibaca;

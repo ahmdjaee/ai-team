@@ -628,6 +628,10 @@ export function referencedTaskIds(register: Register, coverage: CoverageCell[]):
 // ---------- ringkasan untuk konteks agen ----------
 
 const FIXED_RECENT_MS = 14 * 24 * 60 * 60 * 1000;
+/** Batas default daftar minor terbuka & baru ditutup di system prompt agar proyek besar tidak membengkak. */
+const DIGEST_MAX_MINOR_OPEN = 20;
+const DIGEST_MAX_RECENT_CLOSED = 15;
+const DIGEST_COMPACT_MAX_OPEN = 12;
 
 function line(finding: Finding): string {
   // Tugas yang dihapus diberi tanda supaya agen tidak mencoba membuka foldernya.
@@ -635,23 +639,72 @@ function line(finding: Finding): string {
     .slice(-4)
     .map((id) => (isDeleted(id) ? `${id} (dihapus)` : id))
     .join(",");
-  const resolved = finding.resolution && !OPEN_STATUSES.includes(finding.status) ? ` — ${finding.resolution.note.slice(0, 120)}` : "";
+  const resolved = finding.resolution && !OPEN_STATUSES.includes(finding.status) ? ` — ${finding.resolution.note.slice(0, 80)}` : "";
   return `- ${finding.id} · ${finding.severity} · ${finding.status} · ${finding.title}${finding.area ? ` · ${finding.area}` : ""}${tasks ? ` · ${tasks}` : ""}${resolved}`;
 }
 
-/** Blok register untuk system prompt: semua yang masih terbuka, plus yang baru saja ditutup. */
-export function registerDigest(projectId: string): string {
+export type DigestOptions = {
+  /** Mode ringkas (dipakai panel Tanya): cukup ringkasan jumlah + blocker/major utama. */
+  compact?: boolean;
+  maxMinorOpen?: number;
+  maxRecentClosed?: number;
+};
+
+/**
+ * Blok register untuk system prompt: semua blocker & major terbuka selalu tampil utuh,
+ * sedangkan minor terbuka dan temuan baru ditutup dibatasi agar token konteks tetap terkendali.
+ */
+export function registerDigest(projectId: string, options: DigestOptions = {}): string {
   const { findings } = readRegister(projectId);
   if (findings.length === 0) return "";
   const cutoff = Date.now() - FIXED_RECENT_MS;
-  const open = findings.filter((finding) => OPEN_STATUSES.includes(finding.status));
-  const closed = findings.filter(
-    (finding) => !OPEN_STATUSES.includes(finding.status) && !finding.mergedInto && Date.parse(finding.updatedAt) >= cutoff,
-  );
+  const open = findings.filter((finding) => OPEN_STATUSES.includes(finding.status) && !finding.mergedInto);
+  const closed = findings
+    .filter((finding) => !OPEN_STATUSES.includes(finding.status) && !finding.mergedInto && Date.parse(finding.updatedAt) >= cutoff)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const rank = (finding: Finding): number => FINDING_SEVERITIES.indexOf(finding.severity);
   const parts = [`${open.length} terbuka, ${closed.length} ditutup dalam 14 hari terakhir, ${findings.length} total.`];
-  if (open.length > 0) parts.push("Terbuka:", ...open.sort((a, b) => rank(a) - rank(b)).map(line));
-  if (closed.length > 0) parts.push("Baru ditutup (jangan dilaporkan ulang kecuali muncul lagi — itu regresi):", ...closed.map(line));
+
+  if (options.compact) {
+    if (open.length > 0) {
+      const sorted = [...open].sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
+      const shown = sorted.slice(0, DIGEST_COMPACT_MAX_OPEN);
+      parts.push("Terbuka utama:", ...shown.map(line));
+      if (sorted.length > shown.length) {
+        parts.push(`… dan ${sorted.length - shown.length} temuan terbuka lainnya (lihat findings.json atau findings_list).`);
+      }
+    }
+    return parts.join("\n");
+  }
+
+  if (open.length > 0) {
+    const high = open
+      .filter((finding) => finding.severity !== "minor")
+      .sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
+    const minorAll = open.filter((finding) => finding.severity === "minor");
+    const maxMinor = options.maxMinorOpen ?? DIGEST_MAX_MINOR_OPEN;
+    let minorShown = [...minorAll].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, maxMinor);
+    // Pastikan temuan terbuka pertama menurut urutan register tetap ikut bila ia minor (kontrak gate).
+    const firstOpen = open[0];
+    if (firstOpen && firstOpen.severity === "minor" && maxMinor > 0 && !minorShown.some((item) => item.id === firstOpen.id)) {
+      minorShown = [firstOpen, ...minorShown.slice(0, maxMinor - 1)];
+    }
+    const omittedMinor = minorAll.length - minorShown.length;
+    parts.push("Terbuka:", ...high.map(line), ...minorShown.map(line));
+    if (omittedMinor > 0) {
+      parts.push(`… dan ${omittedMinor} temuan minor terbuka lain (pakai tool findings_list({ status: "open" }) bila perlu daftar lengkap).`);
+    }
+  }
+
+  if (closed.length > 0) {
+    const maxClosed = options.maxRecentClosed ?? DIGEST_MAX_RECENT_CLOSED;
+    const shownClosed = closed.slice(0, maxClosed);
+    const omittedClosed = closed.length - shownClosed.length;
+    parts.push("Baru ditutup (jangan dilaporkan ulang kecuali muncul lagi — itu regresi):", ...shownClosed.map(line));
+    if (omittedClosed > 0) {
+      parts.push(`… dan ${omittedClosed} temuan baru ditutup lain (pakai findings_list({ status: "fixed" }) untuk mengecek regresi).`);
+    }
+  }
   return parts.join("\n");
 }
 

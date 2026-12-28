@@ -2,6 +2,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "
 import { basename, extname, join } from "node:path";
 import type { Download, Page } from "playwright";
 import { clip, within } from "./outcome.ts";
+import { previewXlsxFile } from "./xlsx.ts";
 
 /**
  * Unduhan dari halaman yang diuji (tombol Ekspor, URL ekspor, PDF). Dulu `open` ke URL ekspor gagal
@@ -197,6 +198,26 @@ export function describeDownload(record: DownloadRecord): string {
   const lines = [`Unduhan tersimpan: ./downloads/${record.file} (${formatSize(record.size)}, ${kind.label}) — dari ${shortUrl(record.url)}`];
   if (record.size === 0) {
     lines.push("Berkasnya KOSONG (0 byte).");
+  } else if (kind.label === "Excel (xlsx)") {
+    const info = previewXlsxFile(record.path);
+    if ("error" in info) {
+      lines.push(`Pratinjau .xlsx gagal: ${info.error}`);
+    } else {
+      const sheetSummary = `Sheet (${info.sheets.length}): ${info.sheets.slice(0, 8).join(", ")}${info.sheets.length > 8 ? ", …" : ""}`;
+      if (info.rowCount === 0) {
+        lines.push(`${sheetSummary}. Sheet “${info.activeSheet}” kosong (0 baris).`);
+      } else {
+        const preview: string[] = [];
+        let chars = 0;
+        for (const row of info.previewRows) {
+          const line = clip(row.join(" | "), 200);
+          if (chars + line.length > 600) break;
+          preview.push(`  │ ${line}`);
+          chars += line.length;
+        }
+        lines.push(`${sheetSummary}. Sheet “${info.activeSheet}”: ${info.rowCount} baris. Awal isinya:`, ...preview);
+      }
+    }
   } else if (kind.text) {
     const content = head.toString("utf8").replace(/^﻿/, "");
     const rows = content.split(/\r?\n/);

@@ -18,7 +18,7 @@ import type { ApprovalDecision, RunnerHooks } from "../../agent/runner.ts";
 import { applySessionConfig } from "./config-options.ts";
 import { AcpEventMapper } from "./events.ts";
 import { HOOK_PATH, registerHookHandler, type HookAnswer, type HookPayload } from "./hooks.ts";
-import { decideTool } from "./permissions.ts";
+import { decideTool, READONLY_MODE_NOTE } from "./permissions.ts";
 import { spawnAgy, type AgyProcess, type Launcher } from "./process.ts";
 import { toAskQuestions, uiTool } from "./tools.ts";
 
@@ -113,6 +113,7 @@ export class AcpTaskRunner implements AgentRunner {
   private browser?: BrowserSession;
   private readonly hook: { token: string; revoke: () => void };
   private currentModel?: string;
+  private pendingModeNote?: string;
 
   constructor(
     readonly taskId: string,
@@ -144,7 +145,16 @@ export class AcpTaskRunner implements AgentRunner {
   /** Mode dinilai hook di setiap tool call, jadi perubahan berlaku seketika tanpa menyentuh agy. */
   async setMode(mode: AutonomyMode): Promise<void> {
     if (this.mode === mode) return;
+    const prev = this.mode;
     this.mode = mode;
+    if (this.proc) {
+      if (mode === "readonly") {
+        this.pendingModeNote =
+          "[Sistem: Mode tugas diubah ke Hanya baca — jangan membuat/mengubah berkas atau menjalankan perintah tulis; gunakan hanya tool baca dan jawab di chat.]";
+      } else if (prev === "readonly") {
+        this.pendingModeNote = `[Sistem: Mode tugas diubah dari Hanya baca ke ${MODE_LABEL[mode]} — operasi tulis sesuai aturan role sekarang diizinkan kembali.]`;
+      }
+    }
     this.emit({ type: "notice", text: `Mode tugas diubah ke ${MODE_LABEL[mode]}.` });
   }
 
@@ -261,12 +271,14 @@ export class AcpTaskRunner implements AgentRunner {
       }
       turn.prompting = true;
       turn.prompts += 1;
+      const modeNote = this.pendingModeNote;
+      this.pendingModeNote = undefined;
       let response: acp.PromptResponse | undefined;
       let failure: string | undefined;
       try {
         response = await proc.connection.agent.request(acp.methods.agent.session.prompt, {
           sessionId,
-          prompt: [{ type: "text", text: next }],
+          prompt: [{ type: "text", text: next }, ...(modeNote ? [{ type: "text" as const, text: modeNote }] : [])],
         });
       } catch (error) {
         failure = error instanceof Error ? error.message : String(error);
@@ -336,7 +348,7 @@ export class AcpTaskRunner implements AgentRunner {
   }
 
   private systemPrompt(): string {
-    return `${ROLES[this.role].persona}${contextBlock(this.taskId)}${ENGINE_NOTES}`;
+    return `${ROLES[this.role].persona}${contextBlock(this.taskId)}${ENGINE_NOTES}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`;
   }
 
   private mcpFactories(): Parameters<typeof registerMcpEndpoint>[0] {
@@ -690,6 +702,7 @@ export class AcpTaskRunner implements AgentRunner {
       args,
       workspaceDir: this.sessionDir ?? workspaceForTask(this.taskId),
       taskDir: taskDir(this.taskId),
+      conversationId: payload.conversationId ?? this.sessionId,
       commandVerdict: (command) => commandVerdict(this.taskId, this.role, command),
     });
 

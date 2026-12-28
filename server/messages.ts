@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { projectOfTask, workspaceForTask } from "./context.ts";
+import { OPEN_STATUSES, readRegister } from "./findings.ts";
 import { ROLES } from "./roles.ts";
 import { assetsDir, listAssets, reportPath, taskDir, type Assignment, type Task } from "./tasks.ts";
 
@@ -89,6 +90,22 @@ export function composeHandoffMessage(task: Task, previous: Assignment, note?: s
   }
   artefacts.push(`laporan (kalau ada): ${reportPath(task.id)}`);
   lines.push("", "## Artefak yang sudah ada", ...artefacts.map((item) => `- ${item}`));
+
+  const linkedFindings = readRegister(task.projectId)
+    .findings.filter(
+      (finding) =>
+        OPEN_STATUSES.includes(finding.status) &&
+        !finding.mergedInto &&
+        (finding.occurrences.some((item) => item.taskId === task.id) || finding.fix?.taskId === task.id),
+    )
+    .slice(0, 15);
+  if (linkedFindings.length > 0) {
+    lines.push(
+      "",
+      "## Temuan register terkait tugas ini",
+      ...linkedFindings.map((f) => `- ${f.id} · ${f.severity} · ${f.status} · ${f.title}`),
+    );
+  }
 
   lines.push("", workspaceBlock(task), CLOSING);
   return lines.join("\n");

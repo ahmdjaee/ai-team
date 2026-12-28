@@ -11,6 +11,7 @@ import { scheduler } from "./agent/scheduler.ts";
 import { live } from "./browser/live.ts";
 import { notifyProject } from "./changes.ts";
 import { recordDeleted } from "./deleted-tasks.ts";
+import { purgeTaskCliSessions } from "./maintenance.ts";
 import { buildProjectRecap, forgetProjectRecap } from "./recap.ts";
 import { threads } from "./store.ts";
 import { ACTIVE_STATUSES, getTask, removeTask } from "./tasks.ts";
@@ -63,6 +64,7 @@ export async function deleteTask(id: string): Promise<{ projectId: string }> {
 
   threads.forget(id);
   live.forget(id);
+  purgeTaskCliSessions(removed);
   forgetProjectRecap(removed.projectId);
   // Report project memuat ulang: baris rekapnya pindah ke "dihapus", rujukannya diberi label.
   notifyProject(removed.projectId);

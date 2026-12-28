@@ -280,13 +280,66 @@ function isSafeSshOptionValue(spec: string): boolean {
   return SAFE_SSH_OPTIONS.has(key) && value.length > 0;
 }
 
+const SAFE_TIMEOUT_DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
+const SAFE_TIMEOUT_SIGNAL = /^[A-Z0-9]+$/i;
+
 /**
- * Parse satu segmen `ssh [opsi aman] tujuan <perintah jarak jauh>`.
+ * Jika segmen diawali `timeout [opsi aman] <durasi> ssh …`, kupas prefix `timeout`-nya lalu
+ * kembalikan sisa argumen mulai dari `ssh`. Selain itu kembalikan `undefined`.
+ */
+function stripSafeTimeoutPrefix(words: string[]): string[] | undefined {
+  if (words[0] !== "timeout") return words;
+  let i = 1;
+  while (i < words.length) {
+    const token = words[i] ?? "";
+    if (token === "--") {
+      i += 1;
+      break;
+    }
+    if (!token.startsWith("-") || token === "-") break;
+    if (token === "--preserve-status" || token === "--foreground") {
+      i += 1;
+      continue;
+    }
+    if (token === "-k" || token === "--kill-after") {
+      const value = words[++i];
+      if (!value || !SAFE_TIMEOUT_DURATION.test(value)) return undefined;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--kill-after=")) {
+      if (!SAFE_TIMEOUT_DURATION.test(token.slice("--kill-after=".length))) return undefined;
+      i += 1;
+      continue;
+    }
+    if (token === "-s" || token === "--signal") {
+      const value = words[++i];
+      if (!value || !SAFE_TIMEOUT_SIGNAL.test(value)) return undefined;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--signal=")) {
+      if (!SAFE_TIMEOUT_SIGNAL.test(token.slice("--signal=".length))) return undefined;
+      i += 1;
+      continue;
+    }
+    return undefined;
+  }
+  const duration = words[i];
+  if (!duration || !SAFE_TIMEOUT_DURATION.test(duration)) return undefined;
+  const rest = words.slice(i + 1);
+  return rest[0] === "ssh" ? rest : undefined;
+}
+
+/**
+ * Parse satu segmen `[timeout <durasi>] ssh [opsi aman] tujuan <perintah jarak jauh>`.
  * Mengembalikan string perintah jarak jauh persis seperti yang dikirim OpenSSH ke `sshd`
  * (seluruh argumen setelah tujuan digabung dengan spasi), atau `undefined` jika bukan `ssh` aman.
  */
 export function extractSafeSshRemoteCommand(segment: string): string | undefined {
-  const words = tokenizeShellWords(segment, { rejectUnquotedDollar: true });
+  const rawWords = tokenizeShellWords(segment, { rejectUnquotedDollar: true });
+  if (!rawWords) return undefined;
+  const words = stripSafeTimeoutPrefix(rawWords);
   if (!words || words[0] !== "ssh") return undefined;
 
   let i = 1;
@@ -559,7 +612,7 @@ export function isReadOnlySshAllowed(
     const words = tokenizeShellWords(segment, { rejectUnquotedDollar: false });
     if (!words || words.length === 0) return false;
 
-    if (words[0] === "ssh") {
+    if (words[0] === "ssh" || words[0] === "timeout") {
       const remote = extractSafeSshRemoteCommand(segment);
       if (!remote) return false;
       const cleanRemote = stripSafeRedirectsAndCheckUnsafe(remote);
