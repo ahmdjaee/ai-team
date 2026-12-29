@@ -197,6 +197,14 @@ export function searchIndexableDocs(docs: SearchDoc[], rawQuery: string, limit =
   return hits.slice(0, Math.max(1, Math.min(limit, 50)));
 }
 
+/**
+ * Alamat hasil cari untuk satu temuan: tab Report project dengan `?finding=`, supaya papan temuan langsung
+ * terbuka di temuan itu (dibaca `web/lib/project-report.ts`).
+ */
+export function findingSearchUrl(projectId: string, findingId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}?tab=recap&finding=${encodeURIComponent(findingId)}`;
+}
+
 /** Kumpulkan dan cari konten di seluruh register temuan, laporan tugas, catatan, konteks & memori. */
 export function searchWorkspaceContent(
   rawQuery: string,
@@ -233,7 +241,7 @@ export function searchWorkspaceContent(
           matchId: finding.id,
           title: `${finding.id} · ${finding.title}`,
           body: bodyParts.join("\n"),
-          url: `/projects/${encProject}?tab=recap`,
+          url: findingSearchUrl(project.id, finding.id),
           projectId: project.id,
           projectName: project.name,
           severity: finding.severity,

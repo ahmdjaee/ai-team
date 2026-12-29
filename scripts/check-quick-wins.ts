@@ -33,7 +33,7 @@ const { projectsRouter } = await import("../server/routes/projects.ts");
 const { tasksRouter } = await import("../server/routes/tasks.ts");
 const { searchRouter } = await import("../server/routes/search.ts");
 const { isSafeGitRef, workspaceRouter } = await import("../server/routes/workspace.ts");
-const { extractSnippet, scoreDocument, searchIndexableDocs, tokenizeQuery } = await import("../server/search.ts");
+const { extractSnippet, findingSearchUrl, scoreDocument, searchIndexableDocs, tokenizeQuery } = await import("../server/search.ts");
 const { formatDiffCommentsPrompt, lineKey } = await import("../web/lib/diff-comments.ts");
 
 import type { SearchDoc } from "../server/search.ts";
@@ -408,6 +408,11 @@ try {
   // 4. Pencarian Global Full-Text (unit murni: ranking, multi-term, snippet)
   // ============================================================
   {
+    check(
+      "hasil cari temuan membuka papan temuan di temuan itu",
+      findingSearchUrl("p 1", "F-128") === "/projects/p%201?tab=recap&finding=F-128",
+      findingSearchUrl("p 1", "F-128"),
+    );
     check("tokenizeQuery memecah, huruf kecil, & dedup", JSON.stringify(tokenizeQuery("  CORS   jwt cors  ")) === JSON.stringify(["cors", "jwt"]));
 
     const snippet = extractSnippet(
@@ -425,7 +430,7 @@ try {
         matchId: "F-128",
         title: "F-128 · Validasi kupon gagal di checkout",
         body: "Diskon 100% masih bisa dipakai ulang saat race condition pada endpoint pembayaran.",
-        url: "/projects/p1?tab=recap",
+        url: "/projects/p1?tab=recap&finding=F-128",
         projectId: "p1",
         projectName: "Shop",
         severity: "blocker",
