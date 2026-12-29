@@ -6,6 +6,7 @@ import { shortDate } from "../lib/day.ts";
 import { ENGINE_SHORT } from "../lib/engines.ts";
 import { projectPath, taskPath } from "../lib/paths.ts";
 import { roleShortOf, roleToneOf } from "../lib/role-presentation.ts";
+import { settingsPath } from "../lib/settings-tabs.ts";
 import { PageHeader } from "./PageHeader.tsx";
 import { TabBar } from "./TabBar.tsx";
 
@@ -138,7 +139,7 @@ function QuotaNotice({ alerts }: { alerts: QuotaAlert[] }) {
       <div>
         <strong>Peringatan kuota langganan:</strong> {text}
       </div>
-      <Link to="/settings" className="font-medium underline underline-offset-2">
+      <Link to={settingsPath("bots")} className="font-medium underline underline-offset-2">
         Atur di Pengaturan
       </Link>
     </section>

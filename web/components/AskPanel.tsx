@@ -8,6 +8,7 @@ import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits
 import { Button } from "./Button.tsx";
 import { ASK_DEFAULT_WIDTH, clampAskWidth, storedAskWidth } from "../lib/ask-panel.ts";
 import { useNow } from "../lib/clock.ts";
+import { settingsPath } from "../lib/settings-tabs.ts";
 import { RE_STICK_THRESHOLD, nextStickState } from "../lib/thread-scroll.ts";
 import { EngineModelChip } from "./composer/BotSelectors.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -489,7 +490,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
           {noEngine && (
             <p className="rounded-t-xl border-b border-line bg-tag-yellow px-3.5 py-2 text-[11px] text-tag-yellow-ink">
               Tanya butuh akun Claude atau Gemini —{" "}
-              <Link to="/settings" className="underline hover:text-ink">
+              <Link to={settingsPath("accounts")} className="underline hover:text-ink">
                 tambahkan di Pengaturan → Akun AI
               </Link>
               .

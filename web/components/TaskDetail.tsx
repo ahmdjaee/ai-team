@@ -3,6 +3,7 @@ import { api, type AutonomyMode, type EngineId, type RoleInfo } from "../api.ts"
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
 import { lastBrowserAction } from "../lib/live-action.ts";
+import { settingsPath } from "../lib/settings-tabs.ts";
 import { nextSettingsTab, taskStatusTag, taskTabs } from "../lib/task-header.ts";
 import { projectPath, type Tab } from "../lib/paths.ts";
 import { useTaskThread } from "../useTaskThread.ts";
@@ -34,7 +35,7 @@ function EngineWarning({ engine = "claude" }: { engine?: EngineId }) {
   if (!info || info.available) return null;
   return (
     <Link
-      to="/settings"
+      to={settingsPath("accounts")}
       title={info.reason}
       className="shrink-0 rounded bg-tag-yellow px-1.5 py-0.5 text-[11px] text-tag-yellow-ink hover:underline"
     >
@@ -383,6 +384,7 @@ export function TaskDetail({
             live: live.active,
             assets: detail.assets.length,
             docs: detail.docs.length,
+            notes: detail.hasNotes,
             diffFiles,
           })}
           value={tab}

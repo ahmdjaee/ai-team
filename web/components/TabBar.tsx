@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { formatTabCount, nextTabIndex, tabStopId, type TabItem } from "../lib/tabs.ts";
+import { formatTabCount, nextTabIndex, tabDotClass, tabStopId, type TabItem } from "../lib/tabs.ts";
 
 export type { TabItem } from "../lib/tabs.ts";
 
@@ -60,6 +60,7 @@ export function TabBar<Id extends string>({
         {tabs.map((tab, index) => {
           const active = tab.id === value;
           const count = formatTabCount(tab.count);
+          const dot = tabDotClass(tab.dot);
           return (
             <button
               key={tab.id}
@@ -77,7 +78,7 @@ export function TabBar<Id extends string>({
               {/* Spasi ini tidak tampak di flex, tetapi memisahkan label dan angka di nama aksesibel. */}
               {count !== null && " "}
               {count !== null && <span className="text-xs font-normal tabular-nums text-faint">{count}</span>}
-              {tab.dot && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-live-dot" />}
+              {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
             </button>
           );
         })}

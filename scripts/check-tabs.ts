@@ -1,5 +1,5 @@
 /** Uji logika baris tab: navigasi papan ketik, tab yang bisa difokus, dan format hitungan. Deterministik: bun run check:tabs */
-import { formatTabCount, nextTabIndex, tabStopId } from "../web/lib/tabs.ts";
+import { formatTabCount, nextTabIndex, tabDotClass, tabStopId } from "../web/lib/tabs.ts";
 
 let failed = 0;
 function expect(name: string, actual: unknown, wanted: unknown): void {
@@ -33,6 +33,10 @@ expect("hitungan biasa", formatTabCount(24), "24");
 expect("nol dan kosong tidak tampil", [formatTabCount(0), formatTabCount(undefined)], [null, null]);
 expect("angka rusak tidak tampil", [formatTabCount(Number.NaN), formatTabCount(-3), formatTabCount(Infinity)], [null, null, null]);
 expect("ribuan memakai titik", [formatTabCount(999), formatTabCount(1234), formatTabCount(1234567)], ["999", "1.234", "1.234.567"]);
+
+// 4. Warna titik
+expect("tanpa titik", [tabDotClass(undefined), tabDotClass(false)], [null, null]);
+expect("titik berlangsung merah, titik isi biru", [tabDotClass(true), tabDotClass("mark")], ["bg-live-dot", "bg-accent"]);
 
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);

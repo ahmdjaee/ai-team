@@ -18,8 +18,14 @@ Komponen halaman menyusun tampilan dan memegang alur data. Bagian yang dipakai l
 | `web/components/PageHeader.tsx` | Baris kepala halaman 56 px: induk, judul, keterangan, dan aksi. Dipakai semua halaman, tanpa garis bawah. |
 | `web/components/TabBar.tsx` | Baris tab 40 px bergaris bawah dengan navigasi papan ketik dan tempat alat konteks di kanan. Tab aktif dikontrol pemanggil. |
 | `web/components/Tooltip.tsx` | Keterangan untuk tombol ikon tanpa label, dirender di `body`. Mengisi `aria-label` anak yang belum punya. |
+| `web/components/TabTools.tsx` | Slot alat milik tab yang terbuka. Isi tab menulis `<TabTools>`, dan isinya muncul di kanan `TabBar` lewat portal. Tanpa `TabToolsProvider`, isinya tampil di tempat. |
+| `web/components/Sidebar.tsx`, `SidebarRail.tsx`, `SidebarPanel.tsx` | Sidebar dua bagian. Rel ikon 52 px memuat hal yang berlaku global (lipat, project baru, cari, notifikasi, sedang berjalan, memori, analitik, pengaturan, tema). Panel memuat pemilih project, tombol tugas baru, daftar riwayat, lalu Hub dan Memori project di dasar. Saat dilipat hanya rel yang tampil. |
+| `web/components/report/Segmented.tsx`, `ExportMenu.tsx` | Saklar dua-tiga pilihan di baris tab (mis. Ringkasan/Temuan, Papan/Daftar) dan menu Ekspor. |
+| `web/components/Settings.tsx` | Halaman Pengaturan tujuh tab; tab aktif disimpan di `?tab=`. Tautan dari halaman lain dibuat dengan `settingsPath()` di `web/lib/settings-tabs.ts`. |
 | `web/components/RelativeTime.tsx` | Pembaruan label umur; timer tidak merender ulang seluruh daftar. |
-| `web/lib/tabs.ts`, `tooltip.ts` | Aturan murni `TabBar` (tujuan panah, format hitungan) dan penempatan `Tooltip`. Diuji `check:tabs` dan `check:tooltip`. |
+| `web/lib/tabs.ts`, `tooltip.ts` | Aturan murni `TabBar` (tujuan panah, format hitungan, warna titik) dan penempatan `Tooltip`. Diuji `check:tabs` dan `check:tooltip`. |
+| `web/lib/sidebar.ts`, `task-header.ts`, `project-header.ts`, `settings-tabs.ts` | Aturan murni sidebar dan kepala halaman: isi rel, daftar tab, hitungan, tag status. Diuji `check:sidebar`, `check:task-header`, `check:project-page`, dan `check:settings-tabs`. |
+| `web/lib/inbox.ts`, `active.ts`, `analytics.ts`, `palette.ts`, `report-summary.ts`, `diff-list.ts` | Aturan murni per halaman (pengelompokan, saringan, ringkasan). Tiap berkas punya suite `check:*` sendiri. |
 | `web/lib/contrast.ts` | Rasio kontras WCAG. Dipakai `check:tokens` untuk menjaga warna di `web/styles.css`; jalankan suite itu setiap token berubah. |
 | `web/lib/composer.ts`, `engines.ts`, `finding-presentation.ts` | Format dan aturan presentasi bersama. |
 

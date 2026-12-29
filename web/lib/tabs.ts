@@ -5,9 +5,18 @@ export type TabItem<Id extends string = string> = {
   label: string;
   /** Jumlah isi tab, tampil redup di samping label. 0 dan kosong tidak ditampilkan. */
   count?: number;
-  /** Titik merah penanda ada yang sedang berlangsung, mis. browser aktif di tab Live. */
-  dot?: boolean;
+  /**
+   * Titik kecil di samping label. `true` = merah, ada yang sedang berlangsung (mis. browser aktif di tab Live);
+   * `"mark"` = biru, tab ini sudah punya isi (mis. Catatan yang sudah ditulis).
+   */
+  dot?: boolean | "mark";
 };
+
+/** Kelas warna titik tab, atau `null` kalau tab itu tidak bertitik. */
+export function tabDotClass(dot: TabItem["dot"]): string | null {
+  if (dot === "mark") return "bg-accent";
+  return dot ? "bg-live-dot" : null;
+}
 
 /**
  * Indeks tab yang difokuskan setelah `key` ditekan di tab `current`: panah kiri/kanan berputar di ujung,

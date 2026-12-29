@@ -12,13 +12,20 @@ export function nextSettingsTab(current: Tab): Tab {
 }
 
 /** Tab di kepala tugas. Setelan sengaja tidak ada: dibuka lewat menu `⋯`. */
-export function taskTabs(state: { live: boolean; assets: number; docs: number; diffFiles?: number }): TabItem<Tab>[] {
+export function taskTabs(state: {
+  live: boolean;
+  assets: number;
+  docs: number;
+  /** Catatan tugas sudah ada isinya. */
+  notes?: boolean;
+  diffFiles?: number;
+}): TabItem<Tab>[] {
   return [
     { id: "work", label: "Kerja" },
     { id: "live", label: "Live", dot: state.live },
     { id: "report", label: "Laporan", count: state.assets },
     { id: "docs", label: "Lampiran", count: state.docs },
-    { id: "notes", label: "Catatan" },
+    { id: "notes", label: "Catatan", dot: state.notes ? "mark" : false },
     { id: "diff", label: "Diff", count: state.diffFiles },
   ];
 }

@@ -33,6 +33,11 @@ expect("urutan tab tugas", tabs.map((tab) => tab.label), ["Kerja", "Live", "Lapo
 expect("semua tab selain setelan ada di baris tab", tabs.map((tab) => tab.id), TABS.filter((tab) => tab !== "settings"));
 expect("hitungan hanya di Laporan, Lampiran, dan Diff", tabs.map((tab) => tab.count ?? null), [null, null, 4, 12, null, 3]);
 expect("titik merah hanya di Live saat browser hidup", tabs.filter((tab) => tab.dot).map((tab) => tab.id), ["live"]);
+expect(
+  "catatan yang sudah ditulis diberi titik biru",
+  taskTabs({ live: false, assets: 0, docs: 0, notes: true }).filter((tab) => tab.dot).map((tab) => [tab.id, tab.dot]),
+  [["notes", "mark"]],
+);
 const quiet = taskTabs({ live: false, assets: 0, docs: 0 });
 expect("tanpa isi: tidak ada hitungan maupun titik", quiet.some((tab) => tab.dot || formatTabCount(tab.count) !== null), false);
 

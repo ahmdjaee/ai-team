@@ -27,6 +27,7 @@ import { maybeNotify, setTitleBadge, startAttentionStream } from "./notification
 import type { AppContext } from "./context.ts";
 import { ROLE_IDS, keepFilters, newTaskPath, taskPath } from "./lib/paths.ts";
 import { syncRolePresentation } from "./lib/role-presentation.ts";
+import { settingsPath } from "./lib/settings-tabs.ts";
 import { applyTheme, nextTheme, readTheme, type Theme } from "./theme.ts";
 import { watchForUpdate } from "./version.ts";
 
@@ -289,7 +290,7 @@ export function App() {
   const accounts = useAccounts();
   const noAccount = accounts !== undefined && !accounts.some(accountReady);
   const newTaskBlocked = noAccount ? "Tambahkan akun Claude atau Gemini dulu di Pengaturan → Akun AI" : undefined;
-  const openSettings = () => navigate(`/settings${keepFilters(search)}`);
+  const openSettings = () => navigate(settingsPath("accounts", search));
 
   const onSelectTask = useCallback(
     (id: string) => {

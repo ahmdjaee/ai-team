@@ -8,6 +8,7 @@ import { Combobox } from "../Combobox.tsx";
 import { Select } from "../Select.tsx";
 import { EngineIcon, RoleAvatar, GlobeIcon, ArrowRightIcon } from "./ComposerIcons.tsx";
 import { roleTitle, urlChipLabel } from "../../lib/composer.ts";
+import { settingsPath } from "../../lib/settings-tabs.ts";
 import type { BotChoiceState } from "../../hooks/useBotChoice.ts";
 
 /** Model bawaan bot untuk mesin itu: Pengaturan → Bot, lalu `.env` (Claude) atau bawaan akun agy (Gemini). */
@@ -105,7 +106,7 @@ export function EngineModelChip({
       value={`${engine}:${model ?? ""}`}
       onChange={(next) => {
         const picked = parseModelChoice(next);
-        if (picked.kind === "account") navigate("/settings");
+        if (picked.kind === "account") navigate(settingsPath("accounts"));
         else onChange(picked.engine, picked.model);
       }}
       ariaLabel="Mesin dan model"
