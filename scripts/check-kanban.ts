@@ -185,7 +185,7 @@ try {
   await page.goto(base + "/tasks/" + id + "/report");
   await page.locator("[data-report-now]").waitFor();
   const reportTabs = await page.locator("[data-report-section]").allInnerTexts();
-  assert.deepEqual(reportTabs, ["Report utama", "Temuan (7)"]);
+  assert.deepEqual(reportTabs, ["Ringkasan", "Temuan 7"]);
   await page.locator('[data-report-section="findings"]').click();
   await page.locator('[data-finding-card="F-001"]').waitFor();
   assert.equal(await page.locator("[data-finding-card]").count(), 6);

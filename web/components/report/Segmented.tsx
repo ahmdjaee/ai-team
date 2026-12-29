@@ -12,6 +12,8 @@ export function Segmented<Value extends string>({
   options: readonly {
     value: Value;
     label: string;
+    /** Jumlah di samping label, tampil redup. 0 dan kosong tidak ditampilkan. */
+    count?: number;
     disabled?: boolean;
     title?: string;
     /** Atribut `data-*` tambahan pada tombolnya. */
@@ -37,12 +39,14 @@ export function Segmented<Value extends string>({
             disabled={option.disabled}
             title={option.title}
             onClick={() => onChange(option.value)}
+            data-segment={option.value}
             {...option.data}
             className={`h-6 whitespace-nowrap rounded-md px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 ${
               active ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
             }`}
           >
             {option.label}
+            {option.count ? <span className="ml-1 font-normal tabular-nums text-faint"> {option.count}</span> : null}
           </button>
         );
       })}

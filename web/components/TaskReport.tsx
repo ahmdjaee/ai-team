@@ -23,6 +23,7 @@ import { renderMarkdown } from "../markdown.ts";
 import { subscribe } from "../realtime.ts";
 import { FindingBoard } from "./FindingBoard.tsx";
 import { ExportMenu } from "./report/ExportMenu.tsx";
+import { taskExportItems } from "../lib/report-export.ts";
 import { FindingRow } from "./report/FindingRow.tsx";
 import { Segmented } from "./report/Segmented.tsx";
 import { SEVERITY_STYLE, STATUS_LABEL } from "../lib/finding-presentation.ts";
@@ -549,7 +550,10 @@ export const TaskReport = memo(function TaskReport({
               ]}
             />
           )}
-          <ExportMenu taskId={taskId} />
+          <ExportMenu
+            ariaLabel="Ekspor laporan"
+            items={taskExportItems({ html: api.taskReportHtmlUrl(taskId), findings: api.taskFindingsMarkdownUrl(taskId) })}
+          />
         </div>
       </TabTools>
 

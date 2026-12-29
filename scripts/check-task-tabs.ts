@@ -3,6 +3,7 @@ import type { DocInfo } from "../web/api.ts";
 import { fileName, formatFileSize, groupByFolder } from "../web/lib/attachments.ts";
 import { diffFileDetail, diffStatusNote } from "../web/lib/diff-list.ts";
 import { liveBrowserLabel, liveStatusText, liveTabLabel } from "../web/lib/live-label.ts";
+import { exportUrl, projectExportItems, taskExportItems } from "../web/lib/report-export.ts";
 import { openFindingsText, reportSectionLabel, roundBodyWithoutTitle, settledFindingsText } from "../web/lib/report-summary.ts";
 
 let failed = 0;
@@ -67,6 +68,19 @@ expect("nama berkas di akar", fileName("d.md"), "d.md");
 expect("ukuran byte", formatFileSize(512), "512 B");
 expect("ukuran KB", formatFileSize(4_200), "4 KB");
 expect("ukuran MB", formatFileSize(1_572_864), "1.5 MB");
+
+// Menu Ekspor (tugas dan project memakai komponen yang sama)
+const taskExports = taskExportItems({ html: "/t.html", findings: "/t.md" });
+expect("ekspor tugas: HTML dulu, lalu temuan", taskExports.map((item) => item.label), ["Export HTML", "Download temuan"]);
+const projectExports = projectExportItems({ report: "/p.md", findings: "/pf.md", html: "/p.html" });
+expect(
+  "ekspor project: report lengkap, temuan, HTML",
+  projectExports.map((item) => [item.value, item.url]),
+  [["report", "/p.md"], ["findings", "/pf.md"], ["html", "/p.html"]],
+);
+expect("tiap pilihan ekspor punya keterangan", [...taskExports, ...projectExports].every((item) => item.description.length > 0), true);
+expect("pilihan dikenal memberi alamat unduhan", exportUrl(projectExports, "findings"), "/pf.md");
+expect("pilihan tak dikenal tidak mengunduh apa pun", exportUrl(taskExports, "report"), undefined);
 
 if (failed) {
   console.error(`\n${failed} pemeriksaan gagal`);

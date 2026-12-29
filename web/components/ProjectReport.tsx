@@ -14,6 +14,7 @@ import {
 import { renderMarkdown } from "../markdown.ts";
 import { subscribe } from "../realtime.ts";
 import { taskPath } from "../lib/paths.ts";
+import { projectExportItems } from "../lib/report-export.ts";
 import {
   VERDICT_LABEL,
   areaRows,
@@ -31,6 +32,8 @@ import { Button } from "./Button.tsx";
 import { Select } from "./Select.tsx";
 import { FindingBoard } from "./FindingBoard.tsx";
 import { ProjectRecap } from "./ProjectRecap.tsx";
+import { ExportMenu } from "./report/ExportMenu.tsx";
+import { Segmented } from "./report/Segmented.tsx";
 import { TabTools } from "./TabTools.tsx";
 
 const COVERAGE_STYLE: Record<CoverageState, string> = {
@@ -59,47 +62,6 @@ const VERDICT_STYLE: Record<ReportVerdict, string> = {
   "SIAP DENGAN CATATAN": "bg-tag-yellow text-tag-yellow-ink",
   "BELUM SIAP": "bg-tag-red text-tag-red-ink",
 };
-
-/** Saklar dua pilihan: Ringkasan | Temuan di baris tab, Papan | Daftar di atas register. */
-function Segments<Id extends string>({
-  items,
-  value,
-  onChange,
-  ariaLabel,
-}: {
-  items: readonly { id: Id; label: string; count?: number }[];
-  value: Id;
-  onChange: (id: Id) => void;
-  ariaLabel: string;
-}) {
-  return (
-    <div role="group" aria-label={ariaLabel} className="flex rounded-lg bg-hover p-0.5 text-xs">
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          data-segment={item.id}
-          aria-pressed={value === item.id}
-          onClick={() => onChange(item.id)}
-          className="rounded-md px-2.5 py-1 font-medium text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 aria-pressed:bg-raised aria-pressed:text-ink aria-pressed:shadow-xs"
-        >
-          {item.label}
-          {item.count ? <span className="ml-1 font-normal tabular-nums text-faint"> {item.count}</span> : null}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** Unduhan lewat tautan sementara, sama dengan mengklik `<a download>`. */
-function download(url: string): void {
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "";
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
 
 function Disclosure({
   title,
@@ -240,26 +202,11 @@ export function ProjectReport({
   const setSection = (next: ReportSection): void => setSearch(withReportSection(search, next), { replace: true });
   const { blocking, retest, open: openCount } = summaryFindings(active);
   const perArea = areaRows(active);
-  const exports = [
-    {
-      value: "report",
-      label: "Download report lengkap",
-      description: "Markdown: kesimpulan, semua temuan, cakupan uji, dan lampiran",
-      url: api.projectReportMarkdownUrl(projectId),
-    },
-    {
-      value: "findings",
-      label: "Download temuan",
-      description: "Markdown: ringkasan dan semua temuan, tanpa saringan",
-      url: api.projectFindingsMarkdownUrl(projectId),
-    },
-    {
-      value: "html",
-      label: "Export HTML",
-      description: "Satu berkas dengan screenshot tertanam, siap dibagikan atau dicetak PDF",
-      url: api.projectReportHtmlUrl(projectId),
-    },
-  ];
+  const exports = projectExportItems({
+    report: api.projectReportMarkdownUrl(projectId),
+    findings: api.projectFindingsMarkdownUrl(projectId),
+    html: api.projectReportHtmlUrl(projectId),
+  });
   const sync = (): void => {
     void api
       .curate(projectId)
@@ -291,11 +238,11 @@ export function ProjectReport({
   return (
     <div>
       <TabTools>
-        <Segments
+        <Segmented
           ariaLabel="Bagian report"
-          items={[
-            { id: "summary", label: "Ringkasan" },
-            { id: "findings", label: "Temuan", count: openCount },
+          options={[
+            { value: "summary", label: "Ringkasan" },
+            { value: "findings", label: "Temuan", count: openCount },
           ]}
           value={section}
           onChange={setSection}
@@ -314,19 +261,7 @@ export function ProjectReport({
           {curator.running ? "Mengurasi…" : "Sinkronkan"}
           {!curator.running && curator.pending > 0 ? ` (${curator.pending})` : ""}
         </Button>
-        <Select
-          variant="chip"
-          className="h-7 px-2.5 font-medium text-muted hover:bg-hover hover:text-ink"
-          trigger="Ekspor"
-          ariaLabel="Ekspor report"
-          listWidth={300}
-          value=""
-          options={exports}
-          onChange={(value) => {
-            const picked = exports.find((item) => item.value === value);
-            if (picked) download(picked.url);
-          }}
-        />
+        <ExportMenu ariaLabel="Ekspor report" items={exports} />
       </TabTools>
 
       {section === "summary" ? (
@@ -485,11 +420,11 @@ export function ProjectReport({
               Register temuan
               <span className="text-xs font-normal tabular-nums text-faint">{active.length}</span>
             </h2>
-            <Segments
+            <Segmented
               ariaLabel="Tampilan register"
-              items={[
-                { id: "board", label: "Papan" },
-                { id: "list", label: "Daftar" },
+              options={[
+                { value: "board", label: "Papan" },
+                { value: "list", label: "Daftar" },
               ]}
               value={board ? "board" : "list"}
               onChange={(next) => setBoard(next === "board")}
