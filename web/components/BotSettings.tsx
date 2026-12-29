@@ -12,18 +12,61 @@ import {
   type SettingsView,
 } from "../api.ts";
 import type { SettingsPatch } from "../../server/settings.ts";
+import { TONE_CLASSES, roleCodeOf, roleToneOf } from "../lib/role-presentation.ts";
+import { engineOptions } from "../lib/settings-bots.ts";
+import { LEAD } from "../lib/settings-ui.ts";
 import { ENGINE_SHORT, GeminiRiskNote, modelName } from "./EnginePicker.tsx";
 import { Select } from "./Select.tsx";
 
 const MODES: AutonomyMode[] = ["auto", "ask", "readonly"];
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
-const ENGINE_IDS: EngineId[] = ["claude", "antigravity"];
+
+/**
+ * Kolom tabel. Pecahannya mengikuti lebar tabel sendiri (`@container`), bukan layar, karena sidebar dan panel
+ * Tanya ikut memakan lebar.
+ */
+const ROW = "grid-cols-2 gap-x-4 gap-y-3 @4xl:grid-cols-[minmax(0,1.1fr)_8rem_minmax(0,1fr)_10.5rem_10.5rem] @4xl:items-center";
+
+/** Avatar inisial, nama, dan keterangan di kolom pertama. */
+function NameCell({
+  code,
+  tone,
+  name,
+  title,
+  badge,
+  children,
+}: {
+  code: string;
+  tone: { ink: string; surface: string };
+  name: string;
+  title?: string;
+  badge?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="col-span-2 flex min-w-0 items-center gap-2.5 @4xl:col-span-1">
+      <span
+        aria-hidden="true"
+        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${tone.surface} ${tone.ink}`}
+      >
+        {code}
+      </span>
+      <div className="min-w-0">
+        <span className="flex items-center gap-1.5 text-sm font-medium text-ink" title={title}>
+          <span className="truncate">{name}</span>
+          {badge && <span className="shrink-0 rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-muted">{badge}</span>}
+        </span>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /** Satu sel tabel; di layar sempit labelnya tampil di atas isinya. */
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-faint md:hidden">{label}</span>
+      <span className="mb-1 block text-xs text-faint @4xl:hidden">{label}</span>
       {children}
     </div>
   );
@@ -94,8 +137,7 @@ function EffortSelect({
   );
 }
 
-/** Pilihan mesin satu baris; dengan satu mesin siap cukup ditampilkan namanya. */
-function EngineChoice({
+function EngineSelect({
   label,
   engine,
   engines,
@@ -108,32 +150,15 @@ function EngineChoice({
   disabled?: boolean;
   onPick: (engine: EngineId) => void;
 }) {
-  const info = (id: EngineId) => engines?.find((item) => item.id === id);
-  const ready = ENGINE_IDS.filter((id) => info(id)?.available);
-  const blocked = engines && !info(engine)?.available;
-  if (ready.length <= 1 && !blocked) return <span className="text-xs text-muted">{ENGINE_SHORT[engine]}</span>;
   return (
-    <div className="flex gap-1" role="radiogroup" aria-label={`Mesin ${label}`}>
-      {ENGINE_IDS.map((id) => {
-        const available = info(id)?.available ?? false;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={engine === id}
-            disabled={disabled || (!available && engine !== id)}
-            title={available ? undefined : info(id)?.reason}
-            onClick={() => onPick(id)}
-            className={`rounded-lg border px-2 py-0.5 text-[11px] disabled:opacity-40 ${
-              engine === id ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-muted hover:border-line-strong"
-            }`}
-          >
-            {ENGINE_SHORT[id]}
-          </button>
-        );
-      })}
-    </div>
+    <Select
+      value={engine}
+      disabled={disabled}
+      onChange={(next) => onPick(next as EngineId)}
+      ariaLabel={`Mesin ${label}`}
+      className="w-full"
+      options={engineOptions(engine, engines)}
+    />
   );
 }
 
@@ -142,6 +167,7 @@ function EngineChoice({
  * pilihannya belum siap, pembantu ini memakai mesin lain yang siap — dan baris ini menyebutnya.
  */
 function HelperRow({
+  code,
   label,
   blurb,
   modelKey,
@@ -151,8 +177,9 @@ function HelperRow({
   saving,
   save,
   onPickEngine,
-  modeControl,
+  mode,
 }: {
+  code: string;
   label: string;
   blurb: string;
   modelKey: "curator" | "ask";
@@ -162,27 +189,26 @@ function HelperRow({
   saving: boolean;
   save: (patch: SettingsPatch) => void;
   onPickEngine: (engine: EngineId) => void;
-  modeControl?: ReactNode;
+  mode: ReactNode;
 }) {
   const engineInfo = engines?.find((item) => item.id === engine);
   const blocked = engines && !engineInfo?.available;
   const fallback = blocked ? engines?.find((item) => item.available) : undefined;
   return (
-    <div className="grid grid-cols-2 gap-3 border-t border-line px-3 py-2.5 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem] md:items-center">
-      <div className="col-span-2 min-w-0 md:col-span-1">
-        <span className="block text-sm text-ink">{label}</span>
+    <div className={`grid ${ROW} py-3`}>
+      <NameCell code={code} tone={TONE_CLASSES.gray} name={label}>
         {blocked ? (
-          <span className="block text-[11px] text-tag-yellow-ink" title={engineInfo?.reason}>
+          <span className="block text-xs text-tag-yellow-ink" title={engineInfo?.reason}>
             {fallback
               ? `Akun ${ENGINE_SHORT[engine]} belum siap — sementara memakai ${ENGINE_SHORT[fallback.id]}`
               : `Akun ${ENGINE_SHORT[engine]} belum siap`}
           </span>
         ) : (
-          <span className="block text-[11px] text-faint">{blurb}</span>
+          <span className="block text-xs text-faint">{blurb}</span>
         )}
-      </div>
+      </NameCell>
       <Cell label="Mesin">
-        <EngineChoice label={label} engine={engine} engines={engines} disabled={saving} onPick={onPickEngine} />
+        <EngineSelect label={label} engine={engine} engines={engines} disabled={saving} onPick={onPickEngine} />
       </Cell>
       <Cell label="Model">
         <ModelSelect
@@ -202,11 +228,7 @@ function HelperRow({
           onChange={(effort) => save({ efforts: { [modelKey]: effort } })}
         />
       </Cell>
-      {modeControl ? (
-        <Cell label="Mode">{modeControl}</Cell>
-      ) : (
-        <span className="hidden text-xs text-faint md:block">—</span>
-      )}
+      <Cell label="Mode">{mode}</Cell>
     </div>
   );
 }
@@ -239,15 +261,14 @@ export function BotSettings({
     settings.askEngine === "antigravity";
 
   return (
-    <section>
-      <h3 className="text-xs uppercase tracking-wide text-muted">Bot</h3>
-      <p className="mt-1 text-xs text-faint">
+    <section className="@container">
+      <p className={LEAD}>
         Bawaan untuk tugas dan operan baru; bisa diganti per pesan lewat pilihan bot dan mesin di kotak chat tugas. Model dan penalaran yang
-        dikosongkan memakai nilai <code>.env</code>.
+        dikosongkan memakai nilai <code className="font-mono text-[13px]">.env</code>.
       </p>
 
-      <div className="mt-3 rounded-lg border border-line bg-panel">
-        <div className="hidden gap-3 border-b border-line px-3 py-2 text-[10px] uppercase tracking-wide text-faint md:grid md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem]">
+      <div className="mt-4 divide-y divide-line border-b border-line">
+        <div className={`hidden ${ROW} pb-2.5 text-[13px] text-muted @4xl:grid`}>
           <span>Bot</span>
           <span>Mesin</span>
           <span>Model</span>
@@ -264,25 +285,22 @@ export function BotSettings({
           const engineInfo = info(engine);
           const blocked = engines && !engineInfo?.available;
           return (
-            <div
-              key={role.id}
-              className="grid grid-cols-2 gap-3 border-b border-line px-3 py-2.5 last:border-b-0 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem] md:items-center"
-            >
-              <div className="col-span-2 min-w-0 md:col-span-1">
-                <span className="flex items-center gap-1.5 truncate text-sm text-ink" title={role.blurb}>
-                  <span className="truncate">{role.title}</span>
-                  {role.custom && (
-                    <span className="shrink-0 rounded bg-hover px-1 py-0.5 text-[9.5px] font-medium text-muted">kustom</span>
-                  )}
-                </span>
+            <div key={role.id} className={`grid ${ROW} py-3`}>
+              <NameCell
+                code={roleCodeOf(role.id)}
+                tone={roleToneOf(role.id)}
+                name={role.title}
+                title={role.blurb}
+                badge={role.custom ? "kustom" : undefined}
+              >
                 {blocked && (
-                  <span className="block text-[11px] text-tag-yellow-ink" title={engineInfo?.reason}>
+                  <span className="block text-xs text-tag-yellow-ink" title={engineInfo?.reason}>
                     Akun {ENGINE_SHORT[engine]} belum siap
                   </span>
                 )}
-              </div>
+              </NameCell>
               <Cell label="Mesin">
-                <EngineChoice
+                <EngineSelect
                   label={role.title}
                   engine={engine}
                   engines={engines}
@@ -323,6 +341,7 @@ export function BotSettings({
           );
         })}
         <HelperRow
+          code="KM"
           label="Kurator memori"
           blurb="Merangkum temuan ke register project"
           modelKey="curator"
@@ -332,7 +351,7 @@ export function BotSettings({
           saving={saving}
           save={save}
           onPickEngine={(id) => save({ curatorEngine: id })}
-          modeControl={
+          mode={
             <Select
               value={settings.curatorAuto ? "auto" : "manual"}
               disabled={saving}
@@ -360,6 +379,7 @@ export function BotSettings({
           }
         />
         <HelperRow
+          code="PT"
           label="Panel Tanya"
           blurb="Bawaan saat panel dibuka; bisa diganti per pertanyaan"
           modelKey="ask"
@@ -369,16 +389,17 @@ export function BotSettings({
           saving={saving}
           save={save}
           onPickEngine={(id) => save({ askEngine: id })}
+          mode={<span className="text-[13px] text-muted">Hanya baca</span>}
         />
       </div>
 
-      <p className="mt-2 text-xs text-faint">
+      <p className="mt-4 max-w-[720px] text-[13px] leading-5 text-faint">
         Panel Tanya hanya membaca; mesin dan modelnya bisa diganti di panel untuk tiap pertanyaan. Di mode{" "}
-        <strong className="text-muted">Auto</strong>, empat kategori ini tetap memunculkan kartu persetujuan: service &amp;
+        <strong className="font-medium text-muted">Auto</strong>, empat kategori ini tetap memunculkan kartu persetujuan: service &amp;
         container, data &amp; database, kredensial/firewall/akses, hapus berkas &amp; paket. Perintah katastrofik tetap ditolak
         tanpa bisa disetujui.
       </p>
-      {usesGemini && <GeminiRiskNote className="mt-2" />}
+      {usesGemini && <GeminiRiskNote className="mt-3 max-w-[720px]" />}
     </section>
   );
 }

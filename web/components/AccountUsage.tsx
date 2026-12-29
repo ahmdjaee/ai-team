@@ -41,16 +41,13 @@ function WindowRow({ window }: { window: UsageWindow }) {
   const used = window.usedPercent;
   const reset = resetPhrase(window.resetsAt);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 md:grid-cols-[10rem_minmax(0,1fr)_6.5rem_9rem]">
-      <span className="truncate text-xs text-ink" title={window.label}>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[8rem_minmax(0,1fr)_2.5rem_8rem]">
+      <span className="truncate text-[13px] text-muted" title={window.label}>
         {window.label}
       </span>
-      <span className={`text-right text-xs tabular-nums md:order-3 ${TEXT[tone]}`}>
-        {used === null ? "—" : `${used}%`}
-        <span className="hidden md:inline"> terpakai</span>
-      </span>
+      <span className={`text-right text-[13px] font-medium tabular-nums sm:order-3 ${TEXT[tone]}`}>{used === null ? "—" : `${used}%`}</span>
       <div
-        className="col-span-2 h-1.5 overflow-hidden rounded-full bg-hover md:order-2 md:col-span-1"
+        className="col-span-2 h-1.5 overflow-hidden rounded-full bg-hover sm:order-2 sm:col-span-1"
         role="progressbar"
         aria-label={window.label}
         aria-valuemin={0}
@@ -59,13 +56,13 @@ function WindowRow({ window }: { window: UsageWindow }) {
       >
         {used !== null && used > 0 && <div className={`h-full rounded-full ${BAR[tone]}`} style={{ width: `${used}%` }} />}
       </div>
-      <span className="col-span-2 text-[11px] text-faint md:order-4 md:col-span-1 md:text-xs">{reset ? `reset ${reset}` : ""}</span>
+      <span className="col-span-2 text-xs text-faint sm:order-4 sm:col-span-1 sm:text-right">{reset ? `reset ${reset}` : ""}</span>
     </div>
   );
 }
 
 /**
- * Blok "Pemakaian langganan" di kartu akun: jendela kuota seperti dilaporkan agennya (`/usage`),
+ * Blok "Pemakaian langganan" di baris akun: jendela kuota seperti dilaporkan agennya (`/usage`),
  * ditampilkan ulang apa adanya. Desain: design/ai-team.figcraft, halaman "Pengaturan · pemakaian agen".
  */
 export function AccountUsage({
@@ -96,10 +93,10 @@ export function AccountUsage({
   const hotReset = resetPhrase(hot?.resetsAt);
 
   return (
-    <div className="mt-3 space-y-2 rounded-md bg-sunken px-3 py-2.5" aria-busy={loading}>
+    <div className="mt-4 space-y-3" aria-busy={loading}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="text-[11px] font-semibold text-muted">Pemakaian langganan</span>
-        {status && <span className="text-[11px] text-faint">{status}</span>}
+        <span className="text-xs font-medium text-muted">Pemakaian langganan</span>
+        {status && <span className="text-xs text-faint">{status}</span>}
       </div>
 
       {!usage && loading && (
@@ -114,13 +111,13 @@ export function AccountUsage({
       )}
 
       {!loading && failure && (
-        <p className="text-xs text-tag-yellow-ink">
+        <p className="text-[13px] text-tag-yellow-ink">
           {usage ? "Gagal memperbarui" : "Gagal membaca pemakaian"}: {failure.replace(/[.\s]*$/, "")}.
         </p>
       )}
 
       {usage && windows.length === 0 && (
-        <p className={`text-xs ${usage.error ? "text-tag-yellow-ink" : "text-faint"}`}>
+        <p className={`text-[13px] ${usage.error ? "text-tag-yellow-ink" : "text-faint"}`}>
           {usage.error ? `${usage.error.replace(/[.\s]*$/, ".")} Tekan Periksa untuk mencoba lagi.` : usage.note}
         </p>
       )}
@@ -128,14 +125,14 @@ export function AccountUsage({
       {windows.map((window, index) => (
         <div key={window.id}>
           {window.group && window.group !== windows[index - 1]?.group && (
-            <p className={`text-[10px] font-semibold uppercase tracking-wide text-faint ${index > 0 ? "pt-1.5" : ""} pb-1.5`}>{window.group}</p>
+            <p className={`text-xs text-faint ${index > 0 ? "pt-1" : ""} pb-2`}>{window.group}</p>
           )}
           <WindowRow window={window} />
         </div>
       ))}
 
       {hot && (
-        <p className="text-[11px] text-tag-red-ink">
+        <p className="text-[13px] text-tag-red-ink">
           Kuota {hot.group ? `${hot.group} ` : ""}
           {hot.label.toLowerCase()} {(hot.usedPercent ?? 0) >= 100 ? "habis" : "hampir habis"} — bot yang memakai {ENGINE_NAME[provider]} bisa
           berhenti{hotReset ? ` sampai ${hotReset}` : ""}.
