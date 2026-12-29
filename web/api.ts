@@ -8,6 +8,7 @@ import type {
   EngineId,
   GatewayView,
   ModelOption,
+  OpencodeLoginView,
   ProviderId,
   RoleId,
   ServiceEngineId,
@@ -72,7 +73,7 @@ export type { Playbook, PlaybookScope } from "../server/playbooks.ts";
 export type { QuotaAlert, UsageAnalytics } from "../server/analytics.ts";
 export type { WorktreeStatus } from "../server/worktree.ts";
 
-export type { AccountView, ClaudeSource, Effort, GatewayView, ModelDefaults, ModelKey, ModelOption, ProviderId };
+export type { AccountView, ClaudeSource, Effort, GatewayView, ModelDefaults, ModelKey, ModelOption, OpencodeLoginView, ProviderId };
 export type { AgentUsage, UsageWindow } from "../server/accounts/usage.ts";
 export type { CleanupResult, CleanupTarget, StorageSummary } from "../server/maintenance.ts";
 export type { SessionMeta as BrowserSessionMeta } from "../server/browser/sessions.ts";
@@ -485,6 +486,10 @@ export const api = {
     request<{ account: AccountView }>(`/api/accounts/${provider}/login/code`, { method: "POST", body: JSON.stringify({ code }) }),
   /** Batalkan login yang berjalan, atau tutup hasil login yang sudah selesai. */
   closeLogin: (provider: ProviderId) => request<{ account: AccountView }>(`/api/accounts/${provider}/login`, { method: "DELETE" }),
+  /** Akun OpenCode: `free` memakai model gratis; yang lain memulai login kode perangkat (lihat `account.opencodeLogin`). */
+  connectOpencode: (target: "free" | "opencode" | "openai") =>
+    request<{ account: AccountView }>("/api/accounts/opencode/connect", { method: "POST", body: JSON.stringify({ target }) }),
+  cancelOpencodeConnect: () => request<{ account: AccountView }>("/api/accounts/opencode/connect", { method: "DELETE" }),
   checkAccount: (provider: ProviderId) => request<{ account: AccountView }>(`/api/accounts/${provider}/check`, { method: "POST" }),
   logoutAccount: (provider: ProviderId) => request<{ account: AccountView }>(`/api/accounts/${provider}/logout`, { method: "POST" }),
   /** Tambah/ubah gateway Claude; server mengujinya ke `/v1/models` dulu. Token kosong saat mengubah = token lama. */

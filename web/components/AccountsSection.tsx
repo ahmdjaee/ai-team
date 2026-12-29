@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type AccountView, type AgentUsage, type ClaudeSource, type ProviderId, type TaskListItem } from "../api.ts";
 import { putAccount, useAccounts } from "../accounts.ts";
+import { opencodeLoginActive } from "../lib/opencode-account.ts";
 import { LEAD, LINE_LIST, ROW_ACTIONS, TAG, TEXT_BUTTON } from "../lib/settings-ui.ts";
 import { AccountUsage } from "./AccountUsage.tsx";
 import { Button } from "./Button.tsx";
 import { GatewayDialog } from "./GatewayDialog.tsx";
 import { LoginDialog } from "./LoginDialog.tsx";
+import { OpencodeDialog } from "./OpencodeDialog.tsx";
 
 const STATE_BADGE: Record<AccountView["state"], { text: string; className: string }> = {
   ok: { text: "Terhubung", className: "bg-tag-green text-tag-green-ink" },
@@ -112,7 +114,8 @@ function AccountRow({
   // Hanya relevan kalau ada gateway: dua akun Claude, satu yang dipakai bot.
   const twoClaude = account.provider === "claude" && account.gateway !== undefined;
   const inUse = twoClaude && account.claudeSource !== "gateway";
-  const badge = loginActive(account) ? { text: "Menunggu login…", className: "bg-tag-blue text-tag-blue-ink" } : STATE_BADGE[account.state];
+  const waiting = loginActive(account) || opencodeLoginActive(account.opencodeLogin);
+  const badge = waiting ? { text: "Menunggu login…", className: "bg-tag-blue text-tag-blue-ink" } : STATE_BADGE[account.state];
   const has = account.state === "ok" || account.state === "error" || account.state === "expired";
 
   const run = async (kind: "check" | "logout") => {
@@ -169,7 +172,7 @@ function AccountRow({
           {account.reason && account.state === "ok" && <p className={DETAIL}>{account.reason}</p>}
         </div>
         <div className={ROW_ACTIONS}>
-          {loginActive(account) ? (
+          {waiting ? (
             <Button size="sm" variant={primary ? "primary" : "secondary"} onClick={onLogin}>
               Lanjutkan login
             </Button>
@@ -196,6 +199,11 @@ function AccountRow({
                 <Button size="sm" variant={primary ? "primary" : "secondary"} onClick={onLogin}>
                   Login ulang
                 </Button>
+              )}
+              {account.provider === "opencode" && account.state === "ok" && (
+                <button onClick={onLogin} disabled={busy !== undefined} className={TEXT_BUTTON}>
+                  Hubungkan penyedia
+                </button>
               )}
               <button
                 onClick={() => void run("check")}
@@ -368,8 +376,8 @@ export function AccountsSection({ tasks }: { tasks: TaskListItem[] }) {
   return (
     <section>
       <p className={LEAD}>
-        Login milik app ini, terpisah dari <code className="font-mono text-[13px]">claude</code> dan{" "}
-        <code className="font-mono text-[13px]">agy</code> di terminal. Bot hanya bisa memakai mesin yang akunnya ada di sini. Jangan bagikan
+        Login milik app ini, terpisah dari <code className="font-mono text-[13px]">claude</code>,{" "}
+        <code className="font-mono text-[13px]">agy</code>, dan <code className="font-mono text-[13px]">opencode</code> di terminal. Bot hanya bisa memakai mesin yang akunnya ada di sini. Jangan bagikan
         app dengan login Anda.
       </p>
       <div className={`mt-4 ${LINE_LIST}`}>
@@ -393,7 +401,10 @@ export function AccountsSection({ tasks }: { tasks: TaskListItem[] }) {
           ))
         )}
       </div>
-      {login && <LoginDialog provider={login} onClose={() => setLogin(undefined)} />}
+      {login && login !== "opencode" && <LoginDialog provider={login} onClose={() => setLogin(undefined)} />}
+      {login === "opencode" && (
+        <OpencodeDialog account={accounts?.find((account) => account.provider === "opencode")} onClose={() => setLogin(undefined)} />
+      )}
       {gatewayDialog && (
         <GatewayDialog
           gateway={accounts?.find((account) => account.provider === "claude")?.gateway}

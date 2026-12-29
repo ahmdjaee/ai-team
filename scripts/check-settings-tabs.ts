@@ -1,5 +1,6 @@
 /** Uji halaman Pengaturan: tab dari URL, pilihan mesin bot, dan komposisi penyimpanan. Deterministik: bun run check:settings-tabs */
 import type { EngineInfo, StorageSummary } from "../web/api.ts";
+import { OPENCODE_TARGETS, opencodeLoginActive, opencodeLoginStatus, opencodeSubmitLabel } from "../web/lib/opencode-account.ts";
 import { engineOptions } from "../web/lib/settings-bots.ts";
 import { SETTINGS_TABS, settingsPath, settingsTabNote, settingsTabOf, withSettingsTab } from "../web/lib/settings-tabs.ts";
 import { formatBytes, storageParts } from "../web/lib/storage.ts";
@@ -65,6 +66,24 @@ expect(
   "kurator dan Tanya hanya menawarkan mesin layanan",
   engineOptions("claude", allReady, "service").map((option) => option.value),
   ["claude", "antigravity"],
+);
+
+// 5b. Dialog akun OpenCode
+expect("pilihan penyedia: gratis dulu, lalu login", OPENCODE_TARGETS.map((item) => item.value), ["free", "opencode", "openai"]);
+expect(
+  "login berjalan selama CLI hidup atau hasilnya diperiksa",
+  (["starting", "awaiting", "verifying", "done", "failed", "cancelled"] as const).map((phase) => opencodeLoginActive({ phase })),
+  [true, true, true, false, false, false],
+);
+expect("tanpa login: tidak berjalan", opencodeLoginActive(undefined), false);
+const loginView = (phase: "awaiting" | "failed", error?: string) => ({ integration: "openai" as const, phase, error, startedAt: "2026-12-30T00:00:00Z" });
+expect("status menunggu", opencodeLoginStatus(loginView("awaiting"), false), "Menunggu Anda menyelesaikan login di browser.");
+expect("status gagal memakai pesan dari server", opencodeLoginStatus(loginView("failed", "Kode kedaluwarsa."), false), "Kode kedaluwarsa.");
+expect("sedang mengirim mengalahkan status lain", opencodeLoginStatus(loginView("awaiting"), true), "Menghubungkan…");
+expect(
+  "teks tombol utama",
+  [opencodeSubmitLabel("free", false), opencodeSubmitLabel("free", true), opencodeSubmitLabel("openai", false)],
+  ["Pakai model gratis", "Periksa ulang model", "Mulai login"],
 );
 
 // 6. Penyimpanan
