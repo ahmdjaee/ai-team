@@ -59,6 +59,7 @@ const SlashCommand = Extension.create({
         char: "/",
         allowSpaces: false,
         placement: "bottom-start",
+        flip: true,
         offset: { mainAxis: 6 },
         floatingUi: { strategy: "fixed" },
         // Di blok kode, "/" adalah isi kode.

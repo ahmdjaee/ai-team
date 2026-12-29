@@ -46,7 +46,7 @@ export const SlashMenu = forwardRef<SlashMenuHandle, { items: BlockItem[]; comma
         ref={list}
         role="listbox"
         aria-label="Sisipkan blok"
-        className="max-h-80 w-[300px] overflow-y-auto rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25"
+        className="max-h-[min(30rem,70vh)] w-[300px] overflow-y-auto rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25"
       >
         {items.length === 0 && <p className="px-2.5 py-2 text-[13px] text-muted">Tidak ada blok yang cocok.</p>}
         {items.map((item, index) => (
