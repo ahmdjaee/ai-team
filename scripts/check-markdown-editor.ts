@@ -79,6 +79,25 @@ expect(
   serializeMarkdown({ type: "doc", content: [paragraph("atas"), paragraph(), paragraph(), paragraph("bawah"), paragraph()] }),
   "atas\n\nbawah\n",
 );
+expect(
+  "paragraf kosong di dalam butir daftar juga dibuang",
+  serializeMarkdown({
+    type: "doc",
+    content: [{ type: "bulletList", content: [{ type: "listItem", content: [paragraph("butir"), paragraph(), paragraph()] }] }],
+  }),
+  "- butir\n",
+);
+expect(
+  "butir yang belum diisi tetap ada",
+  serializeMarkdown({ type: "doc", content: [{ type: "bulletList", content: [{ type: "listItem", content: [paragraph("a")] }, { type: "listItem", content: [paragraph()] }] }] }).startsWith("- a\n-"),
+  true,
+);
+expect(
+  "satu baris kosong di antara blok, termasuk sebelum dan sesudah tabel",
+  rewrite("atas\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nbawah\n"),
+  "atas\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\nbawah\n",
+);
+expect("baris kosong di dalam blok kode dipertahankan", rewrite("```\na\n\n\n\nb\n```\n"), "```\na\n\n\n\nb\n```\n");
 expect("baris kosong berlebih di sumber tetap aman", [isRichSafe("a\n\n\n\nb\n"), isRichSafe("a\n\n\n\n\n\nb\n")], [true, true]);
 
 // 6. Pemetaan ?view= (nilai lama tetap dikenali).

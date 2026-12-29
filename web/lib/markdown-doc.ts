@@ -103,13 +103,44 @@ function manager(): LeanMarkdownManager {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+const isEmptyParagraph = (node: JSONContent): boolean => node.type === "paragraph" && !node.content?.length;
+
 /**
- * Buang paragraf kosong di tingkat teratas. Markdown tidak bisa menyimpan baris kosong tambahan; TipTap menulisnya
- * sebagai `&nbsp;`, yang lalu ikut terbaca bot.
+ * Buang paragraf kosong di semua tingkat. Markdown tidak bisa menyimpan baris kosong tambahan; TipTap menulisnya
+ * sebagai `&nbsp;`, yang lalu ikut terbaca bot. Induk yang isinya hanya paragraf kosong (butir daftar atau sel tabel
+ * yang belum diisi) tetap menyimpan satu.
  */
-function withoutEmptyParagraphs(doc: JSONContent): JSONContent {
-  const content = (doc.content ?? []).filter((node) => node.type !== "paragraph" || Boolean(node.content?.length));
-  return content.length === (doc.content ?? []).length ? doc : { ...doc, content };
+function withoutEmptyParagraphs(node: JSONContent, top = true): JSONContent {
+  if (!node.content?.length) return node;
+  const children = node.content.map((child) => withoutEmptyParagraphs(child, false));
+  const filled = children.filter((child) => !isEmptyParagraph(child));
+  const content = filled.length > 0 || top ? filled : children.slice(0, 1);
+  const unchanged = content.length === node.content.length && content.every((child, index) => child === node.content![index]);
+  return unchanged ? node : { ...node, content };
+}
+
+/** Paling banyak satu baris kosong di antara blok; isi blok kode tidak disentuh. */
+function collapseBlankLines(markdown: string): string {
+  const out: string[] = [];
+  let fence: string | undefined;
+  let blank = false;
+  for (const line of markdown.split("\n")) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      out.push(line);
+      if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = undefined;
+      continue;
+    }
+    if (mark) fence = mark;
+    if (!line.trim()) {
+      if (!blank) out.push("");
+      blank = true;
+      continue;
+    }
+    blank = false;
+    out.push(line);
+  }
+  return out.join("\n");
 }
 
 /** Markdown → dokumen editor. */
@@ -138,7 +169,7 @@ export function serializeMarkdown(input: JSONContent): string {
   } catch {
     written = full;
   }
-  const text = written.replace(/^\n+/, "").replace(/\s+$/, "");
+  const text = collapseBlankLines(written).replace(/^\n+/, "").replace(/\s+$/, "");
   return text ? `${text}\n` : "";
 }
 
