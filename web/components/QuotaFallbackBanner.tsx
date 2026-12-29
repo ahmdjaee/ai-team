@@ -34,7 +34,7 @@ export function QuotaFallbackBanner({
   return (
     <div
       data-quota-fallback
-      className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-tag-yellow px-3 py-1.5 text-xs text-tag-yellow-ink"
+      className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-tag-yellow px-3 py-2 text-xs text-tag-yellow-ink"
     >
       <span className="min-w-0 flex-1">
         Kuota <strong>{ENGINE_SHORT[alert.engine]}</strong> hampir habis ({alert.percent}% · {alert.label}).

@@ -3,6 +3,7 @@ import { ROLE_SHORT, attachmentUrl, isImageFile, type EngineId, type RoleId, typ
 import { formatElapsed, formatTokens, type Activity } from "../../activity.ts";
 import { useNow } from "../../lib/clock.ts";
 import { attachmentLabel } from "../../lib/composer.ts";
+import { formatClock, formatProcessLine, formatResultLine } from "../../lib/thread-format.ts";
 import {
   groupBotBlocks,
   summarizeProcess,
@@ -21,7 +22,7 @@ import { Markdown } from "../Markdown.tsx";
 /** Teks bot. Teks live dan pesan tersimpan memakai komponen dan tampilan yang sama, jadi pergantiannya tidak terlihat. */
 export const BotText = memo(function BotText({ text, streaming }: { text: string; streaming?: boolean }) {
   return (
-    <div className="max-w-[92%]">
+    <div className="min-w-0">
       <Markdown text={text} streaming={streaming} />
     </div>
   );
@@ -61,14 +62,14 @@ function MessageAttachments({ taskId, files }: { taskId: string; files: string[]
   );
 }
 
-/** Pesan Anda: gelembung kanan yang tenang (permukaan netral + garis tipis, selaras Geist). */
+/** Pesan Anda: gelembung kanan yang tenang, tanpa garis. */
 export function OwnerMessage({ text, attachments, taskId }: { text: string; attachments?: string[]; taskId: string }) {
   return (
     <div className="flex flex-col items-end">
       {text && (
         <div
           data-owner-bubble
-          className="max-w-[82%] break-words whitespace-pre-wrap rounded-[18px] rounded-br-[6px] border border-bubble-user-border bg-bubble-user px-4 py-2.5 text-[14px] leading-relaxed text-ink"
+          className="max-w-[min(100%,520px)] break-words whitespace-pre-wrap rounded-xl bg-bubble-user px-3.5 py-2.5 text-[14px] leading-relaxed text-ink"
         >
           {text}
         </div>
@@ -78,40 +79,18 @@ export function OwnerMessage({ text, attachments, taskId }: { text: string; atta
   );
 }
 
-/** Baris penutup giliran: hasil, lama, token, dan biaya — dalam bahasa pemilik. */
+/** Baris penutup giliran: teks redup kecil, merah hanya kalau gagal. */
 function ResultLine({ event }: { event: Extract<StoredEvent, { type: "result" }> }) {
-  const icon = event.interrupted ? (
-    <StopSquareIcon className="h-3.5 w-3.5" />
-  ) : event.isError ? (
-    <AlertCircleIcon className="h-3.5 w-3.5 text-tag-red-ink" />
-  ) : (
-    <CheckCircleIcon className="h-3.5 w-3.5" />
-  );
-  const outcome = event.interrupted ? "Dihentikan" : event.isError ? `Gagal (${event.subtype})` : "Selesai";
-  const parts = [
-    outcome,
-    event.background ? "dimulai agen sendiri" : undefined,
-    `${event.numTurns} putaran`,
-    formatElapsed(event.durationMs),
-    event.tokens !== undefined ? `${formatTokens(event.tokens)} token` : undefined,
-    // costUsd = total berjalan sesi; event lama belum punya biaya per turn.
-    event.turnCostUsd !== undefined
-      ? `$${event.turnCostUsd.toFixed(4)}`
-      : event.costUsd !== undefined
-        ? `total sesi $${event.costUsd.toFixed(4)}`
-        : undefined,
-  ].filter(Boolean);
   return (
-    <p data-thread-result className="flex items-center gap-1.5 border-t border-line pt-2 text-[11px] text-faint">
-      {icon}
-      <span className={event.isError && !event.interrupted ? "text-tag-red-ink" : undefined}>{parts.join(" · ")}</span>
+    <p data-thread-result className={`text-xs ${event.isError && !event.interrupted ? "text-tag-red-ink" : "text-faint"}`}>
+      {formatResultLine(event)}
     </p>
   );
 }
 
 function ErrorCallout({ message }: { message: string }) {
   return (
-    <div className="flex gap-2 rounded-lg border border-line bg-tag-red px-3 py-2 text-xs text-tag-red-ink">
+    <div className="flex gap-2 rounded-lg bg-tag-red px-3 py-2 text-xs text-tag-red-ink">
       <AlertCircleIcon className="mt-px h-3.5 w-3.5" />
       <p className="min-w-0 whitespace-pre-wrap break-words">{message}</p>
     </div>
@@ -158,8 +137,7 @@ export const ProcessGroup = memo(function ProcessGroup({
   const bodyId = useId();
   const summary = useMemo(() => summarizeProcess(steps, liveThinking), [steps, liveThinking]);
   const running = summary.state === "running";
-  const countBadge =
-    summary.toolCount > 0 ? `${summary.toolCount} aksi` : `${summary.thinkingCount + (liveThinking ? 1 : 0)} proses`;
+  const stepCount = steps.length + (liveThinking ? 1 : 0);
 
   return (
     <div data-process-group={summary.state} className="min-w-0">
@@ -169,22 +147,15 @@ export const ProcessGroup = memo(function ProcessGroup({
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
         title={open ? "Lipat proses AI" : "Lihat rincian proses AI"}
-        className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
-          open
-            ? "border-line bg-panel/60 text-ink hover:bg-hover/65"
-            : "border-line/70 bg-panel/35 text-muted hover:border-line hover:bg-hover/65 hover:text-ink"
-        }`}
+        className="flex max-w-full items-center gap-2 rounded py-0.5 text-left text-[13px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
       >
         <span aria-hidden="true" className="flex shrink-0">
           {PROCESS_ICON[summary.state]}
         </span>
-        <span className={`min-w-0 flex-1 truncate ${running ? "text-ink" : "text-muted"}`}>{summary.label}</span>
-        {running && <span className="shrink-0 text-[11px] tabular-nums text-faint">{countBadge}</span>}
+        <span className="min-w-0 truncate tabular-nums">{formatProcessLine(summary, stepCount)}</span>
+        {running && stepCount > 1 && <span className="shrink-0 text-xs tabular-nums text-faint">{stepCount} langkah</span>}
         {summary.failedCount > 0 && summary.state !== "failed" && (
-          <span className="shrink-0 text-[11px] tabular-nums text-tag-red-ink">{summary.failedCount} gagal</span>
-        )}
-        {!running && summary.durationMs !== undefined && summary.durationMs >= 1_000 && (
-          <span className="shrink-0 text-[11px] tabular-nums text-faint">{formatElapsed(summary.durationMs)}</span>
+          <span className="shrink-0 text-xs tabular-nums text-tag-red-ink">{summary.failedCount} gagal</span>
         )}
         <ChevronIcon open={open} className="h-3.5 w-3.5 shrink-0 text-faint" />
       </button>
@@ -192,7 +163,7 @@ export const ProcessGroup = memo(function ProcessGroup({
       {open && (
         <div
           id={bodyId}
-          className="mt-1.5 ml-1.5 flex flex-col gap-1 border-l border-line pl-2.5"
+          className="mt-1.5 ml-[7px] flex flex-col gap-1 border-l border-line pl-4"
         >
           {steps.map(renderStep)}
           {liveThinking && <ThinkingBlock text={liveThinking} live />}
@@ -256,11 +227,14 @@ export type LiveTail = { thinking?: string; text?: string };
 export function BotGroup({
   role,
   header,
+  at,
   blocks,
   live,
 }: {
   role: RoleId;
   header: boolean;
+  /** Waktu awal giliran, tampil sebagai jam di kepala. */
+  at?: string;
   blocks: BotBlock[];
   live?: LiveTail;
 }) {
@@ -281,6 +255,11 @@ export function BotGroup({
         <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
           <RoleAvatar role={role} />
           {ROLE_SHORT[role] ?? role}
+          {at && (
+            <time dateTime={at} title={new Date(at).toLocaleString("id-ID")} className="text-xs font-normal tabular-nums text-faint">
+              {formatClock(at)}
+            </time>
+          )}
         </p>
       )}
       {grouped.map((block, index) =>
@@ -299,7 +278,7 @@ export function BotGroup({
   );
 }
 
-export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail): ReactNode {
+export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail, at?: string): ReactNode {
   switch (item.kind) {
     case "user":
       return <OwnerMessage key={item.key} text={item.event.text} attachments={item.event.attachments} taskId={taskId} />;
@@ -307,7 +286,7 @@ export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail): R
       // Operan dari chat utama bisa membawa lampiran.
       return (
         <div key={item.key}>
-          <div className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">{item.event.text}</div>
+          <div className="whitespace-pre-wrap break-words border-l-2 border-line pl-3 text-[13px] leading-relaxed text-muted">{item.event.text}</div>
           {item.event.attachments && item.event.attachments.length > 0 && (
             <div className="flex justify-end">
               <MessageAttachments taskId={taskId} files={item.event.attachments} />
@@ -318,7 +297,7 @@ export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail): R
     case "handoff": {
       const event = item.event;
       return (
-        <p key={item.key} className="rounded-lg border border-line bg-tag-blue px-3 py-2 text-xs text-tag-blue-ink">
+        <p key={item.key} className="break-words text-xs text-accent-ink">
           Dioper: {ROLE_SHORT[event.from] ?? event.from}
           {engineTag(event.fromEngine, event.toEngine, event.fromEngine)} → {ROLE_SHORT[event.to] ?? event.to}
           {engineTag(event.fromEngine, event.toEngine, event.toEngine)}
@@ -328,18 +307,18 @@ export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail): R
     }
     case "notice":
       return (
-        <p key={item.key} data-thread-notice className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
+        <p key={item.key} data-thread-notice className="break-words text-xs text-muted">
           {item.event.text}
         </p>
       );
     case "compact":
       return (
-        <p key={item.key} data-thread-compact className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
+        <p key={item.key} data-thread-compact className="text-xs text-muted">
           Konteks diringkas {item.event.trigger === "auto" ? "otomatis" : "manual"} pada {formatTokens(item.event.preTokens)} token. Bot bisa kehilangan detail lama; laporan dan register tetap utuh.
         </p>
       );
     case "bot":
-      return <BotGroup key={item.key} role={item.role} header={item.header} blocks={item.blocks} live={live} />;
+      return <BotGroup key={item.key} role={item.role} header={item.header} at={at} blocks={item.blocks} live={live} />;
   }
 }
 

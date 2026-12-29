@@ -1,0 +1,139 @@
+/** Uji alur chat tugas: teks kecil, petunjuk, pilihan mesin + model, dan markup komponennya. Deterministik, tanpa browser. */
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import type { ReactNode } from "react";
+import type { EngineInfo, RoleInfo, StoredEvent } from "../web/api.ts";
+import { ApprovalCard } from "../web/components/Cards.tsx";
+import { ComposerCard } from "../web/components/ChatComposer.tsx";
+import { EngineModelChip, UrlChip } from "../web/components/composer/BotSelectors.tsx";
+import { renderItem } from "../web/components/thread/ThreadMessages.tsx";
+import { composerHint, urlChipLabel } from "../web/lib/composer.ts";
+import { modelChipLabel, modelOptions, parseModelChoice, shortModel } from "../web/lib/engine-options.ts";
+import { newTaskExamples } from "../web/lib/new-task.ts";
+import { formatClock, formatProcessLine, formatResultLine, groupTimes } from "../web/lib/thread-format.ts";
+import { threadItems, type ProcessSummary } from "../web/thread-items.ts";
+
+let failed = 0;
+function expect(name: string, actual: unknown, wanted: unknown): void {
+  const ok = JSON.stringify(actual) === JSON.stringify(wanted);
+  if (!ok) failed += 1;
+  console.log(`${ok ? "ok  " : "GAGAL"} ${name}${ok ? "" : ` — dapat ${JSON.stringify(actual)}, harusnya ${JSON.stringify(wanted)}`}`);
+}
+const render = (node: ReactNode) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
+
+// ---------- jam ----------
+const at = new Date(2026, 11, 29, 9, 5).toISOString();
+expect("jam dua digit bertitik", formatClock(at), "09.05");
+expect("jam kosong kalau waktunya tidak ada atau rusak", [formatClock(undefined), formatClock("bukan tanggal")], ["", ""]);
+
+// ---------- ringkasan langkah ----------
+const summary = (patch: Partial<ProcessSummary>): ProcessSummary => ({
+  state: "done", toolCount: 0, thinkingCount: 0, failedCount: 0, label: "Membaca a.ts…", ...patch,
+});
+expect("selesai: langkah + lama", formatProcessLine(summary({ durationMs: 194_000 }), 17), "17 langkah · 3 mnt 14 dtk");
+expect("lama di bawah 1 detik tidak ditulis", formatProcessLine(summary({ durationMs: 400 }), 2), "2 langkah");
+expect("berjalan: langkah yang sedang dikerjakan", formatProcessLine(summary({ state: "running", durationMs: 5_000 }), 3), "Membaca a.ts…");
+expect("dihentikan dan gagal disebut", [formatProcessLine(summary({ state: "stopped" }), 4), formatProcessLine(summary({ state: "failed" }), 2)], [
+  "Dihentikan · 4 langkah",
+  "Gagal · 2 langkah",
+]);
+
+// ---------- baris penutup giliran ----------
+type ResultEvent = Extract<StoredEvent, { type: "result" }>;
+const result = (patch: Partial<ResultEvent>) =>
+  ({ type: "result", seq: 9, ts: at, role: "qa", subtype: "success", isError: false, numTurns: 1, durationMs: 217_000, ...patch }) as ResultEvent;
+expect("giliran selesai", formatResultLine(result({ tokens: 1_500_000, turnCostUsd: 0.19 })), "Selesai · 1 putaran · 3 mnt 37 dtk · 1.5M token · $0.1900");
+expect("event lama: biaya total sesi", formatResultLine(result({ costUsd: 2 })), "Selesai · 1 putaran · 3 mnt 37 dtk · total sesi $2.0000");
+expect("gagal menyebut sebabnya", formatResultLine(result({ isError: true, subtype: "error_max_turns" })).startsWith("Gagal (error_max_turns)"), true);
+expect("dihentikan menang atas gagal", formatResultLine(result({ isError: true, interrupted: true })).startsWith("Dihentikan ·"), true);
+
+// ---------- jam dan markup balasan ----------
+const events = [
+  { type: "user", seq: 1, ts: at, text: "Uji checkout", from: "owner" },
+  { type: "assistant", seq: 2, ts: at, role: "qa", text: "Selesai diuji." },
+  { type: "result", seq: 3, ts: at, role: "qa", subtype: "success", isError: false, numTurns: 1, durationMs: 1_000 },
+] as unknown as StoredEvent[];
+const times = groupTimes(events);
+const items = threadItems(events, { active: false }).items;
+const bot = items.find((item) => item.kind === "bot")!;
+expect("key grup bot menemukan waktu event pembukanya", times.get(bot.key), at);
+const thread = render(items.map((item) => renderItem(item, "T-1", undefined, times.get(item.key))));
+expect("kepala balasan memuat jam", thread.includes(">09.05</time>"), true);
+expect("pesan Anda memakai gelembung tanpa garis", /data-owner-bubble="true" class="[^"]*bg-bubble-user/.test(thread) && !thread.includes("border-bubble-user-border"), true);
+expect("tanpa waktu: kepala tetap tampil tanpa jam", render(renderItem(bot, "T-1")).includes("<time"), false);
+
+// ---------- petunjuk kotak chat ----------
+expect("petunjuk biasa", composerHint({ canSend: true, busy: false }), "Enter kirim · Shift+Enter baris baru · @ untuk mengoper ke bot lain");
+expect("bot bekerja: Esc disebut dulu", composerHint({ canSend: true, busy: true }), "Esc menghentikan bot · Enter kirim · Shift+Enter baris baru");
+expect("oper menang atas bot bekerja", composerHint({ canSend: true, busy: true, handoffFrom: "QA Engineer" }), "Enter oper · pilih QA Engineer lagi untuk batal oper · @ sebut bot");
+expect(
+  "mesin pengganti menang atas oper",
+  composerHint({ canSend: true, busy: false, handoffFrom: "QA", switched: { from: "Gemini", to: "Claude" } }),
+  "Mesin bawaan bot ini (Gemini) belum punya akun, jadi operan ini memakai Claude.",
+);
+expect("tugas tertutup menang atas semuanya", composerHint({ canSend: false, busy: true, handoffFrom: "QA" }), "Tugas sudah ditutup — buka lagi lewat review.");
+
+// ---------- chip URL ----------
+expect("URL uji ringkas", ["http://localhost:3000/", " https://a.test/login ", "a.test"].map(urlChipLabel), ["localhost:3000", "a.test/login", "a.test"]);
+expect("URL uji kosong", urlChipLabel("  "), "Isi URL uji");
+const url = render(<UrlChip value="http://localhost:3000" onChange={() => undefined} />);
+expect("chip URL bernama aksesibel dengan URL penuh", url.includes('aria-label="Ubah URL uji: http://localhost:3000"') && url.includes(">localhost:3000<"), true);
+
+// ---------- mesin + model ----------
+const claude: EngineInfo = {
+  id: "claude", label: "Claude", available: true,
+  models: [{ id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" }, { id: "x:y", name: "Uji" }] as EngineInfo["models"],
+};
+const gemini: EngineInfo = { id: "antigravity", label: "Gemini", available: false, reason: "Tambahkan akun Gemini dulu" };
+const options = (patch: Partial<Parameters<typeof modelOptions>[0]> = {}) =>
+  modelOptions({
+    engines: [claude, gemini], engine: "claude", model: undefined, defaultModel: () => "claude-sonnet-5-6",
+    defaultLabel: "Bawaan bot", hasAccount: () => false, ...patch,
+  });
+expect("dikelompokkan per mesin, bawaan lebih dulu", options().map((item) => [item.group, item.value, item.label]), [
+  ["claude", "claude:", "Bawaan bot"],
+  ["claude", "claude:claude-sonnet-5-6", "Claude Sonnet 5.6"],
+  ["claude", "claude:x:y", "Uji"],
+  ["antigravity", "account:antigravity", "Belum ada akun"],
+]);
+expect("model bawaan ditulis di samping", options()[0]?.meta, "Sonnet 5.6");
+expect("tanpa akun: tawaran tambah akun yang bisa dipilih", [options().at(-1)?.badge, options().at(-1)?.disabled ?? false], ["Tambah akun", false]);
+expect("akun ada tapi belum siap: sebabnya tampil", [options({ hasAccount: () => true }).at(-1)?.label, options({ hasAccount: () => true }).at(-1)?.hint], ["Akun belum siap", "Tambahkan akun Gemini dulu"]);
+expect("akun masih diperiksa: semua nonaktif", options({ engines: undefined }).map((item) => [item.label, item.disabled]), [["Memeriksa akun…", true], ["Memeriksa akun…", true]]);
+expect("model lama yang tidak terdaftar tetap terpilih", options({ model: "lama" }).find((item) => item.value === "claude:lama")?.meta, "tidak terdaftar");
+expect("semua pilihan bisa dicari lewat nama mesin", options().every((item) => /claude|gemini/i.test(item.keywords ?? "")), true);
+expect("arti nilai pilihan", [parseModelChoice("claude:"), parseModelChoice("claude:x:y"), parseModelChoice("account:antigravity")], [
+  { kind: "model", engine: "claude" },
+  { kind: "model", engine: "claude", model: "x:y" },
+  { kind: "account" },
+]);
+expect("nama mesin disebut sekali di chip", [modelChipLabel("antigravity", "Gemini Hydrogen"), modelChipLabel("claude", "Sonnet"), modelChipLabel("claude", undefined)], ["Gemini Hydrogen", "Claude Sonnet", "Claude"]);
+expect("nama yang hanya nama mesin tidak jadi kosong", shortModel("Claude", "claude"), "Claude");
+const chip = render(<EngineModelChip engines={[claude, gemini]} engine="claude" model={undefined} defaultModel={() => "claude-sonnet-5-6"} onChange={() => undefined} />);
+expect("chip model bernama Mesin dan model", chip.includes('aria-label="Mesin dan model"') && chip.includes(">Claude Sonnet 5.6<"), true);
+
+// ---------- contoh tugas baru ----------
+expect("contoh hanya untuk bot yang ada", newTaskExamples([{ id: "qa" }, { id: "devops" }]).map((item) => item.role), ["qa", "devops"]);
+expect("tanpa bot: tanpa contoh", newTaskExamples([]), []);
+
+// ---------- kartu persetujuan dan kotak chat ----------
+const approval = render(
+  <ApprovalCard event={{ type: "approval", approvalId: "a", role: "devops", toolName: "Bash", input: { command: "docker compose up" }, description: "Ganti container", canRemember: true } as never} />,
+);
+const buttons = [...approval.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((match) => match[1]);
+expect("urutan tombol persetujuan", buttons, ["Izinkan", "Izinkan &amp; ingat", "Tolak"]);
+expect("perintah tampil di blok sunken", /<pre class="[^"]*bg-sunken[^"]*">docker compose up<\/pre>/.test(approval), true);
+
+const composer = render(
+  <ComposerCard roles={[] as RoleInfo[]} onMention={() => undefined} text="" onText={() => undefined} attachments={[]} onAddFiles={() => undefined}
+    onRemoveAttachment={() => undefined} canSend canSubmit onSend={() => undefined} placeholder="Tulis" hint="PETUNJUK" footerRight="PEMAKAIAN" />,
+);
+expect("petunjuk di kiri, pemakaian di kanan, di bawah toolbar", composer.indexOf("data-composer-toolbar") < composer.indexOf("PETUNJUK") && composer.indexOf("PETUNJUK") < composer.indexOf("PEMAKAIAN"), true);
+expect("nama tombol kotak chat tetap", ['aria-label="Lampirkan berkas"', 'aria-label="Kirim"', 'aria-label="Arahan untuk agen"'].every((name) => composer.includes(name)), true);
+
+if (failed > 0) {
+  console.error(`\n${failed} pemeriksaan gagal.`);
+  process.exit(1);
+}
+console.log("\nSemua pemeriksaan alur chat tugas lulus.");
+process.exit(0);

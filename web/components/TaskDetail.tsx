@@ -3,13 +3,17 @@ import { api, type AutonomyMode, type EngineId, type RoleInfo } from "../api.ts"
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
 import { lastBrowserAction } from "../lib/live-action.ts";
-import { nextSettingsTab } from "../lib/task-header.ts";
+import { nextSettingsTab, taskStatusTag, taskTabs } from "../lib/task-header.ts";
 import { projectPath, type Tab } from "../lib/paths.ts";
 import { useTaskThread } from "../useTaskThread.ts";
 import { ENGINE_SHORT, useEngines } from "./EnginePicker.tsx";
 import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { TabBar } from "./TabBar.tsx";
+import { TabToolsProvider } from "./TabTools.tsx";
 import { TaskThread } from "./TaskThread.tsx";
 import { OwnerMessage } from "./thread/ThreadMessages.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 const AskPanel = lazy(() => import("./AskPanel.tsx").then((m) => ({ default: m.AskPanel })));
 const Attachments = lazy(() => import("./Attachments.tsx").then((m) => ({ default: m.Attachments })));
@@ -62,6 +66,30 @@ function DotsHorizontalIcon() {
   );
 }
 
+/**
+ * Jumlah berkas berubah untuk tab Diff: ringkasan yang sama dengan tampilan awal tab itu, dibaca saat tugas dibuka,
+ * saat giliran bot mulai atau selesai, dan saat tab Diff dibuka atau ditinggalkan. Gagal dibaca = tanpa hitungan.
+ */
+function useDiffFileCount(taskId: string, projectId: string | undefined, busy: boolean, diffOpen: boolean): number | undefined {
+  const [result, setResult] = useState<{ taskId: string; count: number }>();
+  useEffect(() => {
+    if (!projectId) return;
+    let active = true;
+    void api
+      .diffSummary(projectId, undefined, taskId)
+      .then((summary) => {
+        if (active) setResult({ taskId, count: summary.files.length + (summary.truncatedUntracked ?? 0) });
+      })
+      .catch(() => {
+        if (active) setResult(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [taskId, projectId, busy, diffOpen]);
+  return result?.taskId === taskId ? result.count : undefined;
+}
+
 /** Halaman tugas yang belum selesai dimuat. Dari chat tugas baru: pesan Anda sudah tampil dan agen terlihat bersiap. */
 function TaskLoading({ taskId, pending }: { taskId: string; pending?: unknown }) {
   const text = typeof pending === "string" ? pending : undefined;
@@ -76,10 +104,12 @@ function TaskLoading({ taskId, pending }: { taskId: string; pending?: unknown })
   }
   return (
     <div data-task-loading className="flex h-full flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <OwnerMessage text={text} taskId={taskId} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[768px] px-6 py-7">
+          <OwnerMessage text={text} taskId={taskId} />
+        </div>
       </div>
-      <div className="px-4 pb-4 pt-2">
+      <div className="mx-auto w-full max-w-[768px] px-6 pb-4 pt-2">
         <StatusCard
           tone="active"
           icon={<SpinnerIcon className="h-4 w-4" />}
@@ -162,7 +192,8 @@ export function TaskDetail({
   const pendingOpening = (location.state as { pending?: unknown } | null)?.pending;
   // Esc = tombol Stop, selama tidak ada lapisan lain (dialog, daftar pilihan, panel Tanya, sunting judul) yang memakainya.
   const stopState = useRef({ busy: false, overlay: false });
-  stopState.current.busy = status === "working" || status === "starting" || status === "waiting";
+  const busy = status === "working" || status === "starting" || status === "waiting";
+  stopState.current.busy = busy;
   stopState.current.overlay = asking || titleDraft !== undefined;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -191,6 +222,10 @@ export function TaskDetail({
   const closeAsk = useCallback(() => setAsking(false), []);
   // Pindah tugas tidak boleh meninggalkan nama tugas sebelumnya di kotak sunting.
   useEffect(() => setTitleDraft(undefined), [taskId]);
+
+  // Tempat alat konteks di kanan baris tab; diisi isi tab lewat `TabTools`.
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const diffFiles = useDiffFileCount(taskId, detail?.task.id === taskId ? detail.task.projectId : undefined, busy, tab === "diff");
 
   // Dihapus selagi terbuka (di tab ini atau tab lain), atau alamat lama dari tugas yang sudah dihapus.
   if (deleted) {
@@ -224,7 +259,7 @@ export function TaskDetail({
     return <TaskLoading taskId={taskId} pending={pendingOpening} />;
   }
   const { task } = detail;
-  const busy = status === "working" || status === "starting" || status === "waiting";
+  const statusTag = taskStatusTag(task.status);
 
   const saveTitle = () => {
     const next = titleDraft?.trim() ?? "";
@@ -238,36 +273,34 @@ export function TaskDetail({
 
   return (
     <div className="flex h-full min-w-0">
+      <TabToolsProvider target={tools}>
       <div className="flex min-w-0 flex-1 flex-col">
-      <header data-task-header className="border-b border-line px-4">
-        <div className="flex h-12 min-w-0 items-center gap-3">
-          {/* Kiri: project / judul tugas (klik untuk ganti nama) */}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {detail.project && (
-              <>
-                <Link
-                  to={projectPath(detail.project.id, search)}
-                  title={`Project ${detail.project.name} · workspace ${detail.project.workspaceDir}`}
-                  className="max-w-[9rem] shrink-0 truncate text-xs font-medium text-muted transition-colors hover:text-ink"
-                >
-                  {detail.project.name}
-                </Link>
-                <span aria-hidden="true" className="shrink-0 text-xs text-faint">
-                  /
-                </span>
-              </>
-            )}
-            {titleDraft === undefined ? (
-              <h2
+      <div data-task-header className="shrink-0">
+        <PageHeader
+          breadcrumb={
+            detail.project && (
+              <Link
+                to={projectPath(detail.project.id, search)}
+                title={`Project ${detail.project.name} · workspace ${detail.project.workspaceDir}`}
+                className="transition-colors hover:text-ink"
+              >
+                {detail.project.name}
+              </Link>
+            )
+          }
+          title={
+            titleDraft === undefined ? (
+              <span
                 onClick={() => setTitleDraft(task.title)}
                 title={`${task.id} · ${task.title} — klik untuk mengganti nama`}
-                className="min-w-0 cursor-text truncate rounded px-1 py-0.5 text-[13px] font-semibold text-ink hover:bg-hover"
+                className="-mx-1 min-w-0 cursor-text truncate rounded px-1 hover:bg-hover"
               >
                 {task.title}
-              </h2>
+              </span>
             ) : (
               <input
                 autoFocus
+                aria-label="Judul tugas"
                 value={titleDraft}
                 maxLength={140}
                 onChange={(e) => setTitleDraft(e.target.value)}
@@ -276,103 +309,87 @@ export function TaskDetail({
                   if (e.key === "Enter") saveTitle();
                   if (e.key === "Escape") setTitleDraft(undefined);
                 }}
-                className="min-w-0 flex-1 rounded border border-accent bg-page px-1.5 py-0.5 text-[13px] font-semibold text-ink outline-none"
+                className="-mx-1.5 w-[min(30rem,45vw)] min-w-0 rounded border border-accent bg-page px-1.5 text-[15px] font-semibold text-ink outline-none"
               />
-            )}
-            <EngineWarning engine={task.assignments.at(-1)?.engine} />
-            {task.worktree && !task.worktree.removedAt && (
+            )
+          }
+          meta={
+            <>
+              {statusTag && (
+                <span data-task-status className={`rounded px-1.5 py-0.5 font-medium ${statusTag.className}`}>
+                  {statusTag.label}
+                </span>
+              )}
+              <EngineWarning engine={task.assignments.at(-1)?.engine} />
+              {task.worktree && !task.worktree.removedAt && (
+                <button
+                  type="button"
+                  onClick={() => onTab("diff")}
+                  title={`Worktree terisolasi: ${task.worktree.branch} (${task.worktree.path})`}
+                  className="hidden max-w-40 truncate rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink hover:opacity-90 lg:block"
+                >
+                  {task.worktree.branch}
+                </button>
+              )}
+            </>
+          }
+          actions={
+            <>
               <button
                 type="button"
-                onClick={() => onTab("diff")}
-                title={`Worktree terisolasi: ${task.worktree.branch} (${task.worktree.path})`}
-                className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-accent-ink hover:opacity-90 sm:inline-flex"
-              >
-                {task.worktree.branch}
-              </button>
-            )}
-          </div>
-
-          {/* Tengah-kanan: segmented view switcher */}
-          <nav
-            aria-label="Tampilan tugas"
-            className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-xs"
-          >
-            {(
-              [
-                ["work", "Kerja"],
-                ["live", "Live"],
-                ["report", "Laporan"],
-                ["docs", "Lampiran"],
-                ["notes", "Catatan"],
-                ["diff", "Diff"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => onTab(value)}
-                className={`flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors ${
-                  tab === value ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+                onClick={() => setAsking((value) => !value)}
+                title="Tanya soal tugas ini tanpa mengganggu percakapan utama (Ctrl+K)"
+                aria-pressed={asking}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
+                  asking ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-hover hover:text-ink"
                 }`}
               >
-                {value === "live" && live.active && (
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-tag-red-ink" />
-                )}
-                {value === "notes" && detail.hasNotes && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-                <span>{label}</span>
-                {value === "report" && detail.assets.length > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-faint">{detail.assets.length}</span>
-                )}
-                {value === "docs" && detail.docs.length > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-faint">{detail.docs.length}</span>
-                )}
+                <SparkIcon />
+                <span>Tanya</span>
               </button>
-            ))}
-          </nav>
 
-          {/* Kanan: Tanya · Stop (saat berjalan) · Setelan (⋯) */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAsking((value) => !value)}
-              title="Tanya soal tugas ini tanpa mengganggu percakapan utama (Ctrl+K)"
-              aria-pressed={asking}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                asking ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-hover hover:text-ink"
-              }`}
-            >
-              <SparkIcon />
-              <span>Tanya</span>
-            </button>
+              {busy && (
+                <button
+                  type="button"
+                  onClick={() => void api.interrupt(task.id).then(onChanged)}
+                  title="Hentikan giliran agen (Esc)"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-tag-red-ink transition-colors hover:bg-tag-red"
+                >
+                  <span className="h-2 w-2 rounded-[2px] bg-current" aria-hidden="true" />
+                  <span>Stop</span>
+                </button>
+              )}
 
-            {busy && (
-              <button
-                type="button"
-                onClick={() => void api.interrupt(task.id).then(onChanged)}
-                title="Hentikan giliran agen (Esc)"
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-tag-red-ink/40 bg-tag-red px-2.5 text-xs font-medium text-tag-red-ink transition-colors hover:border-tag-red-ink"
-              >
-                <span className="h-2 w-2 rounded-[2px] bg-current" aria-hidden="true" />
-                <span>Stop</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-task-settings-trigger
-              onClick={() => onTab(nextSettingsTab(tab))}
-              title="Setelan tugas"
-              aria-label="Setelan tugas"
-              aria-pressed={tab === "settings"}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-                tab === "settings" ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
-              }`}
-            >
-              <DotsHorizontalIcon />
-            </button>
-          </div>
-        </div>
-      </header>
+              <Tooltip label="Setelan tugas" side="bottom">
+                <button
+                  type="button"
+                  data-task-settings-trigger
+                  onClick={() => onTab(nextSettingsTab(tab))}
+                  aria-label="Setelan tugas"
+                  aria-pressed={tab === "settings"}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                    tab === "settings" ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
+                  }`}
+                >
+                  <DotsHorizontalIcon />
+                </button>
+              </Tooltip>
+            </>
+          }
+        />
+        <TabBar
+          ariaLabel="Tampilan tugas"
+          tabs={taskTabs({
+            live: live.active,
+            assets: detail.assets.length,
+            docs: detail.docs.length,
+            diffFiles,
+          })}
+          value={tab}
+          onChange={(next) => onTab(next)}
+          right={<div ref={setTools} className="flex items-center gap-2" />}
+        />
+      </div>
 
       <div className="min-h-0 flex-1">
         {tab === "work" && (
@@ -429,6 +446,7 @@ export function TaskDetail({
       </div>
 
       </div>
+      </TabToolsProvider>
 
       {asking && (
         <Suspense fallback={null}>
