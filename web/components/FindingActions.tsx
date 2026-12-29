@@ -1,14 +1,16 @@
 import { useAppContext } from "../context.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { findingPrompt } from "../../server/finding-prompt.ts";
-import { api, ROLE_SHORT, type Finding, type TaskListItem } from "../api.ts";
+import { api, type Finding, type ProjectTrackerView, type TaskListItem } from "../api.ts";
+import { roleShortOf } from "../lib/role-presentation.ts";
 import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
 import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
 import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { Combobox } from "./Combobox.tsx";
+import { Select } from "./Select.tsx";
 
 export function FindingPanel({ title, close, children, busy }: { title: string; close: () => void; children: ReactNode; busy?: boolean }) {
   const panel = useRef<HTMLElement>(null);
@@ -72,7 +74,7 @@ export function WorkTarget({ tasks, onPick, close }: { tasks: TaskListItem[]; on
           ariaLabel="Tugas tujuan"
           placeholder="Pilih tugas…"
           searchPlaceholder="Cari ID atau judul tugas"
-          options={tasks.map((t) => ({ value: t.id, label: t.id + " · " + t.title, badge: ROLE_SHORT[t.role] }))}
+          options={tasks.map((t) => ({ value: t.id, label: t.id + " · " + t.title, badge: roleShortOf(t.role) }))}
         />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={close}>
@@ -142,7 +144,7 @@ export function FindingTask({
             {retest ? "Uji ulang" : "Perbaiki"} {items.length} temuan
           </h3>
           <p className="mt-1 text-sm text-muted">
-            {project?.name ?? projectId} · 1 tugas untuk {ROLE_SHORT[choice.role]}
+            {project?.name ?? projectId} · 1 tugas untuk {roleShortOf(choice.role)}
           </p>
         </div>
         <ul className="max-h-56 space-y-2 overflow-y-auto">
@@ -180,8 +182,248 @@ export function FindingTask({
             Batal
           </Button>
           <Button disabled={busy || !choice.engineReady || !instructions.trim()} onClick={submit}>
-            {busy ? "Membuat tugas…" : "Buat tugas " + ROLE_SHORT[choice.role]}
+            {busy ? "Membuat tugas…" : "Buat tugas " + roleShortOf(choice.role)}
           </Button>
+        </div>
+      </div>
+    </FindingPanel>
+  );
+}
+
+/** Panel samping untuk mengekspor temuan `F-nnn` (beserta cuplikan laporan & bukti) ke GitHub Issues atau Promag. */
+export function ExportFindingPanel({
+  finding,
+  projectId,
+  onExported,
+  close,
+}: {
+  finding: Finding;
+  projectId: string;
+  onExported: (updated: Finding) => void;
+  close: () => void;
+}) {
+  const [trackerCfg, setTrackerCfg] = useState<ProjectTrackerView>();
+  const [loading, setLoading] = useState(true);
+  const [provider, setProvider] = useState<"github" | "promag">("github");
+  const [labels, setLabels] = useState("");
+  const [status, setStatus] = useState("backlog");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [created, setCreated] = useState<{ tracker: "github" | "promag"; id: string; url?: string }>();
+
+  useEffect(() => {
+    setLoading(true);
+    void api
+      .projectTracker(projectId)
+      .then(({ tracker }) => {
+        setTrackerCfg(tracker);
+        if (tracker.github?.enabled) {
+          setProvider("github");
+          setLabels((tracker.github.defaultLabels ?? ["ai-team"]).join(", "));
+        } else if (tracker.promag?.enabled) {
+          setProvider("promag");
+          setStatus(tracker.promag.defaultStatus ?? "backlog");
+        }
+      })
+      .catch((cause: Error) => setError(cause.message))
+      .finally(() => setLoading(false));
+  }, [projectId]);
+
+  const ghReady = Boolean(trackerCfg?.github?.enabled && trackerCfg.github.repo);
+  const pmReady = Boolean(trackerCfg?.promag?.enabled && trackerCfg.promag.mcpUrl && trackerCfg.promag.projectId);
+  const ready = provider === "github" ? ghReady : pmReady;
+
+  const submit = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const labelList = labels
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await api.exportFinding(projectId, finding.id, {
+        tracker: provider,
+        ...(provider === "github" && labelList.length > 0 ? { labels: labelList } : {}),
+        ...(provider === "promag" ? { status } : {}),
+      });
+      setCreated(res.ref);
+      onExported(res.finding);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FindingPanel title={`Kirim ${finding.id} ke Issue Tracker`} close={close} busy={busy}>
+      <div className="space-y-5 px-6 pb-6 text-sm">
+        <div className="rounded-lg border border-line bg-raised p-3">
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <span className="font-mono font-medium text-ink">{finding.id}</span>
+            <span>·</span>
+            <span className="capitalize">{finding.severity}</span>
+            {finding.area && (
+              <>
+                <span>·</span>
+                <span>{finding.area}</span>
+              </>
+            )}
+          </div>
+          <p className="mt-1 font-medium text-ink">{finding.title}</p>
+          {finding.summary && <p className="mt-1 text-xs leading-relaxed text-muted">{finding.summary}</p>}
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-faint">Memuat konfigurasi Issue Tracker project…</p>
+        ) : !ghReady && !pmReady ? (
+          <div className="space-y-2 rounded-lg border border-line bg-sunken p-4 text-xs text-muted">
+            <p className="font-medium text-ink">Belum ada Issue Tracker yang aktif di project ini.</p>
+            <p>
+              Aktifkan GitHub Issues atau Promag terlebih dahulu di{" "}
+              <Link
+                to={`/projects/${encodeURIComponent(projectId)}?tab=settings`}
+                onClick={close}
+                className="font-medium text-accent hover:underline"
+              >
+                Hub Project → Setelan → Sinkronisasi Issue Tracker
+              </Link>
+              .
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-muted">Tracker tujuan</span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!ghReady || busy}
+                  onClick={() => setProvider("github")}
+                  className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors disabled:opacity-40 ${
+                    provider === "github" && ghReady
+                      ? "border-accent bg-accent-soft text-accent-ink"
+                      : "border-line bg-page text-ink hover:bg-hover"
+                  }`}
+                >
+                  <span className="block font-semibold">GitHub Issues</span>
+                  <span className="mt-0.5 block truncate font-mono text-[11px] opacity-80">
+                    {ghReady ? trackerCfg?.github?.repo : "Belum aktif"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!pmReady || busy}
+                  onClick={() => setProvider("promag")}
+                  className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors disabled:opacity-40 ${
+                    provider === "promag" && pmReady
+                      ? "border-accent bg-accent-soft text-accent-ink"
+                      : "border-line bg-page text-ink hover:bg-hover"
+                  }`}
+                >
+                  <span className="block font-semibold">Promag</span>
+                  <span className="mt-0.5 block truncate font-mono text-[11px] opacity-80">
+                    {pmReady ? trackerCfg?.promag?.projectName || trackerCfg?.promag?.projectId : "Belum aktif"}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {provider === "github" && ghReady && (
+              <label className="block text-xs">
+                <span className="font-medium text-muted">Label GitHub (pisahkan koma)</span>
+                <input
+                  value={labels}
+                  disabled={busy}
+                  onChange={(e) => setLabels(e.target.value)}
+                  placeholder="ai-team, bug"
+                  className="mt-1 w-full rounded-lg border border-line bg-page px-3 py-2 text-xs text-ink outline-none focus:border-accent"
+                />
+                <span className="mt-1 block text-[11px] text-faint">
+                  Label severity (<span className="font-mono">{finding.severity}</span>), ringkasan, cuplikan laporan, dan
+                  daftar bukti screenshot disertakan otomatis.
+                </span>
+              </label>
+            )}
+
+            {provider === "promag" && pmReady && (
+              <div className="space-y-1 text-xs">
+                <span className="block font-medium text-muted">Status awal task Promag</span>
+                <Select
+                  value={status}
+                  disabled={busy}
+                  onChange={setStatus}
+                  ariaLabel="Status awal task Promag"
+                  size="sm"
+                  className="w-full"
+                  options={[
+                    { value: "backlog", label: "Backlog" },
+                    { value: "todo", label: "To Do" },
+                    { value: "progress", label: "In Progress" },
+                  ]}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        {finding.externalRefs && finding.externalRefs.length > 0 && (
+          <div className="space-y-1.5 rounded-lg border border-line bg-sunken/60 p-3 text-xs">
+            <span className="block font-medium text-muted">Sudah pernah diekspor:</span>
+            <div className="flex flex-wrap gap-1.5">
+              {finding.externalRefs.map((ref) =>
+                ref.url ? (
+                  <a
+                    key={`${ref.tracker}-${ref.id}`}
+                    href={ref.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded bg-hover px-2 py-0.5 font-mono text-[11px] text-accent-ink hover:underline"
+                  >
+                    {ref.tracker === "github" ? "GH" : "PM"} {ref.id} ↗
+                  </a>
+                ) : (
+                  <span
+                    key={`${ref.tracker}-${ref.id}`}
+                    className="inline-flex items-center gap-1 rounded bg-hover px-2 py-0.5 font-mono text-[11px] text-ink"
+                  >
+                    {ref.tracker === "github" ? "GH" : "PM"} {ref.id}
+                  </span>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {created && (
+          <div className="rounded-lg border border-line bg-tag-green p-3 text-xs text-tag-green-ink">
+            Berhasil dikirim ke {created.tracker === "github" ? "GitHub" : "Promag"}:{" "}
+            {created.url ? (
+              <a href={created.url} target="_blank" rel="noreferrer" className="font-mono font-semibold underline">
+                {created.id} ↗
+              </a>
+            ) : (
+              <span className="font-mono font-semibold">{created.id}</span>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-lg bg-tag-red p-3 text-xs text-tag-red-ink">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
+          <Button variant="secondary" onClick={close} disabled={busy}>
+            {created ? "Tutup" : "Batal"}
+          </Button>
+          {ready && (
+            <Button disabled={busy} onClick={() => void submit()}>
+              {busy ? "Mengirim…" : provider === "github" ? "Buat GitHub Issue" : "Buat Task Promag"}
+            </Button>
+          )}
         </div>
       </div>
     </FindingPanel>

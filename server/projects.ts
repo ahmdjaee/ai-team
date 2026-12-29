@@ -16,6 +16,8 @@ export type Project = {
   targetUrl?: string;
   /** Kosong = pakai CONFIG.workspaceDir. */
   workspaceDir?: string;
+  /** true = tugas Engineer/DevOps baru bawaannya memakai git worktree terisolasi. */
+  useWorktree?: boolean;
   archived?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -121,6 +123,7 @@ export function createProject(input: {
   name: string;
   targetUrl?: string;
   workspaceDir?: string;
+  useWorktree?: boolean;
   context?: string;
   memory?: string;
   createdAt?: string;
@@ -132,6 +135,7 @@ export function createProject(input: {
     name,
     targetUrl: input.targetUrl?.trim() || undefined,
     workspaceDir: input.workspaceDir?.trim() || undefined,
+    ...(input.useWorktree ? { useWorktree: true } : {}),
     createdAt: input.createdAt ?? now,
     updatedAt: now,
   };

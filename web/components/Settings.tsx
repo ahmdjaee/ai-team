@@ -5,6 +5,9 @@ import { useEngines } from "../accounts.ts";
 import { AccountsSection } from "./AccountsSection.tsx";
 import { BotSettings } from "./BotSettings.tsx";
 import { Button } from "./Button.tsx";
+import { CustomRolesSection } from "./CustomRolesSection.tsx";
+import { GuardrailsSection } from "./GuardrailsSection.tsx";
+import { PlaybooksSection } from "./PlaybooksSection.tsx";
 import { StorageSection } from "./StorageSection.tsx";
 import { Switch } from "./Switch.tsx";
 import { isDesktop } from "../desktop.ts";
@@ -42,10 +45,12 @@ export function Settings({
   roles,
   tasks,
   onSaved,
+  onRolesChanged,
 }: {
   roles: RoleInfo[];
   tasks: TaskListItem[];
   onSaved: (settings: SettingsView) => void;
+  onRolesChanged?: () => void;
 }) {
   const [settings, setSettings] = useState<SettingsView>();
   const [permission, setPermission] = useState(permissionState());
@@ -82,6 +87,12 @@ export function Settings({
       <div className="mt-7">
         <BotSettings roles={roles} settings={settings} engines={engines} saving={saving} save={(patch) => void save(patch)} />
       </div>
+
+      <CustomRolesSection roles={roles} onRolesChanged={() => onRolesChanged?.()} />
+
+      <GuardrailsSection guardrails={settings.guardrails} saving={saving} save={(patch) => void save(patch)} />
+
+      <PlaybooksSection scope="global" roles={roles} />
 
       <section className="mt-7 pb-6">
         <div className="flex items-center gap-2.5">

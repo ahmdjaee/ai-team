@@ -497,7 +497,28 @@ export const TaskReport = memo(function TaskReport({
             </button>
           ))}
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <a
+            href={api.taskReportHtmlUrl(taskId)}
+            download
+            data-task-report-html-download
+            title="Unduh laporan lengkap sebagai HTML mandiri (screenshot tertanam, siap dibuka offline atau cetak PDF)"
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+          >
+            <svg
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="size-3 shrink-0"
+            >
+              <path d="M6 1.5v6.5M6 8 3.2 5.2M6 8l2.8-2.8M1.5 10.5h9" />
+            </svg>
+            Export HTML
+          </a>
           <a
             href={api.taskFindingsMarkdownUrl(taskId)}
             download

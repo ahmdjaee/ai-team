@@ -255,7 +255,12 @@ export function BotSettings({
           <span>Mode</span>
         </div>
         {roles.map((role) => {
-          const engine = settings.engines[role.id];
+          const engine: EngineId = settings.engines[role.id] ?? role.engine ?? "claude";
+          const mode: AutonomyMode = settings.modes[role.id] ?? "ask";
+          const defaultClaudeModel =
+            settings.defaults.claudeModels[role.id as keyof typeof settings.defaults.claudeModels] ?? role.model;
+          const defaultEffort =
+            settings.defaults.efforts[role.id as keyof typeof settings.defaults.efforts] ?? role.effort ?? "high";
           const engineInfo = info(engine);
           const blocked = engines && !engineInfo?.available;
           return (
@@ -264,8 +269,11 @@ export function BotSettings({
               className="grid grid-cols-2 gap-3 border-b border-line px-3 py-2.5 last:border-b-0 md:grid-cols-[10rem_8.5rem_minmax(0,1fr)_11.5rem_9.5rem] md:items-center"
             >
               <div className="col-span-2 min-w-0 md:col-span-1">
-                <span className="block truncate text-sm text-ink" title={role.blurb}>
-                  {role.title}
+                <span className="flex items-center gap-1.5 truncate text-sm text-ink" title={role.blurb}>
+                  <span className="truncate">{role.title}</span>
+                  {role.custom && (
+                    <span className="shrink-0 rounded bg-hover px-1 py-0.5 text-[9.5px] font-medium text-muted">kustom</span>
+                  )}
                 </span>
                 {blocked && (
                   <span className="block text-[11px] text-tag-yellow-ink" title={engineInfo?.reason}>
@@ -287,7 +295,7 @@ export function BotSettings({
                   engine={engine}
                   info={engineInfo}
                   value={engine === "claude" ? settings.claudeModels[role.id] : settings.geminiModels[role.id]}
-                  fallback={engine === "claude" ? settings.defaults.claudeModels[role.id] : engineInfo?.defaultModel}
+                  fallback={engine === "claude" ? defaultClaudeModel : engineInfo?.defaultModel}
                   disabled={saving}
                   onChange={(model) => save(modelPatch(engine, role.id, model))}
                 />
@@ -295,20 +303,20 @@ export function BotSettings({
               <Cell label="Penalaran">
                 <EffortSelect
                   value={settings.efforts[role.id]}
-                  fallback={settings.defaults.efforts[role.id]}
+                  fallback={defaultEffort}
                   disabled={saving}
                   onChange={(effort) => save({ efforts: { [role.id]: effort } })}
                 />
               </Cell>
               <Cell label="Mode">
                 <Select
-                  value={settings.modes[role.id]}
+                  value={mode}
                   disabled={saving}
                   onChange={(next) => save({ modes: { ...settings.modes, [role.id]: next as AutonomyMode } })}
                   ariaLabel={`Mode ${role.title}`}
-                  title={MODE_NOTE[settings.modes[role.id]]}
+                  title={MODE_NOTE[mode]}
                   className="w-full"
-                  options={MODES.map((mode) => ({ value: mode, label: MODE_LABEL[mode], description: MODE_NOTE[mode] }))}
+                  options={MODES.map((m) => ({ value: m, label: MODE_LABEL[m], description: MODE_NOTE[m] }))}
                 />
               </Cell>
             </div>

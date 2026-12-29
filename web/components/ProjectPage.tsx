@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ROLE_SHORT,
   STATUS_LABEL,
   STATUS_STYLE,
   api,
   type ProjectDetail,
   type ProjectInfo,
+  type RoleInfo,
   type TaskSummary,
 } from "../api.ts";
+import { roleShortOf } from "../lib/role-presentation.ts";
 import { formatProjectHeaderMeta, nextProjectSettingsTab, type ProjectPageTab } from "../lib/task-header.ts";
 import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
 import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
+import { PlaybooksSection } from "./PlaybooksSection.tsx";
+import { ProjectDbSection } from "./ProjectDbSection.tsx";
+import { ProjectPromptsSection } from "./ProjectPromptsSection.tsx";
 import { ProjectReport } from "./ProjectReport.tsx";
+import { ProjectSessionsSection } from "./ProjectSessionsSection.tsx";
+import { ProjectTrackerSection } from "./ProjectTrackerSection.tsx";
 import { Select } from "./Select.tsx";
+import { Switch } from "./Switch.tsx";
 
 const HEADER_TABS = [
   ["context", "Konteks", "Konteks project"],
@@ -50,30 +57,37 @@ function DotsHorizontalIcon() {
 function Settings({
   project,
   projects,
+  roles,
   onChanged,
 }: {
   project: ProjectInfo;
   projects: ProjectInfo[];
+  roles: RoleInfo[];
   onChanged: () => void;
 }) {
   const [targetUrl, setTargetUrl] = useState(project.targetUrl ?? "");
   const [workspaceDir, setWorkspaceDir] = useState(project.ownWorkspaceDir ?? "");
+  const [useWorktree, setUseWorktree] = useState(Boolean(project.useWorktree));
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setTargetUrl(project.targetUrl ?? "");
     setWorkspaceDir(project.ownWorkspaceDir ?? "");
+    setUseWorktree(Boolean(project.useWorktree));
     setError(undefined);
-  }, [project.id, project.targetUrl, project.ownWorkspaceDir]);
+  }, [project.id, project.targetUrl, project.ownWorkspaceDir, project.useWorktree]);
 
-  const dirty = targetUrl !== (project.targetUrl ?? "") || workspaceDir !== (project.ownWorkspaceDir ?? "");
+  const dirty =
+    targetUrl !== (project.targetUrl ?? "") ||
+    workspaceDir !== (project.ownWorkspaceDir ?? "") ||
+    useWorktree !== Boolean(project.useWorktree);
 
   const save = async () => {
     setSaving(true);
     setError(undefined);
     try {
-      await api.patchProject(project.id, { targetUrl, workspaceDir });
+      await api.patchProject(project.id, { targetUrl, workspaceDir, useWorktree });
       onChanged();
     } catch (cause) {
       setError((cause as Error).message);
@@ -121,6 +135,17 @@ function Settings({
         </span>
       </label>
 
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-panel px-3.5 py-2.5">
+        <label htmlFor="project-use-worktree" className="min-w-0 flex-1 cursor-pointer">
+          <span className="block text-xs font-medium text-ink">Bawaan Git Worktree untuk Engineer &amp; DevOps</span>
+          <span className="mt-0.5 block text-[11px] text-faint">
+            Tiap tugas kode baru mendapat branch &amp; folder worktree terpisah sehingga dapat berjalan paralel tanpa
+            mengubah working tree utama.
+          </span>
+        </label>
+        <Switch id="project-use-worktree" checked={useWorktree} disabled={saving} onChange={setUseWorktree} />
+      </div>
+
       {error && <p className="rounded-lg border border-line bg-tag-red p-3 text-xs text-tag-red-ink">{error}</p>}
 
       <div className="flex items-center gap-2">
@@ -139,6 +164,16 @@ function Settings({
           </button>
         )}
       </div>
+
+      <ProjectSessionsSection project={project} />
+
+      <ProjectDbSection projectId={project.id} roles={roles} />
+
+      <ProjectPromptsSection projectId={project.id} roles={roles} />
+
+      <ProjectTrackerSection projectId={project.id} />
+
+      <PlaybooksSection scope="project" projectId={project.id} roles={roles} />
     </div>
   );
 }
@@ -169,7 +204,7 @@ function Tasks({
             <span className="font-mono text-[11px] text-muted">{task.id}</span>
             <span className="ml-2 text-sm text-ink hover:underline">{task.title}</span>
           </Link>
-          <span className="shrink-0 text-[11px] text-faint">{ROLE_SHORT[task.role]}</span>
+          <span className="shrink-0 text-[11px] text-faint">{roleShortOf(task.role)}</span>
           <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[task.status]}`}>
             {STATUS_LABEL[task.status]}
           </span>
@@ -195,10 +230,12 @@ function Tasks({
 export function ProjectPage({
   projectId,
   projects,
+  roles = [],
   onChanged,
 }: {
   projectId: string;
   projects: ProjectInfo[];
+  roles?: RoleInfo[];
   onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<ProjectDetail>();
@@ -411,7 +448,7 @@ export function ProjectPage({
           />
         )}
         {tab === "recap" && <ProjectReport key={project.id} projectId={project.id} search={search} />}
-        {tab === "settings" && <Settings project={project} projects={projects} onChanged={refresh} />}
+        {tab === "settings" && <Settings project={project} projects={projects} roles={roles} onChanged={refresh} />}
       </div>
     </div>
   );

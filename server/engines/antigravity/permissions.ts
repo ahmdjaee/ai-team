@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { CONFIG } from "../../config.ts";
 import { protectedDirs } from "../../protected.ts";
-import { ROLES, ROLE_IDS, permissionsFor } from "../../roles.ts";
+import { ROLES, ROLE_IDS, permissionsFor, roleOrFallback } from "../../roles.ts";
 import { isReadOnlySshAllowed } from "../../ssh-readonly.ts";
 import type { AutonomyMode, RoleId } from "../../types.ts";
 import { hasHiddenEffects, matchBashRules, matchPathRules, splitCommand } from "./rules.ts";
@@ -90,7 +90,7 @@ function protectedHit(path: string): string | undefined {
 }
 
 const SAFE_CONV_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const AGY_MCP_FILE = /^\/mcp\/(?:browser|team|curator)\/[^/]+\.(?:json|md)$/;
+const AGY_MCP_FILE = /^\/mcp\/(?:browser|team|curator|db)\/[^/]+\.(?:json|md)$/;
 const AGY_STEP_OUTPUT = /^\/brain\/([A-Za-z0-9_-]{1,128})\/\.system_generated\/steps\/\d+\/[^/]+$/;
 
 /**
@@ -142,7 +142,7 @@ function decideWrite(input: DecideInput, path: string): Verdict {
 
   if (matchPathRules(permissions.allow, ["Edit", "Write"], real)) return { decision: "allow" };
   const workArea = within(real, workspace) || within(real, tasksDir);
-  if (workArea && (input.mode === "auto" || ACCEPTS_EDITS.includes(input.role))) return { decision: "allow" };
+  if (workArea && (input.mode === "auto" || roleOrFallback(input.role).permissionMode === "acceptEdits")) return { decision: "allow" };
   return {
     decision: "ask",
     reason: workArea ? undefined : "menulis di luar workspace dan folder tugas",
@@ -195,7 +195,7 @@ function decideCommand(input: DecideInput, raw: string): Verdict {
   const permissions = permissionsFor(input.role, input.workspaceDir);
   if (matchBashRules(permissions.deny, command, "some")) {
     const part = splitCommand(command).find((piece) => matchBashRules(permissions.deny, piece, "some")) ?? command;
-    return { decision: "deny", reason: `dilarang aturan role ${ROLES[input.role].title}: \`${part.slice(0, 80)}\`` };
+    return { decision: "deny", reason: `dilarang aturan role ${roleOrFallback(input.role).title}: \`${part.slice(0, 80)}\`` };
   }
 
   if (input.mode === "readonly") {

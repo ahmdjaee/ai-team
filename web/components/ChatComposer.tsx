@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { type RoleInfo, type RoleId } from "../api.ts";
+import { ROLE_SHORT, type Playbook, type RoleInfo, type RoleId } from "../api.ts";
 import { extractClipboardFiles, readImageFromClipboard, shouldFallbackToNativePaste } from "../lib/clipboard.ts";
 import { roleByMention, roleKey } from "../lib/composer.ts";
+import { applySlashPlaybook, filterPlaybooks, formatPipelineChain, slashBefore, type SlashMatch } from "../lib/playbooks.ts";
 import { PaperclipIcon, RoleAvatar, ArrowRightIcon } from "./composer/ComposerIcons.tsx";
 import type { ComposerAttachment } from "./composer/types.ts";
 import { Button } from "./Button.tsx";
@@ -27,6 +28,8 @@ function mentionBefore(text: string, caret: number): Mention | undefined {
 export function ComposerCard({
   roles,
   onMention,
+  playbooks,
+  onSelectPlaybook,
   text,
   onText,
   attachments,
@@ -48,6 +51,8 @@ export function ComposerCard({
 }: {
   roles: RoleInfo[];
   onMention: (role: RoleId) => void;
+  playbooks?: Playbook[];
+  onSelectPlaybook?: (playbook: Playbook) => void;
   text: string;
   onText: (value: string) => void;
   attachments: ComposerAttachment[];
@@ -75,6 +80,7 @@ export function ComposerCard({
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [mention, setMention] = useState<Mention>();
+  const [slash, setSlash] = useState<SlashMatch>();
   const [active, setActive] = useState(0);
   const caretAfter = useRef<number | undefined>(undefined);
   // WebKitGTK di desktop Linux bisa menelan Ctrl+V tanpa memicu `onPaste` saat clipboard hanya berisi gambar.
@@ -87,7 +93,13 @@ export function ComposerCard({
     const key = roleKey(mention.query);
     return roles.filter((role) => roleKey(role.id).startsWith(key) || roleKey(role.title).startsWith(key));
   }, [mention, roles]);
-  const listOpen = Boolean(mention) && matches.length > 0;
+  const playbookMatches = useMemo(() => {
+    if (!slash || !playbooks || playbooks.length === 0) return [];
+    return filterPlaybooks(playbooks, slash.query).slice(0, 8);
+  }, [slash, playbooks]);
+  const mentionOpen = Boolean(mention) && matches.length > 0;
+  const slashOpen = !mentionOpen && Boolean(slash) && playbookMatches.length > 0;
+  const listOpen = mentionOpen || slashOpen;
 
   useLayoutEffect(() => {
     const el = input.current;
@@ -111,10 +123,27 @@ export function ComposerCard({
     setMention(undefined);
   };
 
+  /** Token `/slug` diganti prompt playbook, bot awal & pipeline ikut terpasang. */
+  const pickPlaybook = (playbook: Playbook, at: SlashMatch, value = text) => {
+    const applied = applySlashPlaybook(value, at, playbook);
+    caretAfter.current = applied.caret;
+    onText(applied.text);
+    if (playbook.role) onMention(playbook.role);
+    onSelectPlaybook?.(playbook);
+    setSlash(undefined);
+  };
+
   const track = (value: string, caret: number) => {
-    const next = mentionBefore(value, caret);
-    setMention(next);
-    if (next?.query !== mention?.query) setActive(0);
+    const nextMention = mentionBefore(value, caret);
+    setMention(nextMention);
+    if (nextMention) {
+      setSlash(undefined);
+      if (nextMention.query !== mention?.query) setActive(0);
+      return;
+    }
+    const nextSlash = playbooks && playbooks.length > 0 ? slashBefore(value, caret) : undefined;
+    setSlash(nextSlash);
+    if (nextSlash?.query !== slash?.query) setActive(0);
   };
 
   const onChange = (value: string, caret: number) => {
@@ -212,7 +241,7 @@ export function ComposerCard({
           </div>
         )}
 
-        {listOpen && (
+        {mentionOpen && (
           <ul
             id={listId}
             role="listbox"
@@ -247,6 +276,54 @@ export function ComposerCard({
           </ul>
         )}
 
+        {slashOpen && (
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label="Playbook dan template"
+            className="absolute bottom-full left-3 z-30 mb-2 max-h-72 w-[420px] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl"
+          >
+            <li role="presentation" className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-faint">
+              Playbook &amp; template
+            </li>
+            {playbookMatches.map((pb, index) => (
+              <li
+                key={pb.id}
+                id={`${listId}-${pb.slug}`}
+                role="option"
+                aria-selected={index === active}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  if (slash) pickPlaybook(pb, slash);
+                }}
+                onMouseEnter={() => setActive(index)}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 ${index === active ? "bg-hover" : ""}`}
+              >
+                <span className="mt-0.5 shrink-0 rounded bg-panel px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                  /{pb.slug}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-[12.5px] font-semibold text-ink">{pb.title}</span>
+                    {pb.role && (
+                      <span className="shrink-0 rounded bg-tag-blue px-1 py-px text-[10px] text-tag-blue-ink">
+                        {ROLE_SHORT[pb.role]}
+                      </span>
+                    )}
+                  </span>
+                  {pb.pipeline && pb.pipeline.length >= 2 ? (
+                    <span className="mt-0.5 block truncate text-[10.5px] text-accent-ink">
+                      Alur: {formatPipelineChain(pb.pipeline)}
+                    </span>
+                  ) : pb.description ? (
+                    <span className="mt-0.5 block truncate text-[11px] text-muted">{pb.description}</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <textarea
           ref={input}
           value={text}
@@ -254,11 +331,17 @@ export function ComposerCard({
           onSelect={(e) => {
             const el = e.currentTarget;
             if (el.selectionStart === el.selectionEnd) track(el.value, el.selectionStart);
-            else setMention(undefined);
+            else {
+              setMention(undefined);
+              setSlash(undefined);
+            }
           }}
-          onBlur={() => setMention(undefined)}
+          onBlur={() => {
+            setMention(undefined);
+            setSlash(undefined);
+          }}
           onKeyDown={(e) => {
-            if (listOpen && mention) {
+            if (mentionOpen && mention) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 const step = e.key === "ArrowDown" ? 1 : -1;
@@ -275,6 +358,25 @@ export function ComposerCard({
                 e.preventDefault();
                 e.stopPropagation();
                 setMention(undefined);
+                return;
+              }
+            }
+            if (slashOpen && slash) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive((index) => (index + step + playbookMatches.length) % playbookMatches.length);
+                return;
+              }
+              if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") {
+                e.preventDefault();
+                pickPlaybook(playbookMatches[Math.min(active, playbookMatches.length - 1)]!, slash);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setSlash(undefined);
                 return;
               }
             }
@@ -318,7 +420,13 @@ export function ComposerCard({
           readOnly={sending}
           aria-label="Arahan untuk agen"
           aria-controls={listOpen ? listId : undefined}
-          aria-activedescendant={listOpen ? `${listId}-${matches[active]?.id}` : undefined}
+          aria-activedescendant={
+            mentionOpen
+              ? `${listId}-${matches[active]?.id}`
+              : slashOpen
+                ? `${listId}-${playbookMatches[active]?.slug}`
+                : undefined
+          }
           aria-autocomplete="list"
           placeholder={placeholder}
           className="block min-h-[56px] w-full resize-none bg-transparent px-[18px] pb-2 pt-4 text-[15px] leading-relaxed text-ink outline-none placeholder:text-faint"
@@ -382,7 +490,7 @@ export function ComposerCard({
         </div>
       </div>
       <p className="mt-1.5 truncate px-2 text-center text-[11px] text-faint">
-        {hint ?? (canSend ? "Enter kirim · Shift+Enter baris baru · @ sebut bot · tempel atau seret berkas" : "")}
+        {hint ?? (canSend ? "Enter kirim · Shift+Enter baris baru · @ sebut bot · / playbook · tempel atau seret berkas" : "")}
       </p>
     </div>
   );

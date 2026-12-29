@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { App } from "./App.tsx";
 import { installExternalLinks } from "./desktop.ts";
 import { installSoundUnlock } from "./lib/sound.ts";
-import { ActiveRoute, InboxRoute, MemoryRoute, NewTaskRoute, ProjectRoute, SettingsRoute, TaskRoute, TasksIndex } from "./routes.tsx";
+import { ActiveRoute, AnalyticsRoute, InboxRoute, MemoryRoute, NewTaskRoute, ProjectRoute, SettingsRoute, TaskRoute, TasksIndex } from "./routes.tsx";
 import "./styles.css";
 import { applyTheme, readTheme } from "./theme.ts";
 
@@ -29,6 +29,7 @@ createRoot(container).render(
           <Route path="projects/:projectId" element={<ProjectRoute />} />
           <Route path="inbox" element={<InboxRoute />} />
           <Route path="active" element={<ActiveRoute />} />
+          <Route path="analytics" element={<AnalyticsRoute />} />
           <Route path="memory" element={<MemoryRoute />} />
           <Route path="settings" element={<SettingsRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />

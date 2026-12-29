@@ -215,6 +215,15 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
             Download temuan
           </a>
           <a
+            href={api.projectReportHtmlUrl(projectId)}
+            download
+            data-report-html-download
+            title="Unduh report lengkap sebagai HTML mandiri dengan screenshot tertanam (siap dibagikan atau cetak PDF)"
+            className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover"
+          >
+            Export HTML
+          </a>
+          <a
             href={api.projectReportMarkdownUrl(projectId)}
             download
             data-report-download
@@ -264,7 +273,7 @@ export function ProjectReport({ projectId, search }: { projectId: string; search
           </div>
         </div>
         {board ? (
-          <FindingBoard findings={active} projectId={projectId} areas={areas} search={search}
+          <FindingBoard findings={active} projectId={projectId} areas={areas} search={search} onChanged={() => void load()}
             renderDetail={(item, status, close) => (
               <ul>
                 <FindingRow key={item.id} finding={item} expanded onToggle={close} projectId={projectId}

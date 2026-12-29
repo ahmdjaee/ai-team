@@ -26,6 +26,7 @@ import {
 import { maybeNotify, setTitleBadge, startAttentionStream } from "./notifications.ts";
 import type { AppContext } from "./context.ts";
 import { ROLE_IDS, keepFilters, newTaskPath, taskPath } from "./lib/paths.ts";
+import { syncRolePresentation } from "./lib/role-presentation.ts";
 import { applyTheme, nextTheme, readTheme, type Theme } from "./theme.ts";
 import { watchForUpdate } from "./version.ts";
 
@@ -66,7 +67,8 @@ export function App() {
   const roleParam = search.get("role") as RoleId | null;
   const statusFilter = resolveStatusFilter(search.get("status"));
   const projectParam = search.get("project");
-  const filterRole: RoleId | "" = roleParam && ROLE_IDS.includes(roleParam) ? roleParam : "";
+  const filterRole: RoleId | "" =
+    roleParam && (ROLE_IDS.includes(roleParam) || roles.some((role) => role.id === roleParam)) ? roleParam : "";
   // Project yang sudah tidak ada (mis. bookmark lama) dianggap "semua project".
   const filterProject = projectParam && projects.some((project) => project.id === projectParam) ? projectParam : "";
   const activeProject = projects.find((project) => project.id === filterProject);
@@ -205,17 +207,25 @@ export function App() {
     loadProjects();
   }, [loadProjects]);
 
+  const loadRoles = useCallback(() => {
+    void api
+      .roles()
+      .then((data) => {
+        syncRolePresentation(data.roles);
+        setRoles(data.roles);
+        setWorkspaceDir(data.workspaceDir);
+        setTargetUrl(data.targetUrl);
+      })
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
-    void api.roles().then((data) => {
-      setRoles(data.roles);
-      setWorkspaceDir(data.workspaceDir);
-      setTargetUrl(data.targetUrl);
-    });
+    loadRoles();
     void api.settings().then((data) => {
       setSettings(data);
       settingsRef.current = data;
     });
-  }, []);
+  }, [loadRoles]);
 
   // Satu aliran untuk seluruh aplikasi: notifikasi tetap muncul walau Anda
   // sedang membuka tugas lain atau halaman Pengaturan.
@@ -256,8 +266,22 @@ export function App() {
   // Objek yang stabil: konsumen useOutletContext hanya render ulang kalau isinya memang berubah.
   const lastTaskId = lastTask.current;
   const context = useMemo<AppContext>(
-    () => ({ tasks, allTasks, seenTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved }),
-    [tasks, allTasks, seenTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, onSettingsSaved],
+    () => ({
+      tasks,
+      allTasks,
+      seenTasks,
+      lastTaskId,
+      slots,
+      tasksLoaded,
+      roles,
+      projects,
+      targetUrl,
+      refreshKey,
+      refresh,
+      reloadRoles: loadRoles,
+      onSettingsSaved,
+    }),
+    [tasks, allTasks, seenTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, loadRoles, onSettingsSaved],
   );
 
   // Mesin mengikuti akun: tanpa satu pun akun siap, tugas baru tidak bisa dibuat.
@@ -296,6 +320,7 @@ export function App() {
         selectedTaskId={selected}
         seenTasks={seenTasks}
         tasks={tasks}
+        roles={roles}
         projects={projects}
         activeProject={activeProject}
         hubProject={hubProject}
@@ -360,6 +385,7 @@ export function App() {
         canCreateTask={!newTaskBlocked}
         onSelectTask={onSelectTask}
         onSelectProject={onSelectProject}
+        onNavigatePath={(path) => navigate(path)}
         onNewTask={() => navigate(newTaskPath(search))}
         onCreateProject={() => setCreatingProject(true)}
         onOpenInbox={() => navigate(`/inbox${keepFilters(search)}`)}

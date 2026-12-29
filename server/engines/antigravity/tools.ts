@@ -20,7 +20,7 @@ export type ToolClass =
   | { kind: "unknown" };
 
 /** Server MCP yang dipasang AI Team ke sesi agy. */
-export const OUR_MCP_SERVERS = ["team", "browser"] as const;
+export const OUR_MCP_SERVERS = ["team", "browser", "db"] as const;
 
 const BLOCKED: Record<string, string> = {
   invoke_subagent: "subagen tidak didukung di AI Team — kerjakan langsung di sesi ini",

@@ -54,6 +54,14 @@ export type FindingRetest = {
   at: string;
 };
 
+export type ExternalTrackerRef = {
+  tracker: "github" | "promag";
+  id: string;
+  url?: string;
+  title?: string;
+  exportedAt: string;
+};
+
 export type Finding = {
   id: string;
   title: string;
@@ -71,6 +79,8 @@ export type Finding = {
   retest?: FindingRetest;
   /** Diisi saat uji ulang membuktikan perbaikan gagal; dihapus lagi saat uji ulang berikutnya lolos. */
   reopenedAt?: string;
+  /** Tautan ke issue/task di tracker eksternal (GitHub Issues / Promag) setelah diekspor. */
+  externalRefs?: ExternalTrackerRef[];
   createdAt: string;
   updatedAt: string;
   lastVerifiedAt?: string;
@@ -181,6 +191,36 @@ function writeRegister(projectId: string, register: Register): void {
 
 export function getFinding(projectId: string, id: string): Finding | undefined {
   return readRegister(projectId).findings.find((finding) => finding.id === id.trim().toUpperCase());
+}
+
+/** Catat tautan ekspor ke tracker eksternal (GitHub / Promag) pada temuan `F-nnn`. */
+export function addFindingExternalRef(
+  projectId: string,
+  id: string,
+  ref: Omit<ExternalTrackerRef, "exportedAt"> & { exportedAt?: string },
+): Finding {
+  const register = readRegister(projectId);
+  const index = register.findings.findIndex((finding) => finding.id === id.trim().toUpperCase());
+  if (index < 0) throw new Error(`temuan ${id} tidak ada di register`);
+  const before = register.findings[index]!;
+  const stamp = now();
+  const entry: ExternalTrackerRef = { ...ref, exportedAt: ref.exportedAt ?? stamp };
+  const prev = before.externalRefs ?? [];
+  const filtered = prev.filter((item) => !(item.tracker === entry.tracker && item.id === entry.id));
+  const next: Finding = {
+    ...before,
+    externalRefs: [...filtered, entry],
+    updatedAt: stamp,
+  };
+  register.findings[index] = next;
+  writeRegister(projectId, register);
+  appendLog(projectId, {
+    by: "owner",
+    action: "export",
+    target: next.id,
+    detail: `diekspor ke ${entry.tracker === "github" ? "GitHub" : "Promag"} (${entry.id})`,
+  });
+  return next;
 }
 
 export type UpsertInput = {

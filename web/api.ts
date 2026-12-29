@@ -14,8 +14,19 @@ import type {
   UiEvent,
   WorkerStatus,
 } from "../server/types.ts";
-import type { ModelDefaults, ModelKey, Settings, SettingsPatch } from "../server/settings.ts";
-import type { Assignment, Review, Task, TaskStatus, TaskSummary } from "../server/tasks.ts";
+import type { GuardrailSettings, ModelDefaults, ModelKey, Settings, SettingsPatch } from "../server/settings.ts";
+import type {
+  Assignment,
+  GuardrailPause,
+  PipelineStep,
+  Review,
+  Task,
+  TaskCheckpoint,
+  TaskPipeline,
+  TaskStatus,
+  TaskSummary,
+  TaskWorktree,
+} from "../server/tasks.ts";
 import type { Project } from "../server/projects.ts";
 import type { AskDefaults, AskMessage } from "../server/agent/ask.ts";
 import type { DeletedRef } from "../server/deleted-tasks.ts";
@@ -30,11 +41,40 @@ import type {
   RecapVerdict,
 } from "../server/recap.ts";
 
-export type { AskDefaults, AskMessage, Assignment, AttentionEvent, AutonomyMode, ContextUsage, EngineId, Project, RoleId, Review, Settings, StoredEvent, Task, TaskStatus, TaskSummary, UiEvent, WorkerStatus };
+export type {
+  AskDefaults,
+  AskMessage,
+  Assignment,
+  AttentionEvent,
+  AutonomyMode,
+  ContextUsage,
+  EngineId,
+  GuardrailPause,
+  GuardrailSettings,
+  PipelineStep,
+  Project,
+  RoleId,
+  Review,
+  Settings,
+  StoredEvent,
+  Task,
+  TaskCheckpoint,
+  TaskPipeline,
+  TaskStatus,
+  TaskSummary,
+  TaskWorktree,
+  UiEvent,
+  WorkerStatus,
+};
+export type { Playbook, PlaybookScope } from "../server/playbooks.ts";
+export type { QuotaAlert, UsageAnalytics } from "../server/analytics.ts";
+export type { WorktreeStatus } from "../server/worktree.ts";
 
 export type { AccountView, ClaudeSource, Effort, GatewayView, ModelDefaults, ModelKey, ModelOption, ProviderId };
 export type { AgentUsage, UsageWindow } from "../server/accounts/usage.ts";
 export type { CleanupResult, CleanupTarget, StorageSummary } from "../server/maintenance.ts";
+export type { SessionMeta as BrowserSessionMeta } from "../server/browser/sessions.ts";
+export type { SearchHit, SearchHitKind } from "../server/search.ts";
 
 /** Pengaturan dari server plus nilai `.env` yang berlaku kalau model/penalaran dikosongkan. */
 export type SettingsView = Settings & { defaults: ModelDefaults };
@@ -58,7 +98,11 @@ export const EFFORT_LABEL: Record<Effort, string> = {
   max: "Maksimal",
 };
 export type { DeletedRecapEntry, DeletedRef, ProjectRecap, RecapEntry, RecapFinding, RecapSeverity, RecapTone, RecapTotals, RecapVerdict };
-export type { CoverageCell, CoverageState, Finding, FindingSeverity, FindingStatus, UnlinkedFinding } from "../server/findings.ts";
+export type { CoverageCell, CoverageState, ExternalTrackerRef, Finding, FindingSeverity, FindingStatus, UnlinkedFinding } from "../server/findings.ts";
+export type { DbEngine, ProjectDbView } from "../server/db/config.ts";
+export type { CustomRole, CustomRolePreset, RoleCapability, RoleTone } from "../server/custom-roles.ts";
+export type { ProjectTrackerView, SaveTrackerInput } from "../server/tracker/config.ts";
+export type { ImportedTrackerItem } from "../server/tracker/format.ts";
 export type { CuratorStatus } from "../server/agent/curator.ts";
 
 export type { ReportRound } from "../server/recap.ts";
@@ -118,6 +162,11 @@ export type ProjectDetail = { project: ProjectInfo; context: string; memory: str
 export type RoleInfo = {
   id: RoleId;
   title: string;
+  shortLabel?: string;
+  code?: string;
+  tone?: import("../server/custom-roles.ts").RoleTone;
+  custom?: boolean;
+  capability?: import("../server/custom-roles.ts").RoleCapability;
   blurb: string;
   /** Model Claude yang berlaku (Pengaturan, lalu `.env`). */
   model: string;
@@ -244,6 +293,7 @@ export const api = {
   taskReport: (id: string) => request<{ text: string | null }>(`/api/tasks/${id}/report`),
   taskReportView: (id: string) => request<TaskReportView>(`/api/tasks/${encodeURIComponent(id)}/report-view`),
   taskFindingsMarkdownUrl: (id: string) => `/api/tasks/${encodeURIComponent(id)}/findings.md`,
+  taskReportHtmlUrl: (id: string) => `/api/tasks/${encodeURIComponent(id)}/report.html`,
   taskDoc: (id: string, path: string) => request<DocContent>(docUrl(id, path)),
   taskNotes: (id: string) => request<{ text: string }>(`/api/tasks/${id}/notes`),
   askHistory: (id: string) =>
@@ -259,6 +309,11 @@ export const api = {
   appendFindings: (taskId: string, projectId: string, ids: string[], status: string) =>
     request<TaskDraft>(`/api/tasks/${encodeURIComponent(taskId)}/draft/findings`, {
       method: "POST", body: JSON.stringify({ projectId, ids, status }),
+    }),
+  appendDraft: (taskId: string, text: string) =>
+    request<TaskDraft>(`/api/tasks/${encodeURIComponent(taskId)}/draft/append`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
     }),
   taskDraft: (id: string) => request<TaskDraft>(`/api/tasks/${id}/draft`),
   /** Satu berkas, body mentah — bukan lewat `request` karena itu selalu memasang content-type JSON. */
@@ -287,6 +342,10 @@ export const api = {
     targetUrl?: string;
     engine?: EngineId;
     model?: string;
+    /** Jalankan tugas Engineer/DevOps pada git worktree & branch terpisah. */
+    useWorktree?: boolean;
+    /** Rantai tahapan handoff semi-otomatis (opsional). */
+    pipeline?: { name?: string; steps: PipelineStep[] };
     /** Tahan pesan pembuka sampai lampiran terunggah dan `startTask` dipanggil. */
     hold?: boolean;
   }) =>
@@ -324,6 +383,80 @@ export const api = {
     }),
   setMode: (id: string, mode: AutonomyMode) =>
     request<{ ok: true; task: Task }>(`/api/tasks/${id}/mode`, { method: "POST", body: JSON.stringify({ mode }) }),
+  taskWorktree: (id: string) =>
+    request<{ worktree: TaskWorktree | null; status: import("../server/worktree.ts").WorktreeStatus | null }>(
+      `/api/tasks/${encodeURIComponent(id)}/worktree`,
+    ),
+  mergeTaskWorktree: (id: string, body?: { commitMessage?: string; removeAfter?: boolean }) =>
+    request<{ ok: true; result: { targetBranch: string; autoCommitted: boolean; mergeCommit?: string; removed: boolean }; task: Task }>(
+      `/api/tasks/${encodeURIComponent(id)}/worktree/merge`,
+      { method: "POST", body: JSON.stringify(body ?? {}) },
+    ),
+  removeTaskWorktree: (id: string, opts?: { force?: boolean; deleteBranch?: boolean }) => {
+    const params = new URLSearchParams();
+    if (opts?.force) params.set("force", "1");
+    if (opts?.deleteBranch === false) params.set("deleteBranch", "0");
+    const qs = params.toString();
+    return request<{ ok: true; task: Task }>(`/api/tasks/${encodeURIComponent(id)}/worktree${qs ? `?${qs}` : ""}`, {
+      method: "DELETE",
+    });
+  },
+  restoreCheckpoint: (taskId: string, checkpointId: string) =>
+    request<{ ok: true; removedFiles: number; backup?: TaskCheckpoint; task: Task }>(
+      `/api/tasks/${encodeURIComponent(taskId)}/checkpoints/${encodeURIComponent(checkpointId)}/restore`,
+      { method: "POST" },
+    ),
+  advancePipeline: (
+    taskId: string,
+    body?: { note?: string; engine?: EngineId; model?: string; targetUrl?: string },
+  ) =>
+    request<{ ok: true; task: Task }>(`/api/tasks/${encodeURIComponent(taskId)}/pipeline/advance`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  setTaskPipeline: (taskId: string, pipeline: { name?: string; steps: PipelineStep[]; current?: number } | null) =>
+    request<{ ok: true; task: Task }>(`/api/tasks/${encodeURIComponent(taskId)}/pipeline`, {
+      method: "PUT",
+      body: JSON.stringify(pipeline === null ? { pipeline: null } : pipeline),
+    }),
+  continueGuardrail: (taskId: string, body?: { extraCostUsd?: number; message?: string }) =>
+    request<{ ok: true; task: Task }>(`/api/tasks/${encodeURIComponent(taskId)}/guardrail/continue`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  playbooks: (opts?: { projectId?: string; scope?: "global" | "project" }) => {
+    const params = new URLSearchParams();
+    if (opts?.projectId) params.set("project", opts.projectId);
+    if (opts?.scope) params.set("scope", opts.scope);
+    const qs = params.toString();
+    return request<{ playbooks: import("../server/playbooks.ts").Playbook[] }>(`/api/playbooks${qs ? `?${qs}` : ""}`);
+  },
+  savePlaybook: (body: {
+    id?: string;
+    scope: "global" | "project";
+    projectId?: string;
+    slug: string;
+    title: string;
+    description?: string;
+    role?: RoleId;
+    prompt: string;
+    pipeline?: PipelineStep[];
+  }) =>
+    request<{ playbook: import("../server/playbooks.ts").Playbook }>("/api/playbooks", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deletePlaybook: (id: string, opts: { scope: "global" | "project"; projectId?: string }) => {
+    const params = new URLSearchParams({ scope: opts.scope });
+    if (opts.projectId) params.set("project", opts.projectId);
+    return request<{ ok: true }>(`/api/playbooks/${encodeURIComponent(id)}?${params.toString()}`, { method: "DELETE" });
+  },
+  usageAnalytics: (days = 30) =>
+    request<{
+      analytics: import("../server/analytics.ts").UsageAnalytics;
+      quotaAlerts: import("../server/analytics.ts").QuotaAlert[];
+    }>(`/api/analytics/usage?days=${encodeURIComponent(String(days))}`),
+  quotaAlerts: () => request<{ alerts: import("../server/analytics.ts").QuotaAlert[] }>("/api/analytics/quota-alerts"),
   /** Simpan profil sesi login browser aktif tugas ini ke project (untuk dipakai ulang tugas QA berikutnya). */
   saveLiveSession: (id: string, name: string) =>
     request<{ ok: true; name: string; cookies: number; origins: number; savedAt: string }>(
@@ -366,6 +499,7 @@ export const api = {
   projectRecap: (id: string) => request<ProjectRecap>(`/api/projects/${encodeURIComponent(id)}/recap`),
   projectReport: (id: string) => request<ProjectReport>(`/api/projects/${encodeURIComponent(id)}/report`),
   projectReportMarkdownUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/report.md`,
+  projectReportHtmlUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/report.html`,
   projectFindingsMarkdownUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/findings.md`,
   curate: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/curate`, { method: "POST" }),
   patchFinding: (id: string, fid: string, body: { status?: string; note?: string; verified?: boolean; mergeInto?: string }) =>
@@ -380,7 +514,10 @@ export const api = {
     }),
   createProject: (body: { name: string; targetUrl?: string; workspaceDir?: string }) =>
     request<{ project: ProjectInfo }>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
-  patchProject: (id: string, patch: { name?: string; targetUrl?: string; workspaceDir?: string; archived?: boolean }) =>
+  patchProject: (
+    id: string,
+    patch: { name?: string; targetUrl?: string; workspaceDir?: string; useWorktree?: boolean; archived?: boolean },
+  ) =>
     request<{ project: ProjectInfo }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -397,6 +534,146 @@ export const api = {
     }),
   deleteProject: (id: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  projectSessions: (id: string) =>
+    request<{ sessions: import("../server/browser/sessions.ts").SessionMeta[] }>(
+      `/api/projects/${encodeURIComponent(id)}/sessions`,
+    ),
+  deleteProjectSession: (id: string, name: string) =>
+    request<{ ok: true; name: string }>(
+      `/api/projects/${encodeURIComponent(id)}/sessions/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+  startSessionCapture: (id: string, body?: { url?: string; profile?: string }) =>
+    request<{ captureId: string; live: LiveState }>(
+      `/api/projects/${encodeURIComponent(id)}/sessions/capture/start`,
+      { method: "POST", body: JSON.stringify(body ?? {}) },
+    ),
+  saveSessionCapture: (id: string, captureId: string, body: { name: string; close?: boolean }) =>
+    request<{ ok: true; session: import("../server/browser/sessions.ts").SessionMeta }>(
+      `/api/projects/${encodeURIComponent(id)}/sessions/capture/${encodeURIComponent(captureId)}/save`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  stopSessionCapture: (id: string, captureId: string) =>
+    request<{ ok: true }>(
+      `/api/projects/${encodeURIComponent(id)}/sessions/capture/${encodeURIComponent(captureId)}`,
+      { method: "DELETE" },
+    ),
+
+  // ---------- Database Read-Only MCP ----------
+  projectDb: (id: string) =>
+    request<{ db: import("../server/db/config.ts").ProjectDbView | null }>(
+      `/api/projects/${encodeURIComponent(id)}/db`,
+    ),
+  saveProjectDb: (
+    id: string,
+    body: {
+      enabled?: boolean;
+      engine: import("../server/db/config.ts").DbEngine;
+      dsn?: string;
+      allowedRoles?: RoleId[];
+      maxRows?: number;
+      timeoutMs?: number;
+    },
+  ) =>
+    request<{ ok: true; db: import("../server/db/config.ts").ProjectDbView }>(
+      `/api/projects/${encodeURIComponent(id)}/db`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+  testProjectDb: (
+    id: string,
+    body?: { engine?: import("../server/db/config.ts").DbEngine; dsn?: string; maxRows?: number; timeoutMs?: number },
+  ) =>
+    request<{ ok: true; latencyMs: number; tablesCount: number; maskedDsn: string }>(
+      `/api/projects/${encodeURIComponent(id)}/db/test`,
+      { method: "POST", body: JSON.stringify(body ?? {}) },
+    ),
+  deleteProjectDb: (id: string) =>
+    request<{ ok: true; deleted: boolean }>(`/api/projects/${encodeURIComponent(id)}/db`, { method: "DELETE" }),
+
+  // ---------- Custom Roles & Prompt Overrides ----------
+  customRoles: () =>
+    request<{
+      roles: import("../server/custom-roles.ts").CustomRole[];
+      presets: import("../server/custom-roles.ts").CustomRolePreset[];
+    }>("/api/custom-roles"),
+  saveCustomRole: (body: {
+    id: string;
+    title: string;
+    shortLabel?: string;
+    code?: string;
+    blurb?: string;
+    capability: import("../server/custom-roles.ts").RoleCapability;
+    persona: string;
+    tone?: import("../server/custom-roles.ts").RoleTone;
+    usesBrowser?: boolean;
+    producesReport?: boolean;
+    defaultEffort?: Effort;
+  }) =>
+    request<{ ok: true; role: import("../server/custom-roles.ts").CustomRole }>("/api/custom-roles", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteCustomRole: (id: string) =>
+    request<{ ok: true }>(`/api/custom-roles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  globalPromptOverrides: () => request<{ overrides: Record<string, string> }>("/api/prompt-overrides"),
+  saveGlobalPromptOverride: (role: RoleId, text: string) =>
+    request<{ ok: true; overrides: Record<string, string> }>("/api/prompt-overrides", {
+      method: "PUT",
+      body: JSON.stringify({ role, text }),
+    }),
+  projectPromptOverrides: (projectId: string) =>
+    request<{ overrides: Record<string, string> }>(`/api/projects/${encodeURIComponent(projectId)}/prompt-overrides`),
+  saveProjectPromptOverride: (projectId: string, role: RoleId, text: string) =>
+    request<{ ok: true; overrides: Record<string, string> }>(
+      `/api/projects/${encodeURIComponent(projectId)}/prompt-overrides`,
+      { method: "PUT", body: JSON.stringify({ role, text }) },
+    ),
+
+  // ---------- Issue Tracker Sync (GitHub & Promag) ----------
+  projectTracker: (projectId: string) =>
+    request<{ tracker: import("../server/tracker/config.ts").ProjectTrackerView; detectedRepo: string | null }>(
+      `/api/projects/${encodeURIComponent(projectId)}/tracker`,
+    ),
+  saveProjectTracker: (projectId: string, body: import("../server/tracker/config.ts").SaveTrackerInput) =>
+    request<{ ok: true; tracker: import("../server/tracker/config.ts").ProjectTrackerView }>(
+      `/api/projects/${encodeURIComponent(projectId)}/tracker`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+  testProjectTracker: (
+    projectId: string,
+    body:
+      | { provider: "github"; repo?: string; token?: string | null; apiBaseUrl?: string }
+      | { provider: "promag"; mcpUrl?: string; apiKey?: string | null },
+  ) =>
+    request<
+      | { ok: true; via: "token" | "gh"; repo: string; fullName: string; private: boolean }
+      | { ok: true; user?: string; projects: Array<{ id: string; name: string; key?: string }> }
+    >(`/api/projects/${encodeURIComponent(projectId)}/tracker/test`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  exportFinding: (
+    projectId: string,
+    fid: string,
+    body: { tracker: "github" | "promag"; labels?: string[]; status?: string },
+  ) =>
+    request<{
+      ok: true;
+      ref: import("../server/findings.ts").ExternalTrackerRef;
+      finding: import("../server/findings.ts").Finding;
+    }>(`/api/projects/${encodeURIComponent(projectId)}/findings/${encodeURIComponent(fid)}/export`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  importTracker: (body: { input: string; projectId?: string }) =>
+    request<{
+      ok: true;
+      item: import("../server/tracker/format.ts").ImportedTrackerItem;
+      suggestedRole: RoleId;
+      suggestedTitle: string;
+      prompt: string;
+    }>("/api/tracker/import", { method: "POST", body: JSON.stringify(body) }),
+
   moveTask: (id: string, projectId: string) =>
     request<{ ok: true; task: Task }>(`/api/tasks/${id}/project`, {
       method: "POST",
@@ -406,19 +683,68 @@ export const api = {
   memory: () => request<{ text: string }>("/api/memory"),
   saveMemory: (text: string) =>
     request<{ text: string }>("/api/memory", { method: "PUT", body: JSON.stringify({ text }) }),
+  search: (query: string, opts?: { projectId?: string; limit?: number; signal?: AbortSignal }) => {
+    const params = new URLSearchParams({ q: query });
+    if (opts?.projectId) params.set("project", opts.projectId);
+    if (opts?.limit !== undefined) params.set("limit", String(opts.limit));
+    return request<{ query: string; hits: import("../server/search.ts").SearchHit[] }>(
+      `/api/search?${params.toString()}`,
+      { signal: opts?.signal },
+    );
+  },
 
-  diffSummary: (projectId?: string) =>
-    request<{
+  workspaceRefs: (projectId?: string, taskId?: string) => {
+    const query = new URLSearchParams();
+    if (projectId) query.set("project", projectId);
+    if (taskId) query.set("task", taskId);
+    const qs = query.toString();
+    return request<{
       isRepo: boolean;
       dir: string;
       branch: string;
+      branches: Array<{ name: string; kind: "local" | "remote"; hash: string; subject: string }>;
+      commits: Array<{ hash: string; subject: string; age: string }>;
+    }>(`/api/workspace/refs${qs ? `?${qs}` : ""}`);
+  },
+  diffSummary: (
+    projectId?: string,
+    compare?: { base?: string; head?: string; commit?: string },
+    taskId?: string,
+  ) => {
+    const query = new URLSearchParams();
+    if (projectId) query.set("project", projectId);
+    if (taskId) query.set("task", taskId);
+    if (compare?.base) query.set("base", compare.base);
+    if (compare?.head) query.set("head", compare.head);
+    if (compare?.commit) query.set("commit", compare.commit);
+    const qs = query.toString();
+    return request<{
+      isRepo: boolean;
+      dir: string;
+      branch: string;
+      mode?: "worktree" | "compare" | "commit";
+      compareLabel?: string;
       files: import("./lib/splitDiff.ts").DiffFileMeta[];
       truncatedUntracked?: number;
-    }>(`/api/workspace/diff/summary${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`),
-  diffFile: (params: { projectId?: string; source: import("./lib/splitDiff.ts").DiffSource; path: string; oldPath?: string }) => {
+    }>(`/api/workspace/diff/summary${qs ? `?${qs}` : ""}`);
+  },
+  diffFile: (params: {
+    projectId?: string;
+    taskId?: string;
+    source: import("./lib/splitDiff.ts").DiffSource;
+    path: string;
+    oldPath?: string;
+    base?: string;
+    head?: string;
+    commit?: string;
+  }) => {
     const query = new URLSearchParams({ source: params.source, path: params.path });
     if (params.projectId) query.set("project", params.projectId);
+    if (params.taskId) query.set("task", params.taskId);
     if (params.oldPath) query.set("oldPath", params.oldPath);
+    if (params.base) query.set("base", params.base);
+    if (params.head) query.set("head", params.head);
+    if (params.commit) query.set("commit", params.commit);
     return request<{ entry: import("./lib/splitDiff.ts").DiffFileEntry | null }>(`/api/workspace/diff/file?${query.toString()}`);
   },
   diff: (projectId?: string) =>

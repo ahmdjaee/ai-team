@@ -2,8 +2,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import express, { Router } from "express";
 import { curator } from "../agent/curator.ts";
+import { bus } from "../agent/bus.ts";
 import { resolveEngine, scheduler } from "../agent/scheduler.ts";
 import { titler } from "../agent/titler.ts";
+import { sanitizePipelineSteps } from "../playbooks.ts";
+import { createTaskWorktree, inspectWorktree, mergeTaskWorktree, removeTaskWorktree, restoreCheckpoint } from "../worktree.ts";
 import { ENGINE_LABEL, engineUsable } from "../engines/index.ts";
 import { BOUNDARY, live } from "../browser/live.ts";
 import { saveBrowserSessionFor } from "../browser/mcp.ts";
@@ -15,11 +18,13 @@ import { readRegister } from "../findings.ts";
 import { defaultProjectId, getProject, workspaceForProject } from "../projects.ts";
 import { reportRounds, verdictOf } from "../recap.ts";
 import { renderTaskFindingsMarkdown } from "../report-markdown.ts";
-import { ROLES, ROLE_IDS, isRoleId } from "../roles.ts";
+import { mimeForImage, renderTaskReportHtml } from "../report-html.ts";
+import { allRoles, isRoleId, isWriteWorkspaceRole, roleOrFallback } from "../roles.ts";
 import { threads } from "../store.ts";
 import { DeleteTaskError, deleteTask } from "../task-delete.ts";
 import { buildTaskFindings } from "../task-report.ts";
 import {
+  ACTIVE_STATUSES,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_MESSAGE,
   assetTimes,
@@ -36,6 +41,7 @@ import {
   readDraft,
   NOTES_MAX,
   readNotes,
+  recordCheckpoint,
   writeDraft,
   writeNotes,
   listAssets,
@@ -44,6 +50,7 @@ import {
   readReport,
   resolveDoc,
   updateTask,
+  type TaskPipeline,
   type TaskStatus,
 } from "../tasks.ts";
 import { isEngineId, type AutonomyMode, type EngineId } from "../types.ts";
@@ -62,15 +69,20 @@ tasksRouter.get("/roles", (_req, res) => {
     workspaceDir: CONFIG.workspaceDir,
     targetUrl: CONFIG.targetUrl,
     slots: scheduler.stats(),
-    roles: ROLE_IDS.map((id) => ({
-      id,
-      title: ROLES[id].title,
-      blurb: ROLES[id].blurb,
-      model: modelFor(id, "claude"),
-      effort: effortFor(id),
-      engine: defaultEngineFor(id),
-      producesReport: ROLES[id].producesReport,
-      usesBrowser: ROLES[id].usesBrowser,
+    roles: allRoles().map((role) => ({
+      id: role.id,
+      title: role.title,
+      shortLabel: role.shortLabel,
+      code: role.code,
+      tone: role.tone,
+      custom: role.custom === true,
+      capability: role.capability,
+      blurb: role.blurb,
+      model: modelFor(role.id, "claude"),
+      effort: effortFor(role.id),
+      engine: defaultEngineFor(role.id),
+      producesReport: role.producesReport,
+      usesBrowser: role.usesBrowser,
     })),
   });
 });
@@ -117,7 +129,7 @@ function attachmentsOf(taskId: string, body: unknown): { attachments: string[]; 
  * dari pesan itu dan judul otomatis menyusul. `hold: true` menahan pesan pembuka sampai lampiran
  * pesan pertama terunggah dan `POST /tasks/:id/start` dipanggil.
  */
-tasksRouter.post("/tasks", (req, res) => {
+tasksRouter.post("/tasks", async (req, res) => {
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
   const given = typeof req.body?.title === "string" ? req.body.title.trim() : "";
   const role = typeof req.body?.role === "string" ? req.body.role : "";
@@ -140,7 +152,7 @@ tasksRouter.post("/tasks", (req, res) => {
   const targetUrl =
     typeof req.body?.targetUrl === "string" && req.body.targetUrl.trim()
       ? req.body.targetUrl.trim()
-      : ROLES[role].usesBrowser
+      : roleOrFallback(role).usesBrowser
         ? project.targetUrl || CONFIG.targetUrl || undefined
         : undefined;
 
@@ -156,7 +168,20 @@ tasksRouter.post("/tasks", (req, res) => {
     return;
   }
 
-  const task = createTask({
+  let pipeline: TaskPipeline | undefined;
+  const rawSteps = sanitizePipelineSteps(req.body?.pipeline?.steps);
+  if (rawSteps) {
+    const startIndex = Math.max(0, rawSteps.findIndex((step) => step.role === role));
+    const name = typeof req.body?.pipeline?.name === "string" ? req.body.pipeline.name.trim().slice(0, 80) || undefined : undefined;
+    pipeline = { name, steps: rawSteps, current: startIndex };
+  }
+
+  const wantsWorktree =
+    typeof req.body?.useWorktree === "boolean"
+      ? req.body.useWorktree
+      : Boolean(project.useWorktree && isWriteWorkspaceRole(role));
+
+  let task = createTask({
     title,
     description: description || title,
     role,
@@ -164,8 +189,33 @@ tasksRouter.post("/tasks", (req, res) => {
     targetUrl,
     engine,
     model,
+    pipeline,
     pendingStart: hold,
   });
+
+  if (wantsWorktree) {
+    try {
+      const wt = await createTaskWorktree(task.id, workspaceForProject(project.id));
+      task = updateTask(task.id, { worktree: wt }) ?? task;
+      bus.emit(task.id, task.role, {
+        type: "notice",
+        text: `Mode worktree aktif: branch ${wt.branch} dari ${wt.baseBranch} (${wt.path}).`,
+      });
+    } catch (error) {
+      // Kalau diminta eksplisit lewat form, kembalikan error? Tidak: beri catatan jelas dan lanjut di workspace utama
+      // jika berasal dari bawaan project, atau tolak kalau eksplisit diminta oleh pengguna.
+      if (req.body?.useWorktree === true) {
+        await deleteTask(task.id).catch(() => undefined);
+        res.status(400).json({ error: (error as Error).message });
+        return;
+      }
+      bus.emit(task.id, task.role, {
+        type: "notice",
+        text: `Worktree otomatis dilewati (${(error as Error).message}); tugas berjalan di workspace utama.`,
+      });
+    }
+  }
+
   if (!hold) scheduler.start(task);
   if (!given) void titler.suggest(task.id, title);
   res.json({ task });
@@ -306,6 +356,27 @@ tasksRouter.post("/tasks/:id/draft/findings", (req, res) => {
   const text = draft.text.endsWith(prompt) ? draft.text : [draft.text, prompt].filter(Boolean).join("\n\n");
   if (text.length > NOTES_MAX) {
     res.status(400).json({ error: "Draf terlalu panjang. Ringkas draf atau pilih lebih sedikit temuan." });
+    return;
+  }
+  res.json(writeDraft(task.id, { ...draft, text }));
+});
+
+/** Tambahkan blok teks (mis. komentar inline diff) ke draf chat tugas sambil menjaga teks & lampiran lama. */
+tasksRouter.post("/tasks/:id/draft/append", (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task || task.status === "cancelled") {
+    res.status(409).json({ error: "Tugas tidak tersedia untuk menerima draf." });
+    return;
+  }
+  const addition = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!addition) {
+    res.status(400).json({ error: "teks tambahan wajib diisi" });
+    return;
+  }
+  const draft = readDraft(task.id);
+  const text = draft.text.endsWith(addition) ? draft.text : [draft.text.trimEnd(), addition].filter(Boolean).join("\n\n");
+  if (text.length > NOTES_MAX) {
+    res.status(400).json({ error: "Draf terlalu panjang. Ringkas draf atau kirim sebagian dulu." });
     return;
   }
   res.json(writeDraft(task.id, { ...draft, text }));
@@ -475,7 +546,7 @@ tasksRouter.post("/tasks/:id/message", (req, res) => {
   }
   // URL uji diganti dari kotak chat: disimpan di tugas dan disebut di pesan untuk bot.
   const targetUrl = typeof req.body?.targetUrl === "string" ? req.body.targetUrl.trim() : "";
-  const urlChanged = Boolean(targetUrl) && targetUrl !== task.targetUrl && ROLES[task.role].usesBrowser;
+  const urlChanged = Boolean(targetUrl) && targetUrl !== task.targetUrl && roleOrFallback(task.role).usesBrowser;
   if (urlChanged) updateTask(task.id, { targetUrl });
   const body = urlChanged ? `URL yang diuji sekarang: ${targetUrl}${text ? `\n\n${text}` : ""}` : text;
   scheduler.send(task.id, composeAttachmentMessage(task.id, body, attachments), { display: body, attachments });
@@ -643,6 +714,54 @@ tasksRouter.get("/tasks/:id/findings.md", (req, res) => {
   }
 });
 
+/** Unduhan laporan tugas mandiri (HTML single-file dengan screenshot tertanam sebagai base64). */
+tasksRouter.get("/tasks/:id/report.html", (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  try {
+    const report = readReport(task.id) ?? "";
+    const rounds = reportRounds(report);
+    const findings = buildTaskFindings(task.id, report, readRegister(task.projectId));
+    const taskIds = [...findings.opened, ...findings.resolved].flatMap(({ finding }) =>
+      finding.occurrences.map((item) => item.taskId),
+    );
+    const html = renderTaskReportHtml({
+      task: {
+        id: task.id,
+        title: task.title,
+        role: roleOrFallback(task.role).title,
+        status: task.status,
+        targetUrl: task.targetUrl,
+      },
+      project: { name: getProject(task.projectId)?.name ?? task.projectId },
+      generatedAt: new Date().toISOString(),
+      verdict: verdictOf(report) ?? null,
+      rounds,
+      evidence: evidenceOrigins({ rounds, assets: assetTimes(task.id), assignments: task.assignments }),
+      deletedTasks: deletedRefs(taskIds),
+      ...findings,
+      readAsset: (fileName) => {
+        const clean = basename(fileName);
+        if (!isImageName(clean)) return undefined;
+        const full = join(assetsDir(task.id), clean);
+        if (!existsSync(full)) return undefined;
+        try {
+          return { mime: mimeForImage(clean), buffer: readFileSync(full) };
+        } catch {
+          return undefined;
+        }
+      },
+    });
+    res.attachment(`laporan-${task.id}-${new Date().toLocaleDateString("sv-SE")}.html`);
+    res.type("text/html; charset=utf-8").send(html);
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
 /** Teks lampiran dipotong di sini supaya tab tetap enteng kalau agen menulis log besar. */
 const DOC_TEXT_LIMIT = 512 * 1024;
 
@@ -696,4 +815,198 @@ tasksRouter.get("/tasks/:id/assets/:file", (req, res) => {
     return;
   }
   res.sendFile(path);
+});
+
+// ---------- Git Worktree per tugas ----------
+
+tasksRouter.get("/tasks/:id/worktree", async (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  if (!task.worktree) {
+    res.json({ worktree: null, status: null });
+    return;
+  }
+  const status = await inspectWorktree(task.worktree);
+  res.json({ worktree: task.worktree, status });
+});
+
+tasksRouter.post("/tasks/:id/worktree/merge", async (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  if (!task.worktree) {
+    res.status(400).json({ error: "tugas ini tidak memakai worktree" });
+    return;
+  }
+  if (ACTIVE_STATUSES.includes(task.status)) {
+    res.status(409).json({ error: "Hentikan atau tunggu tugas selesai dulu sebelum merge worktree." });
+    return;
+  }
+  try {
+    const commitMessage = typeof req.body?.commitMessage === "string" ? req.body.commitMessage.trim() : undefined;
+    const removeAfter = req.body?.removeAfter === true;
+    const result = await mergeTaskWorktree(task.worktree, { commitMessage, removeAfter });
+    const now = new Date().toISOString();
+    const updated = updateTask(task.id, {
+      worktree: {
+        ...task.worktree,
+        mergedAt: now,
+        ...(result.removed ? { removedAt: now } : {}),
+      },
+    });
+    bus.emit(task.id, task.role, {
+      type: "notice",
+      text: `Worktree ${task.worktree.branch} berhasil di-merge ke ${result.targetBranch}${result.mergeCommit ? ` (${result.mergeCommit})` : ""}${result.removed ? " dan folder worktree dihapus" : ""}.`,
+    });
+    res.json({ ok: true, result, task: updated });
+  } catch (error) {
+    res.status(409).json({ error: (error as Error).message });
+  }
+});
+
+tasksRouter.delete("/tasks/:id/worktree", async (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  if (!task.worktree) {
+    res.status(400).json({ error: "tugas ini tidak memakai worktree" });
+    return;
+  }
+  if (ACTIVE_STATUSES.includes(task.status)) {
+    res.status(409).json({ error: "Hentikan atau batalkan tugas dulu sebelum menghapus worktree." });
+    return;
+  }
+  try {
+    const force = req.query.force === "1" || req.body?.force === true;
+    const deleteBranch = req.query.deleteBranch !== "0" && req.body?.deleteBranch !== false;
+    await removeTaskWorktree(task.worktree, { deleteBranch, force });
+    const updated = updateTask(task.id, {
+      worktree: { ...task.worktree, removedAt: new Date().toISOString() },
+    });
+    bus.emit(task.id, task.role, {
+      type: "notice",
+      text: `Worktree ${task.worktree.branch} dihapus.`,
+    });
+    res.json({ ok: true, task: updated });
+  } catch (error) {
+    res.status(409).json({ error: (error as Error).message });
+  }
+});
+
+// ---------- Auto-Checkpoint Rollback ----------
+
+tasksRouter.post("/tasks/:id/checkpoints/:cid/restore", async (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  if (ACTIVE_STATUSES.includes(task.status)) {
+    res.status(409).json({ error: "Hentikan tugas dulu sebelum mengembalikan checkpoint." });
+    return;
+  }
+  const cp = (task.checkpoints ?? []).find((item) => item.id === req.params.cid);
+  if (!cp) {
+    res.status(404).json({ error: "checkpoint tidak ditemukan" });
+    return;
+  }
+  const targetDir = task.worktree && !task.worktree.removedAt ? task.worktree.path : workspaceForProject(task.projectId);
+  try {
+    const result = await restoreCheckpoint(targetDir, cp);
+    if (result.backup) recordCheckpoint(task.id, result.backup);
+    bus.emit(task.id, task.role, {
+      type: "notice",
+      text: `Perubahan kode dikembalikan ke checkpoint “${cp.label}” (${cp.tree.slice(0, 7)}).${result.backup ? " Keadaan sebelum rollback ikut dicadangkan sebagai checkpoint baru." : ""}`,
+    });
+    res.json({ ok: true, removedFiles: result.removedFiles, backup: result.backup, task: getTask(task.id) });
+  } catch (error) {
+    res.status(409).json({ error: (error as Error).message });
+  }
+});
+
+// ---------- Pipeline tahapan handoff semi-otomatis ----------
+
+tasksRouter.put("/tasks/:id/pipeline", (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  if (req.body?.pipeline === null) {
+    const updated = updateTask(task.id, { pipeline: undefined });
+    res.json({ ok: true, task: updated });
+    return;
+  }
+  const steps = sanitizePipelineSteps(req.body?.steps ?? req.body?.pipeline?.steps);
+  if (!steps) {
+    res.status(400).json({ error: "pipeline membutuhkan minimal 2 tahap dengan peran bot yang valid" });
+    return;
+  }
+  const rawCurrent = typeof req.body?.current === "number" ? req.body.current : steps.findIndex((s) => s.role === task.role);
+  const current = Math.max(0, Math.min(steps.length - 1, rawCurrent >= 0 ? rawCurrent : 0));
+  const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) || undefined : undefined;
+  const updated = updateTask(task.id, { pipeline: { name, steps, current } });
+  res.json({ ok: true, task: updated });
+});
+
+tasksRouter.post("/tasks/:id/pipeline/advance", async (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  const pipeline = task.pipeline;
+  if (!pipeline || pipeline.current + 1 >= pipeline.steps.length) {
+    res.status(400).json({ error: "tidak ada tahap berikutnya pada pipeline tugas ini" });
+    return;
+  }
+  const nextStep = pipeline.steps[pipeline.current + 1]!;
+  const choice = engineChoice(req.body);
+  if (choice.error) {
+    res.status(400).json({ error: choice.error });
+    return;
+  }
+  const resolved = resolveEngine(nextStep.role, choice.engine, choice.model);
+  const usable = engineUsable(resolved.engine);
+  if (!usable.ok) {
+    res.status(409).json({ error: `${ENGINE_LABEL[resolved.engine]} belum bisa dipakai: ${usable.reason}` });
+    return;
+  }
+  const note = typeof req.body?.note === "string" && req.body.note.trim() ? req.body.note.trim() : nextStep.note;
+  const targetUrl = typeof req.body?.targetUrl === "string" ? req.body.targetUrl.trim() : "";
+  if (targetUrl) updateTask(task.id, { targetUrl });
+  const updated = await scheduler.handoff(task.id, nextStep.role, note, resolved);
+  if (!updated) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  writeDraft(task.id, {});
+  res.json({ ok: true, task: getTask(task.id) });
+});
+
+// ---------- Guardrail biaya/turn ----------
+
+tasksRouter.post("/tasks/:id/guardrail/continue", (req, res) => {
+  const task = getTask(req.params.id);
+  if (!task) {
+    res.status(404).json({ error: "tugas tidak ditemukan" });
+    return;
+  }
+  const blocked = scheduler.blockedReason(task);
+  if (blocked) {
+    res.status(409).json({ error: `Tugas belum bisa dilanjutkan: ${blocked}` });
+    return;
+  }
+  const rawExtra = typeof req.body?.extraCostUsd === "number" ? req.body.extraCostUsd : Number(req.body?.extraCostUsd);
+  const extraCostUsd = Number.isFinite(rawExtra) && rawExtra > 0 ? Math.min(200, rawExtra) : undefined;
+  const message = typeof req.body?.message === "string" ? req.body.message.trim() : undefined;
+  const updated = scheduler.continueAfterGuardrail(task.id, { extraCostUsd, message });
+  res.json({ ok: true, task: updated });
 });

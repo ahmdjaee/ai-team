@@ -87,6 +87,11 @@ export function getDeleted(id: string): DeletedTask | undefined {
   return load().get(id);
 }
 
+/** Semua tugas yang pernah dihapus, terbaru dulu (dipakai analitik biaya historis). */
+export function listDeletedTasks(): DeletedTask[] {
+  return [...load().values()].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
 /** Tugas yang dihapus dari project ini, terbaru dulu. */
 export function deletedInProject(projectId: string): DeletedTask[] {
   return [...load().values()]

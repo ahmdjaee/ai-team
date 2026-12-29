@@ -17,6 +17,7 @@ import {
   type AutonomyMode,
   type ContextUsage,
   type EngineId,
+  type Playbook,
   type RoleId,
   type RoleInfo,
   type StoredEvent,
@@ -24,6 +25,7 @@ import {
   type TaskStatus,
   type WorkerStatus,
 } from "../api.ts";
+import { QuotaFallbackBanner } from "./QuotaFallbackBanner.tsx";
 import { threadItems, type BotBlock, type ThreadItem } from "../thread-items.ts";
 import type { Streaming } from "../useTaskThread.ts";
 import { ApprovalCard, QuestionCard } from "./Cards.tsx";
@@ -94,6 +96,115 @@ function SuggestionBar({ suggestion, onUse }: { suggestion: NonNullable<Task["su
   );
 }
 
+/** Gerbang pipeline semi-otomatis: menampilkan urutan tahapan dan tombol satu-klik ke tahap berikutnya. */
+function PipelineBar({
+  task,
+  busy,
+  onAdvance,
+  onEditInChat,
+}: {
+  task: Task;
+  busy: boolean;
+  onAdvance: () => Promise<void>;
+  onEditInChat: (role: RoleId, note: string) => void;
+}) {
+  const [advancing, setAdvancing] = useState(false);
+  const pipeline = task.pipeline;
+  if (!pipeline || pipeline.steps.length < 2) return null;
+  const nextStep = pipeline.steps[pipeline.current + 1];
+  const readyToAdvance = Boolean(nextStep) && !busy && (task.status === "needs_review" || task.status === "done");
+
+  return (
+    <div data-pipeline-bar className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        {pipeline.steps.map((step, idx) => {
+          const done = idx < pipeline.current;
+          const active = idx === pipeline.current;
+          return (
+            <span key={idx} className="inline-flex items-center gap-1">
+              {idx > 0 && <span className="text-faint">→</span>}
+              <span
+                className={`rounded px-1.5 py-0.5 font-medium ${
+                  active
+                    ? "bg-accent-soft text-accent-ink"
+                    : done
+                      ? "bg-tag-green text-tag-green-ink"
+                      : "text-muted"
+                }`}
+              >
+                {done ? "✓ " : ""}
+                {ROLE_SHORT[step.role]}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+      {readyToAdvance && nextStep && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {nextStep.note && (
+            <button
+              type="button"
+              disabled={advancing}
+              onClick={() => onEditInChat(nextStep.role, nextStep.note!)}
+              className="rounded-md px-2 py-0.5 text-muted hover:bg-hover hover:text-ink"
+            >
+              Sunting di chat
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={advancing}
+            onClick={() => {
+              setAdvancing(true);
+              void onAdvance().finally(() => setAdvancing(false));
+            }}
+            className="rounded-md bg-accent px-2.5 py-1 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+          >
+            {advancing ? "Mengoper…" : `Lanjut ke ${ROLE_SHORT[nextStep.role]} →`}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Peringatan jeda guardrail biaya/turn dengan tombol 1-klik untuk melanjutkan. */
+function GuardrailPauseBar({
+  task,
+  onContinue,
+}: {
+  task: Task;
+  onContinue: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const pause = task.guardrailPause;
+  if (!pause) return null;
+  const label =
+    pause.kind === "cost"
+      ? `Guardrail biaya tercapai ($${pause.actual.toFixed(2)} / batas $${pause.limit.toFixed(2)})`
+      : `Guardrail langkah tercapai (${pause.limit} turn dalam satu giliran)`;
+
+  return (
+    <div
+      data-guardrail-pause
+      className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-tag-yellow-ink/30 bg-tag-yellow px-3 py-2 text-xs text-tag-yellow-ink"
+    >
+      <span className="min-w-0 flex-1 font-medium">{label} — tugas dijeda sementara.</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void onContinue().finally(() => setBusy(false));
+        }}
+        className="shrink-0 rounded-md border border-tag-yellow-ink/30 bg-page px-2.5 py-1 font-medium text-ink transition-colors hover:bg-hover disabled:opacity-40"
+      >
+        {busy ? "Melanjutkan…" : pause.kind === "cost" ? "Tambah batas & lanjutkan" : "Lanjutkan giliran"}
+      </button>
+    </div>
+  );
+}
+
 export function TaskThread({
   taskId,
   task,
@@ -145,6 +256,19 @@ export function TaskThread({
   // Referensi mengikuti isi draf, termasuk setelah draf dimuat kembali dari server.
   const findingRefs = useMemo(() => [...new Set(text.toUpperCase().match(/\bF-\d{3,}\b/g))], [text]);
   const [sending, setSending] = useState(false);
+  const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
+  useEffect(() => {
+    let active = true;
+    void api
+      .playbooks({ projectId: task.projectId })
+      .then((res) => {
+        if (active) setPlaybooks(res.playbooks);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [task.projectId]);
   const bottom = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -759,6 +883,31 @@ export function TaskThread({
             )}
           </div>
         )}
+        <GuardrailPauseBar
+          task={task}
+          onContinue={async () => {
+            try {
+              await api.continueGuardrail(taskId);
+              onChanged?.();
+            } catch (cause) {
+              alert((cause as Error).message);
+            }
+          }}
+        />
+        <PipelineBar
+          task={task}
+          busy={status === "working" || status === "starting" || status === "waiting"}
+          onAdvance={async () => {
+            try {
+              await api.advancePipeline(taskId);
+              onChanged?.();
+            } catch (cause) {
+              alert((cause as Error).message);
+            }
+          }}
+          onEditInChat={applySuggestion}
+        />
+        <QuotaFallbackBanner engine={choice.engine} onSwitchEngine={(next) => choice.pickEngine(next)} />
         {task.suggestedNext && (
           <SuggestionBar
             suggestion={task.suggestedNext}
@@ -768,6 +917,7 @@ export function TaskThread({
         <ComposerCard
           roles={roles}
           onMention={choice.setRole}
+          playbooks={playbooks}
           text={text}
           onText={onType}
           attachments={attachments}
@@ -843,7 +993,7 @@ export function TaskThread({
             !canSend
               ? "Tugas sudah ditutup — buka lagi lewat review."
               : choice.switched && choice.settings
-                ? `Mesin bawaan bot ini (${ENGINE_SHORT[choice.settings.engines[choice.role]]}) belum punya akun, jadi operan ini memakai ${ENGINE_SHORT[choice.engine]}.`
+                ? `Mesin bawaan bot ini (${ENGINE_SHORT[choice.settings.engines[choice.role] ?? "claude"]}) belum punya akun, jadi operan ini memakai ${ENGINE_SHORT[choice.engine]}.`
                 : choice.handoff
                 ? `Enter oper · pilih ${roleTitle(roles, task.role)} lagi untuk batal oper · @ sebut bot`
                 : "Enter kirim · Shift+Enter baris baru · @ sebut bot lain untuk mengoper"

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG } from "./config.ts";
-import { ROLE_IDS } from "./roles.ts";
-import { ENGINE_IDS, isEffort, type AutonomyMode, type Effort, type EngineId, type RoleId } from "./types.ts";
+import { BUILTIN_ROLE_IDS, allRoleIds, roleOrFallback } from "./roles.ts";
+import { ENGINE_IDS, isEffort, type AutonomyMode, type BuiltInRoleId, type Effort, type EngineId, type RoleId } from "./types.ts";
 
 export type NotificationSettings = {
   approval: boolean;
@@ -13,6 +13,15 @@ export type NotificationSettings = {
   onlyWhenHidden: boolean;
   /** true = putar bunyi saat notifikasi masuk. */
   sound: boolean;
+};
+
+export type GuardrailSettings = {
+  /** Batas biaya USD per tugas sebelum auto-pause & minta konfirmasi owner (0 = nonaktif). */
+  maxTaskCostUsd: number;
+  /** Batas jumlah turn/langkah per giliran sebelum auto-pause (0 = nonaktif). */
+  maxTurnsPerRun: number;
+  /** Ambang persen kuota langganan (50–100, bawaan 90) untuk saran fallback mesin. */
+  quotaWarnPercent: number;
 };
 
 /** Bot, kurator memori, dan panel Tanya: semua yang punya model dan tingkat penalaran sendiri. */
@@ -35,15 +44,18 @@ export type Settings = {
   /** Tingkat penalaran per bot, kurator, dan Tanya; kosong = `EFFORT_*` di `.env`. */
   efforts: Partial<Record<ModelKey, Effort>>;
   notifications: NotificationSettings;
+  guardrails: GuardrailSettings;
 };
 
 /** Nilai `.env` yang berlaku kalau Pengaturan kosong, untuk label "Bawaan" di UI. */
-export type ModelDefaults = { claudeModels: Record<ModelKey, string>; efforts: Record<ModelKey, Effort> };
+export type BuiltInModelKey = BuiltInRoleId | "curator" | "ask";
+export type ModelDefaults = { claudeModels: Record<BuiltInModelKey, string>; efforts: Record<BuiltInModelKey, Effort> };
 
 const PATH = join(CONFIG.dataDir, "settings.json");
 const MODES: AutonomyMode[] = ["auto", "ask", "readonly"];
-const ROLE_KEYS: RoleId[] = ROLE_IDS;
-const MODEL_KEYS: ModelKey[] = [...ROLE_KEYS, "curator", "ask"];
+const ROLE_KEYS: BuiltInRoleId[] = BUILTIN_ROLE_IDS;
+const VALID_KEY = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const isKnownModelKey = (key: string): boolean => key === "curator" || key === "ask" || allRoleIds().includes(key) || VALID_KEY.test(key);
 /**
  * Id model: huruf, angka, titik, tanda hubung, garis bawah, dan kurung siku (mis.
  * `gemini-3.8-flash`, `claude-opus-5-5`, `sonnet[1m]`). Tidak ada spasi atau karakter shell.
@@ -77,7 +89,14 @@ function defaults(): Settings {
     claudeModels: {},
     efforts: {},
     notifications: { approval: true, question: true, needsReview: true, failed: true, onlyWhenHidden: true, sound: true },
+    guardrails: { maxTaskCostUsd: 0, maxTurnsPerRun: 0, quotaWarnPercent: 90 },
   };
+}
+
+function clampNonNeg(value: unknown, max: number, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.min(max, num);
 }
 
 /** Buang nilai yang tidak dikenal: settings.json bisa disunting tangan, dan PUT tidak divalidasi skema. */
@@ -86,21 +105,27 @@ function sanitize(settings: Settings): Settings {
     if (!MODES.includes(settings.modes[role])) settings.modes[role] = "ask";
     if (!ENGINE_IDS.includes(settings.engines[role])) settings.engines[role] = "claude";
   }
+  for (const key of Object.keys(settings.modes)) {
+    if (!MODES.includes(settings.modes[key]!)) delete settings.modes[key];
+  }
+  for (const key of Object.keys(settings.engines)) {
+    if (!ENGINE_IDS.includes(settings.engines[key]!)) delete settings.engines[key];
+  }
   if (!ENGINE_IDS.includes(settings.curatorEngine)) settings.curatorEngine = "claude";
   if (typeof settings.curatorAuto !== "boolean") settings.curatorAuto = CONFIG.curatorAuto;
   if (!ENGINE_IDS.includes(settings.askEngine)) settings.askEngine = "claude";
   for (const key of Object.keys(settings.geminiModels)) {
-    if (!MODEL_KEYS.includes(key as ModelKey) || !validModelId(settings.geminiModels[key as ModelKey])) {
-      delete settings.geminiModels[key as ModelKey];
+    if (!isKnownModelKey(key) || !validModelId(settings.geminiModels[key])) {
+      delete settings.geminiModels[key];
     }
   }
   for (const key of Object.keys(settings.claudeModels)) {
-    if (!MODEL_KEYS.includes(key as ModelKey) || !validModelId(settings.claudeModels[key as ModelKey])) {
-      delete settings.claudeModels[key as ModelKey];
+    if (!isKnownModelKey(key) || !validModelId(settings.claudeModels[key])) {
+      delete settings.claudeModels[key];
     }
   }
   for (const key of Object.keys(settings.efforts)) {
-    if (!MODEL_KEYS.includes(key as ModelKey) || !isEffort(settings.efforts[key as ModelKey])) delete settings.efforts[key as ModelKey];
+    if (!isKnownModelKey(key) || !isEffort(settings.efforts[key])) delete settings.efforts[key];
   }
   const n = settings.notifications;
   if (typeof n.approval !== "boolean") n.approval = true;
@@ -109,6 +134,12 @@ function sanitize(settings: Settings): Settings {
   if (typeof n.failed !== "boolean") n.failed = true;
   if (typeof n.onlyWhenHidden !== "boolean") n.onlyWhenHidden = true;
   if (typeof n.sound !== "boolean") n.sound = true;
+  const g = settings.guardrails ?? { maxTaskCostUsd: 0, maxTurnsPerRun: 0, quotaWarnPercent: 90 };
+  settings.guardrails = {
+    maxTaskCostUsd: Number(clampNonNeg(g.maxTaskCostUsd, 500, 0).toFixed(2)),
+    maxTurnsPerRun: Math.round(clampNonNeg(g.maxTurnsPerRun, 500, 0)),
+    quotaWarnPercent: Math.max(50, Math.min(100, Math.round(clampNonNeg(g.quotaWarnPercent, 100, 90)))),
+  };
   return settings;
 }
 
@@ -135,6 +166,7 @@ export function getSettings(): Settings {
         claudeModels: record<string>(stored.claudeModels),
         efforts: record<Effort>(stored.efforts),
         notifications: { ...base.notifications, ...(stored.notifications ?? {}) },
+        guardrails: { ...base.guardrails, ...(stored.guardrails ?? {}) },
       });
       return cache;
     } catch {
@@ -145,10 +177,11 @@ export function getSettings(): Settings {
   return cache;
 }
 
-export type SettingsPatch = Partial<Omit<Settings, "geminiModels" | "claudeModels" | "efforts">> & {
+export type SettingsPatch = Partial<Omit<Settings, "geminiModels" | "claudeModels" | "efforts" | "guardrails">> & {
   geminiModels?: Partial<Record<ModelKey, string | null>>;
   claudeModels?: Partial<Record<ModelKey, string | null>>;
   efforts?: Partial<Record<ModelKey, Effort | null>>;
+  guardrails?: Partial<GuardrailSettings>;
 };
 
 /** Terapkan patch peta: `null`/"" = hapus kunci itu (kembali ke bawaan); nilai tidak sah diabaikan. */
@@ -173,6 +206,7 @@ export function updateSettings(patch: SettingsPatch): Settings {
     claudeModels: merge(current.claudeModels, patch.claudeModels, validModelId),
     efforts: merge(current.efforts, patch.efforts, isEffort),
     notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
+    guardrails: { ...current.guardrails, ...(patch.guardrails ?? {}) },
   });
   const tmp = `${PATH}.tmp`;
   writeFileSync(tmp, JSON.stringify(next, null, 2));
@@ -182,11 +216,11 @@ export function updateSettings(patch: SettingsPatch): Settings {
 }
 
 export function defaultModeFor(role: RoleId): AutonomyMode {
-  return getSettings().modes[role];
+  return getSettings().modes[role] ?? "ask";
 }
 
 export function defaultEngineFor(role: RoleId): EngineId {
-  return getSettings().engines[role];
+  return getSettings().engines[role] ?? "claude";
 }
 
 export function geminiModelFor(role: RoleId): string | undefined {
@@ -204,17 +238,26 @@ export function modelSetting(key: ModelKey, engine: EngineId): string | undefine
  */
 export function modelFor(key: ModelKey, engine: EngineId, override?: string): string | undefined {
   if (override) return override;
-  return modelSetting(key, engine) ?? (engine === "claude" ? CONFIG.models[key] : undefined);
+  const builtinModel = (CONFIG.models as Record<string, string | undefined>)[key];
+  return modelSetting(key, engine) ?? (engine === "claude" ? (builtinModel ?? roleOrFallback(key).model) : undefined);
 }
 
-/** Tingkat penalaran: Pengaturan, lalu `.env`. */
+/** Tingkat penalaran: Pengaturan, lalu `.env`, lalu bawaan custom role. */
 export function effortFor(key: ModelKey): Effort {
-  return getSettings().efforts[key] ?? CONFIG.effort[key];
+  const configured = getSettings().efforts[key];
+  if (configured) return configured;
+  const fromEnv = (CONFIG.effort as Record<string, Effort | undefined>)[key];
+  if (fromEnv) return fromEnv;
+  return (roleOrFallback(key).effort as Effort) ?? "high";
 }
 
 /** Apakah kurator memori berjalan otomatis setelah tugas selesai/disetujui (Pengaturan, awal dari `.env`). */
 export function curatorAutoEnabled(): boolean {
   return getSettings().curatorAuto;
+}
+
+export function guardrailsSettings(): GuardrailSettings {
+  return getSettings().guardrails;
 }
 
 export function modelDefaults(): ModelDefaults {

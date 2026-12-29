@@ -6,9 +6,11 @@ import {
   STATUS_LABEL,
   type ProjectInfo,
   type RoleId,
+  type RoleInfo,
   type TaskListItem,
   type TaskStatus,
 } from "../api.ts";
+import { roleShortOf } from "../lib/role-presentation.ts";
 import {
   sortSidebarTasks,
   isTaskUnread,
@@ -103,11 +105,18 @@ function TaskRow({
 /** Pemilih saringan bot ringkas yang seragam tinggi & gayanya dengan pemilih project. */
 export function BotFilterSelect({
   value,
+  roles,
   onChange,
 }: {
   value: RoleId | "";
+  roles?: RoleInfo[];
   onChange: (role: RoleId | "") => void;
 }) {
+  const roleEntries: Array<{ value: string; label: string }> =
+    roles && roles.length > 0
+      ? roles.map((r) => ({ value: r.id, label: r.shortLabel || r.title }))
+      : (Object.entries(ROLE_SHORT) as [RoleId, string][]).map(([role, label]) => ({ value: role, label }));
+  const currentLabel = value ? roleShortOf(value) : "Bot";
   return (
     <Select
       size="sm"
@@ -115,13 +124,10 @@ export function BotFilterSelect({
       muted={!value}
       onChange={(next) => onChange(next as RoleId | "")}
       ariaLabel="Saring menurut bot"
-      title={value ? `Filter bot: ${ROLE_SHORT[value]}` : "Saring menurut bot"}
-      trigger={<span className={`truncate ${value ? "font-medium text-ink" : "text-muted"}`}>{value ? ROLE_SHORT[value] : "Bot"}</span>}
+      title={value ? `Filter bot: ${currentLabel}` : "Saring menurut bot"}
+      trigger={<span className={`truncate ${value ? "font-medium text-ink" : "text-muted"}`}>{currentLabel}</span>}
       className="!h-[30px] shrink-0 !gap-1.5 !rounded-lg !px-2 !text-[11.5px] !shadow-none"
-      options={[
-        { value: "", label: "Semua bot" },
-        ...(Object.entries(ROLE_SHORT) as [RoleId, string][]).map(([role, label]) => ({ value: role, label })),
-      ]}
+      options={[{ value: "", label: "Semua bot" }, ...roleEntries]}
     />
   );
 }

@@ -1,7 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { inlineWordDiff, parseUnifiedRows, toSplitRows, type SplitCell, type UnifiedRow } from "../../lib/diffParser.ts";
+import { lineKey, type DiffCommentSide } from "../../lib/diff-comments.ts";
 import type { DiffFileEntry } from "../../lib/splitDiff.ts";
 import { detectLang, mergeDiffAndSyntax, tokenizeLine, type Lang } from "../../lib/syntax.ts";
+
+export type DiffLineTarget = { side: DiffCommentSide; line: number; code: string };
 
 /** Tinggi tetap tiap baris (hunk & kode) agar virtualisasi O(1) dan Split kiri/kanan selalu sejajar. */
 export const DIFF_ROW_HEIGHT = 22;
@@ -112,7 +115,17 @@ function useVisibleRange(
   return virtualized ? range : [0, rowCount];
 }
 
-function UnifiedLine({ row, lang }: { row: UnifiedRow; lang: Lang }) {
+function UnifiedLine({
+  row,
+  lang,
+  commentedLines,
+  onSelectLine,
+}: {
+  row: UnifiedRow;
+  lang: Lang;
+  commentedLines?: ReadonlySet<string>;
+  onSelectLine?: (target: DiffLineTarget) => void;
+}) {
   if (row.kind === "hunk") {
     return (
       <div className="diff-row-hunk flex h-[22px] items-center leading-[22px]">
@@ -122,9 +135,34 @@ function UnifiedLine({ row, lang }: { row: UnifiedRow; lang: Lang }) {
     );
   }
   const sign = row.kind === "add" ? "+" : row.kind === "del" ? "−" : " ";
+  const side: DiffCommentSide = row.kind === "del" ? "old" : "new";
+  const lineNum = side === "old" ? row.oldNum : (row.newNum ?? row.oldNum);
+  const hasComment = lineNum !== undefined && Boolean(commentedLines?.has(lineKey(side, lineNum)));
+
   return (
-    <div className={`${rowBg(row.kind)} flex h-[22px] leading-[22px]`}>
-      <span className={`${gutterBg(row.kind)} inline-block w-[46px] shrink-0 select-none px-2 text-right tabular-nums`}>
+    <div
+      className={`${rowBg(row.kind)} group relative flex h-[22px] leading-[22px] ${
+        hasComment ? "shadow-[inset_2px_0_0_var(--color-accent)]" : ""
+      }`}
+    >
+      <span className={`${gutterBg(row.kind)} relative inline-block w-[46px] shrink-0 select-none px-2 text-right tabular-nums`}>
+        {onSelectLine && lineNum !== undefined && (
+          <button
+            type="button"
+            onClick={() => onSelectLine({ side, line: lineNum, code: row.text })}
+            title={`Tambah komentar pada baris ${lineNum}`}
+            aria-label={`Tambah komentar pada baris ${lineNum}`}
+            className="absolute left-0.5 top-[3px] grid size-4 place-items-center rounded bg-accent text-[11px] font-bold leading-none text-white opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
+          >
+            +
+          </button>
+        )}
+        {hasComment && (
+          <span
+            aria-hidden="true"
+            className="absolute left-1 top-[8px] size-1.5 rounded-full bg-accent group-hover:opacity-0"
+          />
+        )}
         {row.oldNum ?? ""}
       </span>
       <span className={`${gutterBg(row.kind)} inline-block w-[46px] shrink-0 select-none border-r border-line/60 px-2 text-right tabular-nums`}>
@@ -144,11 +182,47 @@ function UnifiedLine({ row, lang }: { row: UnifiedRow; lang: Lang }) {
   );
 }
 
-function SplitCellLine({ cell, lang }: { cell: SplitCell; lang: Lang }) {
+function SplitCellLine({
+  cell,
+  side,
+  lang,
+  commentedLines,
+  onSelectLine,
+}: {
+  cell: SplitCell;
+  side: DiffCommentSide;
+  lang: Lang;
+  commentedLines?: ReadonlySet<string>;
+  onSelectLine?: (target: DiffLineTarget) => void;
+}) {
   const sign = cell.kind === "add" ? "+" : cell.kind === "del" ? "−" : " ";
+  const lineNum = cell.num;
+  const canComment = Boolean(onSelectLine && cell.kind !== "empty" && lineNum !== undefined);
+  const hasComment = lineNum !== undefined && Boolean(commentedLines?.has(lineKey(side, lineNum)));
   return (
-    <div className={`${rowBg(cell.kind)} flex h-[22px] leading-[22px]`}>
-      <span className={`${gutterBg(cell.kind)} inline-block w-[46px] shrink-0 select-none border-r border-line/60 px-2 text-right tabular-nums`}>
+    <div
+      className={`${rowBg(cell.kind)} group relative flex h-[22px] leading-[22px] ${
+        hasComment ? "shadow-[inset_2px_0_0_var(--color-accent)]" : ""
+      }`}
+    >
+      <span className={`${gutterBg(cell.kind)} relative inline-block w-[46px] shrink-0 select-none border-r border-line/60 px-2 text-right tabular-nums`}>
+        {canComment && lineNum !== undefined && (
+          <button
+            type="button"
+            onClick={() => onSelectLine?.({ side, line: lineNum, code: cell.text })}
+            title={`Tambah komentar pada baris ${lineNum}`}
+            aria-label={`Tambah komentar pada baris ${lineNum}`}
+            className="absolute left-0.5 top-[3px] grid size-4 place-items-center rounded bg-accent text-[11px] font-bold leading-none text-white opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
+          >
+            +
+          </button>
+        )}
+        {hasComment && (
+          <span
+            aria-hidden="true"
+            className="absolute left-1 top-[8px] size-1.5 rounded-full bg-accent group-hover:opacity-0"
+          />
+        )}
         {cell.num ?? ""}
       </span>
       <span
@@ -173,10 +247,14 @@ const DiffBody = memo(function DiffBody({
   entry,
   mode,
   scrollRoot,
+  commentedLines,
+  onSelectLine,
 }: {
   entry: DiffFileEntry;
   mode: "unified" | "split";
   scrollRoot: RefObject<HTMLDivElement | null>;
+  commentedLines?: ReadonlySet<string>;
+  onSelectLine?: (target: DiffLineTarget) => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const lang = useMemo(() => detectLang(entry.path), [entry.path]);
@@ -202,7 +280,14 @@ const DiffBody = memo(function DiffBody({
                   <span className="whitespace-pre px-2">{row.header}</span>
                 </div>
               ) : (
-                <SplitCellLine key={start + i} cell={row.left} lang={lang} />
+                <SplitCellLine
+                  key={start + i}
+                  cell={row.left}
+                  side="old"
+                  lang={lang}
+                  commentedLines={commentedLines}
+                  onSelectLine={onSelectLine}
+                />
               ),
             )}
             {bottomHeight > 0 && <div style={{ height: bottomHeight }} aria-hidden />}
@@ -218,7 +303,14 @@ const DiffBody = memo(function DiffBody({
                   <span className="whitespace-pre px-2 text-transparent select-none">{row.header}</span>
                 </div>
               ) : (
-                <SplitCellLine key={start + i} cell={row.right} lang={lang} />
+                <SplitCellLine
+                  key={start + i}
+                  cell={row.right}
+                  side="new"
+                  lang={lang}
+                  commentedLines={commentedLines}
+                  onSelectLine={onSelectLine}
+                />
               ),
             )}
             {bottomHeight > 0 && <div style={{ height: bottomHeight }} aria-hidden />}
@@ -234,7 +326,13 @@ const DiffBody = memo(function DiffBody({
       <div className="w-max min-w-full">
         {topHeight > 0 && <div style={{ height: topHeight }} aria-hidden />}
         {visible.map((row, i) => (
-          <UnifiedLine key={start + i} row={row} lang={lang} />
+          <UnifiedLine
+            key={start + i}
+            row={row}
+            lang={lang}
+            commentedLines={commentedLines}
+            onSelectLine={onSelectLine}
+          />
         ))}
         {bottomHeight > 0 && <div style={{ height: bottomHeight }} aria-hidden />}
       </div>

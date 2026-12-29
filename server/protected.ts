@@ -30,6 +30,8 @@ export function protectedDirs(): string[] {
     ...new Set([
       CONFIG.accountsDir,
       CONFIG.browserSessionsDir,
+      CONFIG.dbConfigsDir,
+      CONFIG.trackerConfigsDir,
       CONFIG.antigravity.dir,
       ACCOUNTS_FILE,
       PERSONAL_GEMINI_DIR,
@@ -45,6 +47,8 @@ export function protectedCommandPaths(): string[] {
       ...protectedDirs(),
       tail(CONFIG.accountsDir),
       tail(CONFIG.browserSessionsDir),
+      tail(CONFIG.dbConfigsDir),
+      tail(CONFIG.trackerConfigsDir),
       tail(ACCOUNTS_FILE),
       tail(CONFIG.antigravity.dir),
       tail(ANTIGRAVITY_CODE_DIR),

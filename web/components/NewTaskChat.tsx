@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type ProjectInfo, type RoleInfo } from "../api.ts";
+import { api, type PipelineStep, type Playbook, type ProjectInfo, type RoleInfo } from "../api.ts";
 import { ATTACHMENT_MAX_BYTES, MAX_ATTACHMENTS, attachmentName, leadingMention } from "../lib/composer.ts";
+import { formatPipelineChain } from "../lib/playbooks.ts";
 import { ComposerCard } from "./ChatComposer.tsx";
 import { FolderIcon } from "./composer/ComposerIcons.tsx";
 import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
@@ -9,6 +10,7 @@ import { type ComposerAttachment } from "./composer/types.ts";
 import { SpinnerIcon } from "./ChatBits.tsx";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
 import { Combobox } from "./Combobox.tsx";
+import { QuotaFallbackBanner } from "./QuotaFallbackBanner.tsx";
 
 /** Teks yang belum terkirim di chat tugas baru; tugasnya belum ada, jadi disimpan di browser ini. */
 const DRAFT_KEY = "ai-team-new-task-draft";
@@ -60,6 +62,15 @@ export function NewTaskChat({
   const project = projects.find((item) => item.id === projectId);
   const [targetUrl, setTargetUrl] = useState(project?.targetUrl || defaultTargetUrl);
   const [touchedTarget, setTouchedTarget] = useState(false);
+  const [useWorktree, setUseWorktree] = useState(Boolean(project?.useWorktree));
+  const [touchedWorktree, setTouchedWorktree] = useState(false);
+  const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
+  const [pipeline, setPipeline] = useState<{ name?: string; steps: PipelineStep[] }>();
+  const [importOpen, setImportOpen] = useState(false);
+  const [importInput, setImportInput] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string>();
+  const [importedBanner, setImportedBanner] = useState<string>();
   const choice = useBotChoice(undefined, "new");
   const input = useRef<HTMLTextAreaElement>(null);
   const filesRef = useRef(files);
@@ -71,10 +82,27 @@ export function NewTaskChat({
     if (!touchedProject && defaultProjectId) setProjectId(defaultProjectId);
   }, [defaultProjectId, touchedProject]);
 
-  // Ganti project → URL uji ikut berganti, selama Anda belum mengisinya sendiri.
+  // Ganti project → URL uji & bawaan worktree ikut berganti, selama Anda belum mengubahnya sendiri.
   useEffect(() => {
     if (!touchedTarget) setTargetUrl(project?.targetUrl || defaultTargetUrl);
   }, [projectId, project?.targetUrl, defaultTargetUrl, touchedTarget]);
+
+  useEffect(() => {
+    if (!touchedWorktree) setUseWorktree(Boolean(project?.useWorktree));
+  }, [projectId, project?.useWorktree, touchedWorktree]);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .playbooks(projectId ? { projectId } : undefined)
+      .then((res) => {
+        if (active) setPlaybooks(res.playbooks);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     input.current?.focus();
@@ -117,6 +145,37 @@ export function NewTaskChat({
 
   const selected = roles.find((item) => item.id === choice.role);
   const canSubmit = !sending && choice.engineReady && Boolean(projectId) && text.trim() !== "";
+  const isCodeRole =
+    choice.role === "engineer" || choice.role === "devops" || selected?.capability === "write_code";
+
+  // Deteksi otomatis bila pengguna menempel langsung tautan GitHub PR/Issue ke kotak chat.
+  const pastedTrackerUrl = !importedBanner
+    ? /https?:\/\/[^\s]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:pull|issues)\/\d+(?:[^\s]*)?/i.exec(text)?.[0]
+    : undefined;
+
+  const runTrackerImport = async (raw: string) => {
+    const clean = raw.trim();
+    if (!clean || importing) return;
+    setImporting(true);
+    setImportError(undefined);
+    try {
+      const res = await api.importTracker({ input: clean, projectId: projectId || undefined });
+      if (roles.some((r) => r.id === res.suggestedRole)) {
+        choice.setRole(res.suggestedRole);
+      }
+      onText(res.prompt);
+      setImportedBanner(
+        `Diimpor dari ${res.item.tracker === "github" ? "GitHub" : "Promag"} ${res.item.id}: ${res.item.title}`,
+      );
+      setImportInput("");
+      setImportOpen(false);
+      input.current?.focus();
+    } catch (cause) {
+      setImportError((cause as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const send = async () => {
     if (!canSubmit) return;
@@ -139,6 +198,8 @@ export function NewTaskChat({
         targetUrl: selected?.usesBrowser ? targetUrl.trim() || undefined : undefined,
         engine: choice.engine,
         model: choice.model,
+        ...(isCodeRole && useWorktree ? { useWorktree: true } : {}),
+        ...(pipeline && pipeline.steps.length >= 2 ? { pipeline } : {}),
         hold: files.length > 0,
       });
       if (files.length > 0) {
@@ -171,13 +232,20 @@ export function NewTaskChat({
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8">
         <h2 className="text-center text-lg font-semibold text-ink">Tugas baru</h2>
         <p className="mt-1 text-center text-sm text-muted">
-          Tulis apa yang harus dikerjakan. Sebut bot dengan <span className="font-semibold text-ink">@</span> atau pilih di
-          bawah kotak. Nama tugas dibuat otomatis dari pesan ini.
+          Tulis apa yang harus dikerjakan. Sebut bot dengan <span className="font-semibold text-ink">@</span> atau pakai{" "}
+          <span className="font-mono font-semibold text-ink">/</span> untuk playbook &amp; pipeline.
         </p>
         <div className="mt-6">
+          <QuotaFallbackBanner engine={choice.engine} onSwitchEngine={(next) => choice.pickEngine(next)} />
           <ComposerCard
             roles={roles}
             onMention={choice.setRole}
+            playbooks={playbooks}
+            onSelectPlaybook={(pb) => {
+              if (pb.pipeline && pb.pipeline.length >= 2) {
+                setPipeline({ name: pb.title, steps: pb.pipeline });
+              }
+            }}
             text={text}
             onText={onText}
             attachments={attachments}
@@ -185,14 +253,105 @@ export function NewTaskChat({
             onRemoveAttachment={removeFile}
             inputRef={input}
             strips={
-              selected?.usesBrowser ? (
-                <UrlStrip
-                  value={targetUrl}
-                  onChange={(value) => {
-                    setTouchedTarget(true);
-                    setTargetUrl(value);
-                  }}
-                />
+              selected?.usesBrowser || pipeline || importOpen || importedBanner || pastedTrackerUrl ? (
+                <>
+                  {importOpen && (
+                    <div className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken/70 px-4 py-2 text-xs">
+                      <input
+                        autoFocus
+                        value={importInput}
+                        disabled={importing}
+                        onChange={(e) => {
+                          setImportInput(e.target.value);
+                          setImportError(undefined);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void runTrackerImport(importInput);
+                          } else if (e.key === "Escape") {
+                            setImportOpen(false);
+                          }
+                        }}
+                        placeholder="Tempel URL GitHub PR/Issue (https://github.com/org/repo/pull/12) atau key Promag (WEB-103)…"
+                        className="min-w-0 flex-1 rounded-md border border-line bg-page px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
+                      />
+                      <button
+                        type="button"
+                        disabled={importing || !importInput.trim()}
+                        onClick={() => void runTrackerImport(importInput)}
+                        className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40"
+                      >
+                        {importing ? "Mengimpor…" : "Impor"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImportOpen(false);
+                          setImportError(undefined);
+                        }}
+                        aria-label="Tutup panel impor"
+                        className="rounded px-1 text-muted hover:bg-hover hover:text-ink"
+                      >
+                        ✕
+                      </button>
+                      {importError && <p className="w-full text-[11px] text-tag-red-ink">{importError}</p>}
+                    </div>
+                  )}
+                  {pastedTrackerUrl && !importOpen && (
+                    <div className="flex items-center gap-2 border-b border-line bg-accent-soft/50 px-4 py-1.5 text-xs text-accent-ink">
+                      <span className="min-w-0 flex-1 truncate">
+                        Tautan GitHub terdeteksi — impor judul, deskripsi, dan daftar file otomatis?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={importing}
+                        onClick={() => void runTrackerImport(pastedTrackerUrl)}
+                        className="shrink-0 rounded-md border border-accent/40 bg-page px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-hover disabled:opacity-40"
+                      >
+                        {importing ? "Mengimpor…" : "Impor konteks"}
+                      </button>
+                    </div>
+                  )}
+                  {importedBanner && (
+                    <div className="flex items-center gap-2 border-b border-line bg-tag-green/70 px-4 py-1.5 text-xs text-tag-green-ink">
+                      <span className="min-w-0 flex-1 truncate font-medium">{importedBanner}</span>
+                      <button
+                        type="button"
+                        onClick={() => setImportedBanner(undefined)}
+                        aria-label="Tutup banner impor"
+                        className="rounded px-1 opacity-75 hover:opacity-100"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                  {pipeline && (
+                    <div className="flex items-center gap-2 border-b border-line bg-accent-soft/60 px-4 py-1.5 text-xs text-accent-ink">
+                      <span className="font-medium">Alur tahapan:</span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">
+                        {formatPipelineChain(pipeline.steps)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPipeline(undefined)}
+                        aria-label="Hapus alur tahapan"
+                        className="rounded px-1 text-muted hover:bg-hover hover:text-ink"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                  {selected?.usesBrowser && (
+                    <UrlStrip
+                      value={targetUrl}
+                      onChange={(value) => {
+                        setTouchedTarget(true);
+                        setTargetUrl(value);
+                      }}
+                    />
+                  )}
+                </>
               ) : undefined
             }
             toolbarLeft={
@@ -222,6 +381,41 @@ export function NewTaskChat({
                     </>
                   }
                 />
+                {isCodeRole && (
+                  <button
+                    type="button"
+                    aria-pressed={useWorktree}
+                    onClick={() => {
+                      setTouchedWorktree(true);
+                      setUseWorktree((v) => !v);
+                    }}
+                    title="Isolasi perubahan di branch & folder git worktree terpisah agar dapat berjalan paralel"
+                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
+                      useWorktree
+                        ? "border-accent/50 bg-accent-soft text-accent-ink"
+                        : "border-transparent text-muted hover:bg-hover hover:text-ink"
+                    }`}
+                  >
+                    <span className="font-mono text-[10.5px]">wt</span>
+                    <span>{useWorktree ? "Worktree aktif" : "Worktree"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={importOpen}
+                  onClick={() => {
+                    setImportOpen((v) => !v);
+                    setImportError(undefined);
+                  }}
+                  title="Impor konteks dari tautan GitHub PR/Issue atau key tugas Promag"
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
+                    importOpen
+                      ? "border-accent/50 bg-accent-soft text-accent-ink"
+                      : "border-transparent text-muted hover:bg-hover hover:text-ink"
+                  }`}
+                >
+                  <span>Impor PR/Issue</span>
+                </button>
               </>
             }
             toolbarRight={<ModelChip roles={roles} choice={choice} />}
@@ -245,7 +439,7 @@ export function NewTaskChat({
                   {phase}
                 </span>
               ) : choice.switched && choice.settings
-                  ? `Mesin bawaan bot ini (${ENGINE_SHORT[choice.settings.engines[choice.role]]}) belum punya akun, jadi tugas ini memakai ${ENGINE_SHORT[choice.engine]}.`
+                  ? `Mesin bawaan bot ini (${ENGINE_SHORT[choice.settings.engines[choice.role] ?? "claude"]}) belum punya akun, jadi tugas ini memakai ${ENGINE_SHORT[choice.engine]}.`
                   : undefined
             }
           />

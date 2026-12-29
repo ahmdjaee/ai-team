@@ -28,6 +28,10 @@ export type SessionMeta = {
   cookies: number;
   origins: number;
   domains: string[];
+  /** Jumlah cookie persisten yang sudah melewati waktu `expires` saat diperiksa. */
+  expiredCookies?: number;
+  /** Waktu kedaluwarsa terdekat (ISO) dari cookie persisten yang masih aktif, bila ada. */
+  earliestExpiry?: string;
 };
 
 export type StoredSession = {
@@ -60,10 +64,18 @@ export function summarizeSession(
   state: BrowserStorageState,
   url?: string,
   savedAt = new Date().toISOString(),
+  nowMs = Date.now(),
 ): SessionMeta {
   const domains = new Set<string>();
+  const nowSec = nowMs / 1_000;
+  let expiredCookies = 0;
+  let earliestSec: number | undefined;
   for (const cookie of state.cookies) {
     if (cookie.domain) domains.add(cookie.domain.replace(/^\./, ""));
+    if (typeof cookie.expires === "number" && cookie.expires > 0) {
+      if (cookie.expires <= nowSec) expiredCookies += 1;
+      else if (earliestSec === undefined || cookie.expires < earliestSec) earliestSec = cookie.expires;
+    }
   }
   for (const origin of state.origins) {
     try {
@@ -80,6 +92,8 @@ export function summarizeSession(
     cookies: state.cookies.length,
     origins: state.origins.length,
     domains: [...domains].slice(0, 8),
+    ...(expiredCookies > 0 ? { expiredCookies } : {}),
+    ...(earliestSec !== undefined ? { earliestExpiry: new Date(earliestSec * 1_000).toISOString() } : {}),
   };
 }
 

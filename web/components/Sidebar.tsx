@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { ProjectInfo, RoleId, Slots, TaskListItem, TaskStatus } from "../api.ts";
+import type { ProjectInfo, RoleId, RoleInfo, Slots, TaskListItem, TaskStatus } from "../api.ts";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_DEFAULT_WIDTH,
@@ -15,6 +15,7 @@ import { THEME_LABEL, type Theme } from "../theme.ts";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import {
   ActivityIcon,
+  BarChartIcon,
   BellIcon,
   BookIcon,
   ContrastIcon,
@@ -124,6 +125,7 @@ export function Sidebar({
   selectedTaskId,
   seenTasks,
   tasks,
+  roles,
   projects,
   activeProject,
   hubProject,
@@ -153,6 +155,7 @@ export function Sidebar({
   selectedTaskId?: string;
   seenTasks: TaskSeenState;
   tasks: TaskListItem[];
+  roles?: RoleInfo[];
   projects: ProjectInfo[];
   activeProject?: ProjectInfo;
   hubProject?: ProjectInfo;
@@ -372,7 +375,7 @@ export function Sidebar({
             onCreateProject={onCreateProject}
             onNewTask={onNewTask}
             newTaskBlocked={newTaskBlocked}
-            botFilter={<BotFilterSelect value={filterRole} onChange={onFilterRole} />}
+            botFilter={<BotFilterSelect value={filterRole} roles={roles} onChange={onFilterRole} />}
           />
 
           {/* Baris 2: Navigasi 3 kolom ber-ikon (Aktif · Memori · Hub) */}
@@ -467,9 +470,9 @@ export function Sidebar({
             />
           </div>
 
-          {/* Footer minimal: Pengaturan + Tema + Slot & Workspace */}
+          {/* Footer minimal: Pengaturan + Analitik + Tema + Slot & Workspace */}
           <div className="space-y-2 border-t border-line bg-sunken px-2.5 py-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onNavigatePage("/settings")}
@@ -481,6 +484,20 @@ export function Sidebar({
               >
                 <SettingsIcon className={`h-3.5 w-3.5 ${pathname === "/settings" ? "text-ink" : "text-faint"}`} />
                 <span className="truncate">Pengaturan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigatePage("/analytics")}
+                title="Analitik & Biaya"
+                aria-label="Analitik dan Biaya"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors ${
+                  pathname === "/analytics"
+                    ? "bg-hover font-medium text-ink"
+                    : "text-muted hover:bg-hover/70 hover:text-ink"
+                }`}
+              >
+                <BarChartIcon className={`h-3.5 w-3.5 ${pathname === "/analytics" ? "text-ink" : "text-faint"}`} />
               </button>
 
               <button

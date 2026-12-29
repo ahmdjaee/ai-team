@@ -5,7 +5,8 @@ export const ENGINE_SHORT: Record<EngineId, string> = { claude: "Claude", antigr
 /** Model bawaan bot untuk mesin itu: Pengaturan → Bot, lalu `.env` (Claude); Gemini kosong = bawaan agy. */
 export function botDefaultModel(settings: SettingsView | undefined, role: RoleId, engine: EngineId): string | undefined {
   if (!settings) return undefined;
-  return engine === "claude" ? (settings.claudeModels[role] ?? settings.defaults.claudeModels[role]) : settings.geminiModels[role];
+  const fallbackClaude = settings.defaults.claudeModels[role as keyof typeof settings.defaults.claudeModels] ?? settings.defaults.claudeModels.reviewer;
+  return engine === "claude" ? (settings.claudeModels[role] ?? fallbackClaude) : settings.geminiModels[role];
 }
 
 /** Nama model untuk ditampilkan: nama dari daftar akun kalau ada, kalau tidak id-nya. */

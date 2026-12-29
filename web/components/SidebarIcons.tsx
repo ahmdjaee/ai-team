@@ -76,6 +76,14 @@ export function ActivityIcon({ className = "h-3.5 w-3.5" }: { className?: string
   );
 }
 
+export function BarChartIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M18 20V10M12 20V4M6 20v-6" />
+    </Svg>
+  );
+}
+
 export function BookIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <Svg className={className}>

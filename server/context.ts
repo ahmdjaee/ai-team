@@ -9,7 +9,7 @@ import {
   workspaceForProject,
   type Project,
 } from "./projects.ts";
-import { ROLES } from "./roles.ts";
+import { roleOrFallback } from "./roles.ts";
 import type { RoleId } from "./types.ts";
 import {
   getTask,
@@ -50,7 +50,11 @@ export function projectOfTask(taskId: string): Project | undefined {
 }
 
 export function workspaceForTask(taskId: string): string {
-  return workspaceForProject(getTask(taskId)?.projectId);
+  const task = getTask(taskId);
+  if (task?.worktree && !task.worktree.removedAt && existsSync(task.worktree.path)) {
+    return task.worktree.path;
+  }
+  return workspaceForProject(task?.projectId);
 }
 
 /** Ringkasan serah terima terakhir yang pernah ditulis bot di tugas itu. */
@@ -82,7 +86,7 @@ export function siblings(task: Task): Sibling[] {
     .filter((other) => other.id !== task.id && other.status !== "cancelled")
     .map((other) => ({
       id: other.id,
-      role: ROLES[other.role].title,
+      role: roleOrFallback(other.role).title,
       status: other.status,
       title: other.title,
       summary: lastSummary(other),
@@ -203,7 +207,7 @@ export function siblingDetail(taskId: string, otherId: string): ToolAnswer {
 
   const parts = [
     `# ${other.id} — ${other.title}`,
-    `bot: ${ROLES[other.role].title} · status: ${STATUS_LABEL[other.status]}${other.targetUrl ? ` · target: ${other.targetUrl}` : ""}`,
+    `bot: ${roleOrFallback(other.role).title} · status: ${STATUS_LABEL[other.status]}${other.targetUrl ? ` · target: ${other.targetUrl}` : ""}`,
     "",
     "## Instruksi asli",
     other.description || "(kosong)",
@@ -212,7 +216,7 @@ export function siblingDetail(taskId: string, otherId: string): ToolAnswer {
   if (summaries.length > 0) {
     parts.push("", "## Ringkasan serah terima");
     for (const assignment of summaries) {
-      parts.push(`### ${ROLES[assignment.role].title}`, assignment.summary!.trim());
+      parts.push(`### ${roleOrFallback(assignment.role).title}`, assignment.summary!.trim());
     }
   }
   const report = reportPath(other.id);
@@ -334,7 +338,7 @@ function renderThread(taskId: string): string {
   const events = threads.read(taskId).slice(-ASK_EVENTS);
   const lines: string[] = [];
   for (const event of events) {
-    const who = event.role ? ROLES[event.role].title : "bot";
+    const who = event.role ? roleOrFallback(event.role).title : "bot";
     if (event.type === "user") {
       const files = event.attachments?.length ? ` (lampiran: ${event.attachments.join(", ")})` : "";
       lines.push(`[${event.from === "system" ? "sistem" : "pemilik produk"}] ${oneLine(event.text, 600)}${files}`);
@@ -366,7 +370,7 @@ export function askContext(taskId: string, history: Array<{ role: "user" | "assi
     "- Percakapan ini tidak terlihat oleh bot mana pun dan tidak tersimpan di riwayat tugas.",
     "",
     `# Tugas ${task.id} — ${task.title}`,
-    `bot: ${ROLES[task.role].title} · status: ${STATUS_LABEL[task.status]}${task.targetUrl ? ` · target: ${task.targetUrl}` : ""}`,
+    `bot: ${roleOrFallback(task.role).title} · status: ${STATUS_LABEL[task.status]}${task.targetUrl ? ` · target: ${task.targetUrl}` : ""}`,
     "",
     "## Instruksi asli",
     task.description || "(kosong)",
@@ -375,7 +379,7 @@ export function askContext(taskId: string, history: Array<{ role: "user" | "assi
   const summaries = task.assignments.filter((assignment) => assignment.summary?.trim());
   if (summaries.length > 0) {
     parts.push("", "## Ringkasan serah terima");
-    for (const assignment of summaries) parts.push(`### ${ROLES[assignment.role].title}`, assignment.summary!.trim());
+    for (const assignment of summaries) parts.push(`### ${roleOrFallback(assignment.role).title}`, assignment.summary!.trim());
   }
 
   const thread = renderThread(taskId);

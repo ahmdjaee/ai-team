@@ -1,5 +1,4 @@
-import { ROLE_TONE } from "../../lib/role-presentation.ts";
-import { ROLE_CODE } from "../../lib/sidebar.ts";
+import { roleCodeOf, roleToneOf } from "../../lib/role-presentation.ts";
 import type { EngineId, RoleId } from "../../api.ts";
 
 // ---------- ikon ----------
@@ -61,7 +60,7 @@ export function EngineIcon({ engine, className = "h-3.5 w-3.5" }: { engine: Engi
 // ---------- avatar bot ----------
 
 export function RoleAvatar({ role, size = "sm" }: { role: RoleId; size?: "sm" | "md" }) {
-  const tone = ROLE_TONE[role] ?? { ink: "text-tag-gray-ink", surface: "bg-tag-gray" };
+  const tone = roleToneOf(role);
   return (
     <span
       aria-hidden="true"
@@ -69,7 +68,7 @@ export function RoleAvatar({ role, size = "sm" }: { role: RoleId; size?: "sm" | 
         size === "md" ? "h-[26px] w-[26px] text-[10px]" : "h-[22px] w-[22px] text-[9px]"
       }`}
     >
-      {ROLE_CODE[role] ?? role.slice(0, 2).toUpperCase()}
+      {roleCodeOf(role)}
     </span>
   );
 }

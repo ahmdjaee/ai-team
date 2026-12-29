@@ -4,6 +4,7 @@ import { NewTaskChat } from "./components/NewTaskChat.tsx";
 import { TaskDetail } from "./components/TaskDetail.tsx";
 
 const ActivePage = lazy(() => import("./components/ActivePage.tsx").then((m) => ({ default: m.ActivePage })));
+const AnalyticsPage = lazy(() => import("./components/AnalyticsPage.tsx").then((m) => ({ default: m.AnalyticsPage })));
 const InboxPage = lazy(() => import("./components/InboxPage.tsx").then((m) => ({ default: m.InboxPage })));
 const Memory = lazy(() => import("./components/Memory.tsx").then((m) => ({ default: m.Memory })));
 const ProjectPage = lazy(() => import("./components/ProjectPage.tsx").then((m) => ({ default: m.ProjectPage })));
@@ -79,11 +80,11 @@ export function TaskRoute() {
 
 export function ProjectRoute() {
   const { projectId } = useParams();
-  const { projects, refresh } = useAppContext();
+  const { projects, roles, refresh } = useAppContext();
   if (!projectId) return <Navigate to="/" replace />;
   return (
     <Suspense fallback={routeFallback}>
-      <ProjectPage projectId={projectId} projects={projects} onChanged={refresh} />
+      <ProjectPage projectId={projectId} projects={projects} roles={roles} onChanged={refresh} />
     </Suspense>
   );
 }
@@ -106,6 +107,14 @@ export function ActiveRoute() {
   );
 }
 
+export function AnalyticsRoute() {
+  return (
+    <Suspense fallback={routeFallback}>
+      <AnalyticsPage />
+    </Suspense>
+  );
+}
+
 export function MemoryRoute() {
   return (
     <Suspense fallback={routeFallback}>
@@ -115,10 +124,10 @@ export function MemoryRoute() {
 }
 
 export function SettingsRoute() {
-  const { roles, tasks, onSettingsSaved } = useAppContext();
+  const { roles, tasks, onSettingsSaved, reloadRoles } = useAppContext();
   return (
     <Suspense fallback={routeFallback}>
-      <Settings roles={roles} tasks={tasks} onSaved={onSettingsSaved} />
+      <Settings roles={roles} tasks={tasks} onSaved={onSettingsSaved} onRolesChanged={reloadRoles} />
     </Suspense>
   );
 }

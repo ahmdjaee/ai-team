@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { CONFIG } from "./config.ts";
 import { isDeleted } from "./deleted-tasks.ts";
 import { trimMemory } from "./memory.ts";
-import { ROLE_IDS } from "./roles.ts";
+import { isRoleId } from "./roles.ts";
 import type { AutonomyMode, ContextUsage, EngineId, RoleId } from "./types.ts";
 
 export type TaskStatus = "queued" | "running" | "waiting" | "needs_review" | "done" | "failed" | "cancelled";
@@ -41,6 +41,50 @@ export type Review = {
   reviewedAt: string;
 };
 
+/** Git worktree terisolasi milik satu tugas (branch `ai-team/<id>`). */
+export type TaskWorktree = {
+  path: string;
+  branch: string;
+  baseBranch: string;
+  baseSha: string;
+  repoDir: string;
+  createdAt: string;
+  mergedAt?: string;
+  removedAt?: string;
+};
+
+/** Snapshot ringan (`git write-tree`) sebelum turn Engineer/DevOps untuk rollback cepat. */
+export type TaskCheckpoint = {
+  id: string;
+  tree: string;
+  headSha: string;
+  dir: string;
+  role: RoleId;
+  label: string;
+  createdAt: string;
+};
+
+export type PipelineStep = {
+  role: RoleId;
+  note?: string;
+};
+
+/** Rantai tahapan handoff semi-otomatis (human-in-the-loop per gerbang). */
+export type TaskPipeline = {
+  name?: string;
+  steps: PipelineStep[];
+  /** Indeks tahap aktif (0-based). */
+  current: number;
+};
+
+/** Jeda otomatis saat guardrail biaya/turn tercapai; owner bisa melanjutkan dengan kelonggaran baru. */
+export type GuardrailPause = {
+  kind: "cost" | "turns";
+  limit: number;
+  actual: number;
+  at: string;
+};
+
 export type Task = {
   id: string;
   title: string;
@@ -62,6 +106,16 @@ export type Task = {
   assignments: Assignment[];
   review?: Review;
   suggestedNext?: { role: RoleId; note: string; at: string };
+  /** Worktree git terisolasi untuk tugas ini (opsional). */
+  worktree?: TaskWorktree;
+  /** Daftar checkpoint snapshot sebelum turn kode (maks 15 terakhir). */
+  checkpoints?: TaskCheckpoint[];
+  /** Pipeline tahapan handoff semi-otomatis (opsional). */
+  pipeline?: TaskPipeline;
+  /** Tugas dijeda karena mencapai batas biaya atau batas turn guardrail. */
+  guardrailPause?: GuardrailPause;
+  /** Ambang biaya efektif khusus tugas ini setelah owner mengizinkan lanjut. */
+  costCapOverrideUsd?: number;
   /**
    * Dibuat dari chat utama dengan lampiran: menunggu lampiran pesan pertama diunggah sebelum
    * pesan pembuka dikirim (`POST /tasks/:id/start`). Setelah restart, `resumePending` menjalankannya.
@@ -297,7 +351,7 @@ function nextId(): string {
 
 /** Panjang judul sementara dari pesan pertama, sebelum judul otomatis datang. */
 const FALLBACK_TITLE_MAX = 60;
-const ROLE_MENTION = new RegExp(String.raw`(^|\s)@(${ROLE_IDS.join("|")})\b`, "gi");
+const MENTION_TOKEN = /(^|\s)@([a-z0-9][a-z0-9-]{1,23})\b/gi;
 
 /**
  * Judul sementara tugas yang dibuat dari chat utama: baris pertama pesan yang berisi teks, tanpa
@@ -307,7 +361,12 @@ export function fallbackTitle(message: string): string {
   const line =
     message
       .split("\n")
-      .map((part) => part.replace(ROLE_MENTION, "$1").replace(/\s+/g, " ").trim())
+      .map((part) =>
+        part
+          .replace(MENTION_TOKEN, (full, lead: string, slug: string) => (isRoleId(slug.toLowerCase()) ? lead : full))
+          .replace(/\s+/g, " ")
+          .trim(),
+      )
       .find((part) => part.length > 0) ?? "";
   if (!line) return "Tugas baru";
   if (line.length <= FALLBACK_TITLE_MAX) return line;
@@ -324,6 +383,7 @@ export function createTask(input: {
   targetUrl?: string;
   engine?: EngineId;
   model?: string;
+  pipeline?: TaskPipeline;
   pendingStart?: boolean;
 }): Task {
   const now = new Date().toISOString();
@@ -339,6 +399,7 @@ export function createTask(input: {
     updatedAt: now,
     costUsd: 0,
     assignments: [{ role: input.role, startedAt: now, costUsd: 0, ...engineFields(input.engine, input.model) }],
+    ...(input.pipeline && input.pipeline.steps.length > 0 ? { pipeline: input.pipeline } : {}),
     ...(input.pendingStart ? { pendingStart: true } : {}),
   };
   mkdirSync(assetsDir(task.id), { recursive: true });
@@ -390,6 +451,19 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   const next: Task = { ...task, ...patch, updatedAt: new Date().toISOString() };
   persist(next);
   return next;
+}
+
+/** Catat checkpoint baru pada tugas; duplikat berurutan dengan tree & HEAD identik dilewati (maks 15). */
+export function recordCheckpoint(id: string, checkpoint: TaskCheckpoint, maxItems = 15): Task | undefined {
+  const task = index.get(id);
+  if (!task) return undefined;
+  const existing = task.checkpoints ?? [];
+  const last = existing.at(-1);
+  if (last && last.tree === checkpoint.tree && last.headSha === checkpoint.headSha && last.dir === checkpoint.dir) {
+    return task;
+  }
+  const nextList = [...existing, checkpoint].slice(-maxItems);
+  return updateTask(id, { checkpoints: nextList });
 }
 
 /**

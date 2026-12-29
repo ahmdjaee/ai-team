@@ -15,6 +15,7 @@ import { purgeTaskCliSessions } from "./maintenance.ts";
 import { buildProjectRecap, forgetProjectRecap } from "./recap.ts";
 import { threads } from "./store.ts";
 import { ACTIVE_STATUSES, getTask, removeTask } from "./tasks.ts";
+import { removeTaskWorktree } from "./worktree.ts";
 
 export class DeleteTaskError extends Error {
   constructor(
@@ -65,6 +66,9 @@ export async function deleteTask(id: string): Promise<{ projectId: string }> {
   threads.forget(id);
   live.forget(id);
   purgeTaskCliSessions(removed);
+  if (removed.worktree && !removed.worktree.removedAt) {
+    await removeTaskWorktree(removed.worktree, { deleteBranch: true, force: true }).catch(() => undefined);
+  }
   forgetProjectRecap(removed.projectId);
   // Report project memuat ulang: baris rekapnya pindah ke "dihapus", rujukannya diberi label.
   notifyProject(removed.projectId);

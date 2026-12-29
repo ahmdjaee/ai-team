@@ -4,11 +4,14 @@ import { control } from "../../browser/control.ts";
 import { isGeminiAuthError as isAgyAuthError } from "ai-agent-auth/gemini";
 import { geminiEnv, markAccountExpired } from "../../accounts/index.ts";
 import { CONFIG } from "../../config.ts";
-import { effortFor } from "../../settings.ts";
+import { projectDbEnabledFor } from "../../db/config.ts";
+import { createDbServer } from "../../db/mcp.ts";
+import { promptOverrideBlock } from "../../prompt-overrides.ts";
+import { effortFor, guardrailsSettings } from "../../settings.ts";
 import { contextBlock, workspaceForTask } from "../../context.ts";
 import { localBaseUrl, registerMcpEndpoint, type McpEndpoint } from "../../mcp-http.ts";
-import { ROLES } from "../../roles.ts";
-import { taskDir } from "../../tasks.ts";
+import { roleOrFallback } from "../../roles.ts";
+import { getTask, taskDir } from "../../tasks.ts";
 import { createTeamServer } from "../../team/mcp.ts";
 import type { AskQuestion, AutonomyMode, RoleId, UiEvent, WorkerStatus } from "../../types.ts";
 import { bus } from "../../agent/bus.ts";
@@ -33,7 +36,7 @@ const ENGINE_NOTES = `
 # Catatan mesin (Antigravity)
 Anda berjalan di Antigravity CLI, bukan Claude Code. Padanan nama tool yang disebut di atas:
 - AskUserQuestion → \`ask_question\`. Setelah memanggilnya, akhiri giliran; jawaban owner datang di pesan berikutnya.
-- \`mcp__team__<tool>\` → \`mcp_team_<tool>\`, \`mcp__browser__<tool>\` → \`mcp_browser_<tool>\`.
+- \`mcp__team__<tool>\` → \`mcp_team_<tool>\`, \`mcp__browser__<tool>\` → \`mcp_browser_<tool>\`, \`mcp__db__<tool>\` → \`mcp_db_<tool>\`.
 - Bash → \`run_command\`; Read/Edit/Write → \`read_file\`/\`edit_file\`/\`write_file\`.
 - Grep/Glob → perintah baca lewat \`run_command\`: \`rg\`/\`grep\` untuk isi, \`rg --files -g '<pola>'\` atau \`ls\` untuk nama berkas.
 Aturan AI Team untuk mesin ini:
@@ -50,6 +53,9 @@ type Turn = {
   startedAt: number;
   prompts: number;
   tokens: number;
+  /** Jumlah panggilan tool dalam turn ini, untuk guardrail `maxTurnsPerRun`. */
+  toolSteps: number;
+  maxTurnsHit?: boolean;
 };
 
 type LiveProcess = AgyProcess & { mcp: McpEndpoint };
@@ -235,10 +241,11 @@ export class AcpTaskRunner implements AgentRunner {
 
     // Agen sedang menindaklanjuti sesuatu sendiri: tutup laporannya, pesan kita yang berikutnya.
     this.endBackground(false, true);
-    const turn: Turn = { stopped: false, prompting: false, startedAt: Date.now(), prompts: 0, tokens: 0 };
+    const turn: Turn = { stopped: false, prompting: false, startedAt: Date.now(), prompts: 0, tokens: 0, toolSteps: 0 };
     this.turn = turn;
     this.mapper.resetTurn();
     this.setStatus("starting");
+    await this.hooks.onBeforeTurn?.(this.taskId, this.role, dir, this.mode).catch(() => undefined);
     const ready = await this.ensureSession();
     if (this.turn !== turn) return;
     if (!ready) {
@@ -289,6 +296,10 @@ export class AcpTaskRunner implements AgentRunner {
       const usage = (response as { usage?: { totalTokens?: unknown } } | undefined)?.usage;
       if (typeof usage?.totalTokens === "number") turn.tokens += usage.totalTokens;
 
+      if (turn.maxTurnsHit) {
+        this.completeTurn(turn, "error_max_turns", true);
+        return;
+      }
       if (turn.stopped || response?.stopReason === "cancelled") {
         this.completeTurn(turn, "interrupted", false, true);
         return;
@@ -348,17 +359,23 @@ export class AcpTaskRunner implements AgentRunner {
   }
 
   private systemPrompt(): string {
-    return `${ROLES[this.role].persona}${contextBlock(this.taskId)}${ENGINE_NOTES}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`;
+    const projectId = getTask(this.taskId)?.projectId;
+    return `${roleOrFallback(this.role).persona}${promptOverrideBlock(this.role, projectId)}${contextBlock(this.taskId)}${ENGINE_NOTES}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`;
   }
 
   private mcpFactories(): Parameters<typeof registerMcpEndpoint>[0] {
+    const role = roleOrFallback(this.role);
+    const projectId = getTask(this.taskId)?.projectId;
     const factories: Parameters<typeof registerMcpEndpoint>[0] = {
       team: () => createTeamServer(this.taskId, this.role).instance,
     };
-    if (ROLES[this.role].usesBrowser) {
+    if (role.usesBrowser) {
       this.browser ??= new BrowserSession(() => this.taskId);
       const browser = this.browser;
       factories.browser = () => createBrowserServer(browser, () => this.taskId).instance;
+    }
+    if (projectId && projectDbEnabledFor(projectId, this.role)) {
+      factories.db = () => createDbServer(projectId).instance;
     }
     return factories;
   }
@@ -641,7 +658,7 @@ export class AcpTaskRunner implements AgentRunner {
       kind: "question",
       taskId: this.taskId,
       role: this.role,
-      title: `${ROLES[this.role].title} bertanya`,
+      title: `${roleOrFallback(this.role).title} bertanya`,
       detail: describeRequest(event),
       at: new Date().toISOString(),
     });
@@ -695,6 +712,18 @@ export class AcpTaskRunner implements AgentRunner {
     if (this.closed) return { decision: "deny", reason: "Tugas sudah ditutup." };
     if (!name) return { decision: "deny", reason: "Tool tanpa nama tidak bisa dinilai." };
 
+    const maxSteps = guardrailsSettings().maxTurnsPerRun;
+    if (maxSteps > 0 && this.turn) {
+      this.turn.toolSteps += 1;
+      if (this.turn.toolSteps > maxSteps) {
+        this.turn.maxTurnsHit = true;
+        return this.deny(
+          id,
+          `Batas ${maxSteps} langkah per giliran (guardrail) tercapai — hentikan pemanggilan tool dan rangkum progres sementara agar owner dapat memutuskan untuk melanjutkan.`,
+        );
+      }
+    }
+
     const verdict = decideTool({
       role: this.role,
       mode: this.mode,
@@ -719,7 +748,7 @@ export class AcpTaskRunner implements AgentRunner {
       approvalId,
       toolName: tool.name,
       input: tool.input,
-      title: `${ROLES[this.role].title} ingin menjalankan ${tool.name}`,
+      title: `${roleOrFallback(this.role).title} ingin menjalankan ${tool.name}`,
       reason: verdict.reason,
       canRemember: false,
     })) as ApprovalDecision;
@@ -747,7 +776,7 @@ export class AcpTaskRunner implements AgentRunner {
       kind: "approval",
       taskId: this.taskId,
       role: this.role,
-      title: `${ROLES[this.role].title} butuh persetujuan`,
+      title: `${roleOrFallback(this.role).title} butuh persetujuan`,
       detail: describeRequest(event),
       at: new Date().toISOString(),
     });

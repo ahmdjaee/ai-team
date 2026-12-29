@@ -359,6 +359,19 @@ async function read(provider: ProviderId): Promise<AgentUsage> {
   }
 }
 
+/** Pemakaian terakhir yang sudah ada di cache tanpa memicu subprocess CLI baru. */
+export function cachedAgentUsages(): AgentUsage[] {
+  const result: AgentUsage[] = [];
+  for (const provider of ["claude", "gemini"] as const) {
+    if (!usageReadable(provider)) continue;
+    const entry = cache.get(provider);
+    if (entry && entry.identity === accountIdentity(provider)) {
+      result.push(entry.usage);
+    }
+  }
+  return result;
+}
+
 /** Pemakaian satu agen; hasil yang umurnya di bawah semenit dipakai ulang kecuali `force`. */
 export async function agentUsage(provider: ProviderId, force = false): Promise<AgentUsage | undefined> {
   if (!usageReadable(provider)) {

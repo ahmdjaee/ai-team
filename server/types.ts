@@ -1,6 +1,9 @@
 import type { AccountView as BaseAccountView, ModelOption as BaseModelOption } from "ai-agent-auth/types";
 
-export type RoleId = "qa" | "engineer" | "devops" | "uiux" | "reviewer";
+export type BuiltInRoleId = "qa" | "engineer" | "devops" | "uiux" | "reviewer";
+
+/** Built-in role IDs atau slug custom role buatan pemilik (mis. `sec-auditor`, `tech-writer`). */
+export type RoleId = BuiltInRoleId | (string & {});
 
 /** Seberapa bebas agen bertindak dalam satu tugas. */
 export type AutonomyMode = "auto" | "ask" | "readonly";

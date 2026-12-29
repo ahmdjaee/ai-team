@@ -30,6 +30,7 @@ import { scheduler } from "./agent/scheduler.ts";
 import { control } from "./browser/control.ts";
 import { live } from "./browser/live.ts";
 import { browserActiveFor, ownerInput } from "./browser/mcp.ts";
+import { isCaptureSession, touchSessionCapture } from "./browser/session-capture.ts";
 import { onProjectChanged } from "./changes.ts";
 import { rejectReason } from "./http-guard.ts";
 import { getProject } from "./projects.ts";
@@ -53,7 +54,7 @@ const HARD_BUFFER = 16 * 1024 * 1024;
 const REPLAY_MAX = 1_000;
 
 const ID = "[A-Za-z0-9_-]{1,64}";
-const TOPIC = new RegExp(`^(global|task:${ID}|ask:${ID}|project:${ID}|live:${ID})$`);
+const TOPIC = new RegExp(`^(global|task:${ID}|ask:${ID}|project:${ID}|live:${ID}|capture:${ID})$`);
 const Sid = z.number().int().min(1).max(1e9);
 const TaskId = z.string().regex(new RegExp(`^${ID}$`));
 /** Koordinat viewport dari UI; dijepit lagi ke ukuran viewport di sisi browser. */
@@ -232,6 +233,13 @@ function liveTopic(taskId: string, emit: Emit): (() => void) | string {
   return live.watchActions(taskId, (action) => emit({ type: "browser_action", ...action }, true));
 }
 
+/** Sesi login browser interaktif untuk menyimpan profil sesi project. */
+function captureTopic(captureId: string, emit: Emit): (() => void) | string {
+  if (!isCaptureSession(captureId)) return "sesi capture tidak ditemukan";
+  emit({ type: "live", ...live.view(captureId) });
+  return live.watch(captureId, (view) => emit({ type: "live", ...view }));
+}
+
 function openTopic(topic: string, after: number | undefined, emit: Emit): (() => void) | string {
   const colon = topic.indexOf(":");
   const kind = colon < 0 ? topic : topic.slice(0, colon);
@@ -241,6 +249,7 @@ function openTopic(topic: string, after: number | undefined, emit: Emit): (() =>
   if (kind === "ask") return askTopic(id, emit);
   if (kind === "project") return projectTopic(id, emit);
   if (kind === "live") return liveTopic(id, emit);
+  if (kind === "capture") return captureTopic(id, emit);
   return "topik tidak dikenal";
 }
 
@@ -303,7 +312,7 @@ function onControl(client: Client, taskId: string, action: "take" | "release"): 
     answer();
     return;
   }
-  if (!getTask(taskId)) return answer("tugas tidak ditemukan");
+  if (!getTask(taskId) && !isCaptureSession(taskId)) return answer("tugas tidak ditemukan");
   if (!browserActiveFor(taskId)) return answer("browser bot sedang tidak berjalan");
   control.take(taskId, client.id);
   answer();
@@ -320,6 +329,7 @@ function onInput(client: Client, taskId: string, input: z.infer<typeof OwnerInpu
   client.inputCount += 1;
   // Gerakan mouse boleh dibuang; tombol & ketikan tidak, supaya tidak ada key yang "nyangkut".
   if (client.inputCount > MAX_INPUT_PER_SECOND && input.t === "move") return;
+  touchSessionCapture(taskId);
   ownerInput(taskId, input);
 }
 
@@ -350,7 +360,7 @@ export function attachRealtime(server: Server): Realtime {
     }
     if (liveMatch) {
       const taskId = liveMatch[1]!;
-      if (!getTask(taskId)) {
+      if (!getTask(taskId) && !isCaptureSession(taskId)) {
         reject(socket, "404 Not Found");
         return;
       }

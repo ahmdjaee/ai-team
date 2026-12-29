@@ -280,6 +280,16 @@ export function TaskDetail({
               />
             )}
             <EngineWarning engine={task.assignments.at(-1)?.engine} />
+            {task.worktree && !task.worktree.removedAt && (
+              <button
+                type="button"
+                onClick={() => onTab("diff")}
+                title={`Worktree terisolasi: ${task.worktree.branch} (${task.worktree.path})`}
+                className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-accent-ink hover:opacity-90 sm:inline-flex"
+              >
+                {task.worktree.branch}
+              </button>
+            )}
           </div>
 
           {/* Tengah-kanan: segmented view switcher */}
@@ -401,7 +411,17 @@ export function TaskDetail({
 
             {tab === "notes" && <TaskNotes taskId={task.id} onSaved={onChanged} />}
 
-            {tab === "diff" && <Diff projectId={detail.project?.id} />}
+            {tab === "diff" && (
+              <Diff
+                projectId={detail.project?.id}
+                taskId={task.id}
+                worktree={task.worktree}
+                checkpoints={task.checkpoints}
+                taskBusy={busy}
+                onTaskChanged={onChanged}
+                onOpenWork={() => onTab("work")}
+              />
+            )}
 
             {tab === "settings" && <TaskSettings detail={detail} />}
           </Suspense>

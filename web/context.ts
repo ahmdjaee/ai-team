@@ -16,6 +16,7 @@ export type AppContext = {
   targetUrl: string;
   refreshKey: number;
   refresh: () => void;
+  reloadRoles: () => void;
   onSettingsSaved: (next: SettingsData) => void;
 };
 

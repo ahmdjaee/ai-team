@@ -3,7 +3,7 @@
  * sekaligus tipe metadata ringkas untuk pemuatan diff per file secara lazy.
  */
 
-export type DiffSource = "staged" | "unstaged" | "untracked";
+export type DiffSource = "staged" | "unstaged" | "untracked" | "compare" | "commit";
 /** M diubah, A baru, D dihapus, R ganti nama, U belum dilacak. */
 export type DiffFileStatus = "M" | "A" | "D" | "R" | "U";
 

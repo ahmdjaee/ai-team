@@ -13,10 +13,14 @@ import { isClaudeAuthError } from "ai-agent-auth/claude";
 import { claudeSessionExists } from "../accounts/claude.ts";
 import { claudeEnv, claudeSettings, markAccountExpired } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
-import { effortFor, modelFor } from "../settings.ts";
+import { projectDbEnabledFor } from "../db/config.ts";
+import { createDbServer } from "../db/mcp.ts";
+import { promptOverrideBlock } from "../prompt-overrides.ts";
+import { effortFor, guardrailsSettings, modelFor } from "../settings.ts";
 import { contextBlock, workspaceForTask } from "../context.ts";
-import { ARTIFACT_TOOLS, ROLES, permissionsFor, resolvePermissionMode } from "../roles.ts";
+import { ARTIFACT_TOOLS, permissionsFor, resolvePermissionMode, roleOrFallback } from "../roles.ts";
 import { isReadOnlySshAllowed } from "../ssh-readonly.ts";
+import { getTask } from "../tasks.ts";
 import { READONLY_MODE_NOTE, READ_ONLY_ESCAPES, stripHarmlessCd } from "../engines/antigravity/permissions.ts";
 import { hasHiddenEffects, matchBashRules } from "../engines/antigravity/rules.ts";
 import { createTeamServer } from "../team/mcp.ts";
@@ -90,6 +94,8 @@ export type RunnerHooks = {
    * termasuk saat menunggu keputusan owner. undefined = role ini tidak butuh kunci.
    */
   lockWorkspace?: (role: RoleId, dir: string) => Promise<(() => void) | undefined>;
+  /** Dipanggil tepat sebelum turn dimulai (setelah memegang kunci workspace), mis. untuk auto-checkpoint. */
+  onBeforeTurn?: (taskId: string, role: RoleId, dir: string, mode: AutonomyMode) => Promise<void>;
   onStatus: (taskId: string, status: WorkerStatus) => void;
   /** Dipanggil begitu sesi Claude punya id, supaya tersimpan walau server mati di tengah turn. */
   onSession: (taskId: string, sessionId: string) => void;
@@ -219,7 +225,7 @@ export class TaskRunner implements AgentRunner {
     this.mode = mode;
     this.warnedFallback = false;
     if (this.q) {
-      await this.q.setPermissionMode(resolvePermissionMode(ROLES[this.role], mode)).catch(() => undefined);
+      await this.q.setPermissionMode(resolvePermissionMode(roleOrFallback(this.role), mode)).catch(() => undefined);
       if (mode === "readonly") {
         this.pendingModeNote =
           "[Sistem: Mode tugas diubah ke Hanya baca — jangan membuat/mengubah berkas atau menjalankan perintah tulis; gunakan hanya tool baca dan jawab di chat.]";
@@ -302,6 +308,7 @@ export class TaskRunner implements AgentRunner {
     }
 
     this.setStatus("starting");
+    await this.hooks.onBeforeTurn?.(this.taskId, this.role, dir, this.mode).catch(() => undefined);
     this.ensureStarted();
     this.lastText = "";
     this.pendingTurn = text;
@@ -393,7 +400,8 @@ export class TaskRunner implements AgentRunner {
   }
 
   private options(workspaceDir: string): Options {
-    const role = ROLES[this.role];
+    const role = roleOrFallback(this.role);
+    const projectId = getTask(this.taskId)?.projectId;
     const mcpServers: NonNullable<Options["mcpServers"]> = {
       team: createTeamServer(this.taskId, this.role),
     };
@@ -401,12 +409,15 @@ export class TaskRunner implements AgentRunner {
       this.browser ??= new BrowserSession(() => this.taskId);
       mcpServers.browser = createBrowserServer(this.browser, () => this.taskId);
     }
+    if (projectId && projectDbEnabledFor(projectId, this.role)) {
+      mcpServers.db = createDbServer(projectId);
+    }
 
     return {
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
-        append: `${role.persona}${contextBlock(this.taskId)}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`,
+        append: `${role.persona}${promptOverrideBlock(this.role, projectId)}${contextBlock(this.taskId)}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`,
       },
       model: modelFor(this.role, "claude", this.model),
       effort: effortFor(this.role),
@@ -430,6 +441,7 @@ export class TaskRunner implements AgentRunner {
       includePartialMessages: true,
       canUseTool: this.handlePermission,
       resume: this.sessionId,
+      ...(guardrailsSettings().maxTurnsPerRun > 0 ? { maxTurns: guardrailsSettings().maxTurnsPerRun } : {}),
       env: claudeEnv(),
     };
   }
@@ -890,8 +902,8 @@ export class TaskRunner implements AgentRunner {
       role: this.role,
       title:
         kind === "approval"
-          ? `${ROLES[this.role].title} butuh persetujuan`
-          : `${ROLES[this.role].title} bertanya`,
+          ? `${roleOrFallback(this.role).title} butuh persetujuan`
+          : `${roleOrFallback(this.role).title} bertanya`,
       detail: describeRequest(event),
       at: new Date().toISOString(),
     });

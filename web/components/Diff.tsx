@@ -1,6 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api.ts";
+import { api, type TaskCheckpoint, type TaskWorktree, type WorktreeStatus } from "../api.ts";
+import { formatRelativeAge } from "../lib/sidebar.ts";
+import {
+  formatDiffCommentsPrompt,
+  readStoredDiffComments,
+  writeStoredDiffComments,
+  type DiffComment,
+} from "../lib/diff-comments.ts";
 import { type DiffFileEntry, type DiffFileMeta, initialExpandedKeys, summarize } from "../lib/splitDiff.ts";
+import { Button } from "./Button.tsx";
+import { Combobox, type ComboOption } from "./Combobox.tsx";
+import type { DiffLineTarget } from "./diff/DiffBody.tsx";
 import { DiffFileCard } from "./diff/DiffFileCard.tsx";
 import { DiffFileList } from "./diff/DiffFileList.tsx";
 import { cardId, SOURCE_BADGE, splitPath } from "./diff/status.ts";
@@ -51,11 +61,42 @@ function ModeToggle({ mode, onChange, splitDisabled }: { mode: Mode; onChange: (
 }
 
 type SummaryData = Awaited<ReturnType<typeof api.diffSummary>>;
+type RefsData = Awaited<ReturnType<typeof api.workspaceRefs>>;
 
-export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
+/** Nilai pemilih lingkup diff: "" (working tree), "base:<ref>", atau "commit:<hash>". */
+function parseScope(scope: string, head: string): { base?: string; head?: string; commit?: string } | undefined {
+  if (!scope) return undefined;
+  if (scope.startsWith("commit:")) return { commit: scope.slice("commit:".length) };
+  if (scope.startsWith("base:")) {
+    const base = scope.slice("base:".length);
+    return head ? { base, head } : { base };
+  }
+  return undefined;
+}
+
+export const Diff = memo(function Diff({
+  projectId,
+  taskId,
+  worktree,
+  checkpoints,
+  taskBusy = false,
+  onTaskChanged,
+  onOpenWork,
+}: {
+  projectId?: string;
+  taskId?: string;
+  worktree?: TaskWorktree;
+  checkpoints?: TaskCheckpoint[];
+  taskBusy?: boolean;
+  onTaskChanged?: () => void;
+  onOpenWork?: () => void;
+}) {
   const [summary, setSummary] = useState<SummaryData>();
+  const [refs, setRefs] = useState<RefsData>();
   const [summaryError, setSummaryError] = useState<string>();
   const [tick, setTick] = useState(0);
+  const [scope, setScope] = useState("");
+  const [headRef, setHeadRef] = useState("");
   const [mode, setMode] = useState<Mode>(readMode);
   const [fullscreen, toggleFullscreen] = useFullscreen();
   const [narrow, setNarrow] = useState(false);
@@ -65,10 +106,79 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
   const [loadingKeys, setLoadingKeys] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  // Status worktree & kontrol merge/hapus + panel rollback checkpoint.
+  const [wtStatus, setWtStatus] = useState<WorktreeStatus | null>(null);
+  const [wtPanel, setWtPanel] = useState<"merge" | "remove" | null>(null);
+  const [wtCommitMsg, setWtCommitMsg] = useState("");
+  const [wtRemoveAfter, setWtRemoveAfter] = useState(true);
+  const [wtBusy, setWtBusy] = useState(false);
+  const [wtNotice, setWtNotice] = useState<{ ok: boolean; text: string }>();
+  const [cpOpen, setCpOpen] = useState(false);
+  const [cpConfirm, setCpConfirm] = useState<string>();
+  const [cpBusy, setCpBusy] = useState(false);
+
+  useEffect(() => {
+    if (!taskId || !worktree) {
+      setWtStatus(null);
+      return;
+    }
+    let activeReq = true;
+    void api
+      .taskWorktree(taskId)
+      .then((res) => {
+        if (activeReq) setWtStatus(res.status);
+      })
+      .catch(() => undefined);
+    return () => {
+      activeReq = false;
+    };
+  }, [taskId, worktree, tick]);
+
+  // Komentar inline pada baris diff → kumpulkan lalu kirim ke draf Kerja.
+  const commentScope = taskId ?? projectId ?? "global";
+  const [comments, setComments] = useState<DiffComment[]>(() => readStoredDiffComments(commentScope));
+  const [activeDraft, setActiveDraft] = useState<{ path: string; target: DiffLineTarget }>();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [sendingComments, setSendingComments] = useState(false);
+  const [copiedComments, setCopiedComments] = useState(false);
+  const [sendError, setSendError] = useState<string>();
+
+  useEffect(() => {
+    setComments(readStoredDiffComments(commentScope));
+    setActiveDraft(undefined);
+    setPreviewOpen(false);
+    setSendError(undefined);
+  }, [commentScope]);
+
+  useEffect(() => {
+    writeStoredDiffComments(commentScope, comments);
+  }, [commentScope, comments]);
+
+  // Reset pemilih ref saat berganti project.
+  useEffect(() => {
+    setScope("");
+    setHeadRef("");
+  }, [projectId]);
+
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const genRef = useRef(0);
   const inFlightRef = useRef<Set<string>>(new Set());
+
+  const compareParams = useMemo(() => parseScope(scope, headRef), [scope, headRef]);
+
+  useEffect(() => {
+    let activeReq = true;
+    void api
+      .workspaceRefs(projectId, taskId)
+      .then((data) => {
+        if (activeReq) setRefs(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      activeReq = false;
+    };
+  }, [projectId, taskId, tick]);
 
   useEffect(() => {
     const gen = ++genRef.current;
@@ -79,15 +189,16 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
     setLoadingKeys(new Set());
     setErrors({});
     setActive(undefined);
+    setActiveDraft(undefined);
     void api
-      .diffSummary(projectId)
+      .diffSummary(projectId, compareParams, taskId)
       .then((next) => {
         if (genRef.current === gen) setSummary(next);
       })
       .catch((cause: Error) => {
         if (genRef.current === gen) setSummaryError(cause.message || "Gagal memuat ringkasan perubahan.");
       });
-  }, [tick, projectId]);
+  }, [tick, projectId, taskId, compareParams]);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -111,6 +222,64 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
   const effectiveMode: Mode = narrow ? "unified" : mode;
   const largeDiff = allFiles.length > initialExpanded.size;
 
+  const scopeOptions = useMemo<ComboOption[]>(() => {
+    const opts: ComboOption[] = [
+      {
+        value: "",
+        label: "Working tree (belum di-commit)",
+        hint: summary?.branch ? `Branch aktif: ${summary.branch}` : undefined,
+        group: "Lingkup",
+        keywords: "working tree unstaged staged local",
+      },
+    ];
+    if (refs?.isRepo) {
+      for (const b of refs.branches) {
+        opts.push({
+          value: `base:${b.name}`,
+          label: `vs ${b.name}`,
+          hint: b.subject || undefined,
+          badge: b.kind === "remote" ? "remote" : undefined,
+          meta: b.hash,
+          group: "Bandingkan dengan branch",
+          keywords: `branch compare ${b.name} ${b.hash}`,
+        });
+      }
+      for (const c of refs.commits) {
+        opts.push({
+          value: `commit:${c.hash}`,
+          label: `${c.hash} · ${c.subject}`,
+          meta: c.age,
+          group: "Commit terakhir",
+          keywords: `commit ${c.hash} ${c.subject}`,
+        });
+      }
+    }
+    return opts;
+  }, [refs, summary?.branch]);
+
+  const headOptions = useMemo<ComboOption[]>(() => {
+    const opts: ComboOption[] = [
+      {
+        value: "",
+        label: summary?.branch ? `Working tree (${summary.branch})` : "Working tree",
+        group: "Target",
+      },
+    ];
+    if (refs?.isRepo) {
+      for (const b of refs.branches) {
+        opts.push({
+          value: b.name,
+          label: b.name,
+          hint: b.subject || undefined,
+          badge: b.kind === "remote" ? "remote" : undefined,
+          meta: b.hash,
+          group: "Branch",
+        });
+      }
+    }
+    return opts;
+  }, [refs, summary?.branch]);
+
   const loadFile = useCallback(
     (meta: DiffFileMeta) => {
       if (inFlightRef.current.has(meta.key)) return;
@@ -124,7 +293,16 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
         return next;
       });
       void api
-        .diffFile({ projectId, source: meta.source, path: meta.path, oldPath: meta.oldPath })
+        .diffFile({
+          projectId,
+          taskId,
+          source: meta.source,
+          path: meta.path,
+          oldPath: meta.oldPath,
+          base: compareParams?.base,
+          head: compareParams?.head,
+          commit: compareParams?.commit,
+        })
         .then(({ entry }) => {
           if (genRef.current !== gen) return;
           const resolved: DiffFileEntry = entry ?? { ...meta, hunks: [], lineCount: 0 };
@@ -155,7 +333,7 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
           });
         });
     },
-    [projectId],
+    [projectId, taskId, compareParams],
   );
 
   const toggleFile = useCallback((key: string) => {
@@ -185,6 +363,72 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
     if (entry) requestAnimationFrame(() => document.getElementById(cardId(entry))?.scrollIntoView({ block: "start" }));
   };
 
+  const startComment = useCallback((path: string, target: DiffLineTarget) => {
+    setActiveDraft({ path, target });
+    setSendError(undefined);
+  }, []);
+
+  const saveComment = useCallback((path: string, target: DiffLineTarget, body: string) => {
+    const next: DiffComment = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      path,
+      side: target.side,
+      line: target.line,
+      code: target.code,
+      body,
+      createdAt: Date.now(),
+    };
+    setComments((prev) => [...prev, next]);
+    setActiveDraft(undefined);
+  }, []);
+
+  const deleteComment = useCallback((id: string) => {
+    setComments((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const commentsByPath = useMemo(() => {
+    const map = new Map<string, DiffComment[]>();
+    for (const item of comments) {
+      const list = map.get(item.path) ?? [];
+      list.push(item);
+      map.set(item.path, list);
+    }
+    return map;
+  }, [comments]);
+
+  const diffScopeLabel = summary?.compareLabel ?? (summary?.branch ? `working tree ${summary.branch}` : undefined);
+  const formattedPrompt = useMemo(
+    () => formatDiffCommentsPrompt(comments, { scopeLabel: diffScopeLabel }),
+    [comments, diffScopeLabel],
+  );
+
+  const sendToWorkDraft = async () => {
+    if (!taskId || !formattedPrompt || sendingComments) return;
+    setSendingComments(true);
+    setSendError(undefined);
+    try {
+      await api.appendDraft(taskId, formattedPrompt);
+      setComments([]);
+      setPreviewOpen(false);
+      onOpenWork?.();
+    } catch (cause) {
+      setSendError((cause as Error).message || "Gagal menambahkan catatan ke draf Kerja.");
+    } finally {
+      setSendingComments(false);
+    }
+  };
+
+  const copyComments = () => {
+    if (!formattedPrompt) return;
+    void navigator.clipboard
+      ?.writeText(formattedPrompt)
+      .then(() => {
+        setCopiedComments(true);
+        window.setTimeout(() => setCopiedComments(false), 1800);
+      })
+      .catch(() => undefined);
+  };
+
   if (summaryError) {
     return (
       <div
@@ -194,13 +438,27 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
         <div className="flex flex-col items-center gap-3 rounded-lg border border-line bg-panel px-4 py-7 text-center">
           <p className="text-sm font-semibold text-ink">Gagal memuat perubahan workspace</p>
           <p className="max-w-md text-xs text-muted">{summaryError}</p>
-          <button
-            type="button"
-            onClick={() => setTick((v) => v + 1)}
-            className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium text-ink hover:bg-hover"
-          >
-            Coba lagi
-          </button>
+          <div className="flex items-center gap-2">
+            {scope && (
+              <button
+                type="button"
+                onClick={() => {
+                  setScope("");
+                  setHeadRef("");
+                }}
+                className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
+              >
+                Kembali ke Working tree
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTick((v) => v + 1)}
+              className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium text-ink hover:bg-hover"
+            >
+              Coba lagi
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -218,6 +476,7 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
   }
 
   const activeKey = active ?? files[0]?.key;
+  const comparingBranch = scope.startsWith("base:");
 
   return (
     <div
@@ -225,20 +484,76 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
       data-fullscreen={fullscreen ? "true" : undefined}
       className={fullscreen ? "@container fixed inset-0 z-40 flex flex-col bg-page" : "@container flex h-full flex-col"}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3">
-        <h2 className="text-sm font-semibold text-ink">Perubahan di workspace</h2>
-        {summary.isRepo && <span className="rounded bg-hover px-2 py-0.5 font-mono text-xs text-muted">{summary.branch}</span>}
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line px-5 py-2.5">
+        <h2 className="text-sm font-semibold text-ink">Perubahan</h2>
+        {summary.isRepo && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Combobox
+              value={scope}
+              options={scopeOptions}
+              onChange={(next) => {
+                setScope(next);
+                if (!next.startsWith("base:")) setHeadRef("");
+              }}
+              compact
+              ariaLabel="Pilih lingkup perbandingan diff"
+              searchPlaceholder="Cari branch atau commit…"
+              placeholder="Working tree"
+              className="max-w-[16rem]"
+              renderGroup={(group) => (
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">{group}</span>
+              )}
+            />
+            {comparingBranch && (
+              <>
+                <span className="text-xs text-faint" aria-hidden="true">
+                  →
+                </span>
+                <Combobox
+                  value={headRef}
+                  options={headOptions}
+                  onChange={setHeadRef}
+                  compact
+                  ariaLabel="Pilih branch target perbandingan"
+                  searchPlaceholder="Cari branch target…"
+                  placeholder="Working tree"
+                  className="max-w-[13rem]"
+                  renderGroup={(group) => (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">{group}</span>
+                  )}
+                />
+              </>
+            )}
+            {!scope && summary.branch && (
+              <span className="rounded bg-hover px-2 py-0.5 font-mono text-xs text-muted">{summary.branch}</span>
+            )}
+          </div>
+        )}
         {summary.isRepo && allFiles.length > 0 && (
           <span className="text-xs text-muted">
-            {total.files} file berubah{" "}
+            {total.files} file{" "}
             <span className="font-mono text-tag-green-ink">+{total.additions}</span>{" "}
             <span className="font-mono text-tag-red-ink">−{total.deletions}</span>
           </span>
         )}
-        <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-faint @4xl:block" title={summary.dir}>
+        <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-faint @5xl:block" title={summary.dir}>
           {summary.dir}
         </span>
         <div className="ml-auto flex items-center gap-2">
+          {taskId && checkpoints && checkpoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCpOpen((v) => !v)}
+              aria-expanded={cpOpen}
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                cpOpen
+                  ? "border-accent bg-accent-soft text-accent-ink"
+                  : "border-line-strong text-muted hover:bg-hover hover:text-ink"
+              }`}
+            >
+              Checkpoint ({checkpoints.length})
+            </button>
+          )}
           {summary.isRepo && allFiles.length > 1 && expanded.size > 0 && (
             <button
               type="button"
@@ -260,6 +575,238 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
         </div>
       </div>
 
+      {/* Bilah Git Worktree (muncul bila tugas memakai worktree terisolasi) */}
+      {taskId && worktree && (
+        <div data-worktree-bar className="border-b border-line bg-panel/70 px-5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink">
+              worktree: {worktree.branch}
+            </span>
+            <span className="text-muted">dari {worktree.baseBranch}</span>
+            {wtStatus && wtStatus.exists && (
+              <span className="text-faint">
+                · {wtStatus.ahead} commit di depan · {wtStatus.changedFiles} file belum di-commit
+              </span>
+            )}
+            {worktree.mergedAt && (
+              <span className="rounded bg-tag-green px-1.5 py-0.5 text-[10.5px] font-medium text-tag-green-ink">
+                sudah di-merge
+              </span>
+            )}
+            {worktree.removedAt && (
+              <span className="rounded bg-hover px-1.5 py-0.5 text-[10.5px] text-muted">worktree dihapus</span>
+            )}
+            {!worktree.removedAt && (
+              <div className="ml-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={taskBusy || wtBusy}
+                  onClick={() => {
+                    setWtNotice(undefined);
+                    setWtPanel((cur) => (cur === "merge" ? null : "merge"));
+                  }}
+                  className="rounded-md border border-line-strong bg-page px-2.5 py-1 font-medium text-ink hover:bg-hover disabled:opacity-40"
+                >
+                  Merge ke {worktree.baseBranch}
+                </button>
+                <button
+                  type="button"
+                  disabled={taskBusy || wtBusy}
+                  onClick={() => {
+                    setWtNotice(undefined);
+                    setWtPanel((cur) => (cur === "remove" ? null : "remove"));
+                  }}
+                  className="rounded-md px-2 py-1 text-muted hover:bg-hover hover:text-tag-red-ink disabled:opacity-40"
+                >
+                  Hapus worktree
+                </button>
+              </div>
+            )}
+          </div>
+
+          {wtPanel === "merge" && !worktree.removedAt && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-page p-2.5">
+              <input
+                type="text"
+                value={wtCommitMsg}
+                onChange={(e) => setWtCommitMsg(e.target.value)}
+                placeholder={`Pesan commit (jika masih ada file belum di-commit), mis. feat: ${taskId}`}
+                className="min-w-[14rem] flex-1 rounded-md border border-line bg-panel px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
+              />
+              <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={wtRemoveAfter}
+                  onChange={(e) => setWtRemoveAfter(e.target.checked)}
+                />
+                Hapus worktree setelah merge
+              </label>
+              <Button
+                type="button"
+                size="xs"
+                disabled={wtBusy}
+                onClick={async () => {
+                  setWtBusy(true);
+                  setWtNotice(undefined);
+                  try {
+                    const res = await api.mergeTaskWorktree(taskId, {
+                      commitMessage: wtCommitMsg.trim() || undefined,
+                      removeAfter: wtRemoveAfter,
+                    });
+                    setWtPanel(null);
+                    setWtCommitMsg("");
+                    setWtNotice({
+                      ok: true,
+                      text: `Berhasil merge ke ${res.result.targetBranch}${res.result.mergeCommit ? ` (${res.result.mergeCommit})` : ""}.`,
+                    });
+                    setTick((v) => v + 1);
+                    onTaskChanged?.();
+                  } catch (cause) {
+                    setWtNotice({ ok: false, text: (cause as Error).message });
+                  } finally {
+                    setWtBusy(false);
+                  }
+                }}
+              >
+                {wtBusy ? "Menggabungkan…" : "Konfirmasi merge"}
+              </Button>
+              <button
+                type="button"
+                onClick={() => setWtPanel(null)}
+                className="rounded px-2 py-1 text-muted hover:bg-hover"
+              >
+                Batal
+              </button>
+            </div>
+          )}
+
+          {wtPanel === "remove" && !worktree.removedAt && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-tag-red-ink/30 bg-tag-red/40 p-2.5">
+              <span className="flex-1 text-ink">
+                Hapus folder worktree dan branch <span className="font-mono">{worktree.branch}</span>? Perubahan yang
+                belum di-merge akan ikut hilang.
+              </span>
+              <button
+                type="button"
+                disabled={wtBusy}
+                onClick={async () => {
+                  setWtBusy(true);
+                  setWtNotice(undefined);
+                  try {
+                    await api.removeTaskWorktree(taskId, { force: true, deleteBranch: true });
+                    setWtPanel(null);
+                    setWtNotice({ ok: true, text: `Worktree ${worktree.branch} dihapus.` });
+                    setTick((v) => v + 1);
+                    onTaskChanged?.();
+                  } catch (cause) {
+                    setWtNotice({ ok: false, text: (cause as Error).message });
+                  } finally {
+                    setWtBusy(false);
+                  }
+                }}
+                className="rounded-md bg-tag-red px-2.5 py-1 font-medium text-tag-red-ink"
+              >
+                {wtBusy ? "Menghapus…" : "Ya, hapus worktree"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWtPanel(null)}
+                className="rounded px-2 py-1 text-muted hover:bg-hover"
+              >
+                Batal
+              </button>
+            </div>
+          )}
+
+          {wtNotice && (
+            <p
+              className={`mt-2 rounded px-2.5 py-1.5 text-xs ${
+                wtNotice.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
+              }`}
+            >
+              {wtNotice.text}
+            </p>
+          )}
+        </div>
+      )}
+
+      {!worktree && wtNotice && (
+        <p
+          className={`border-b border-line px-5 py-2 text-xs ${
+            wtNotice.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
+          }`}
+        >
+          {wtNotice.text}
+        </p>
+      )}
+
+      {/* Panel Auto-Checkpoint Rollback */}
+      {cpOpen && taskId && checkpoints && checkpoints.length > 0 && (
+        <div data-checkpoints-panel className="border-b border-line bg-sunken/70 px-5 py-3 text-xs">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-medium text-ink">
+              Auto-Checkpoint sebelum giliran agen ({checkpoints.length})
+            </span>
+            <span className="text-[11px] text-faint">
+              Mengembalikan checkpoint otomatis mencadangkan keadaan terkini dulu.
+            </span>
+          </div>
+          <div className="max-h-44 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-page">
+            {[...checkpoints].reverse().map((cp) => (
+              <div key={cp.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="font-mono text-[11px] text-muted">{cp.tree.slice(0, 7)}</span>
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">{cp.label}</span>
+                <span className="shrink-0 text-[11px] text-faint" title={new Date(cp.createdAt).toLocaleString("id-ID")}>
+                  {formatRelativeAge(cp.createdAt)} lalu
+                </span>
+                {cpConfirm === cp.id ? (
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={cpBusy || taskBusy}
+                      onClick={async () => {
+                        setCpBusy(true);
+                        try {
+                          await api.restoreCheckpoint(taskId, cp.id);
+                          setCpConfirm(undefined);
+                          setWtNotice({ ok: true, text: `Dikembalikan ke checkpoint “${cp.label}”.` });
+                          setTick((v) => v + 1);
+                          onTaskChanged?.();
+                        } catch (cause) {
+                          setWtNotice({ ok: false, text: (cause as Error).message });
+                        } finally {
+                          setCpBusy(false);
+                        }
+                      }}
+                      className="rounded bg-tag-yellow px-2 py-0.5 font-medium text-tag-yellow-ink"
+                    >
+                      {cpBusy ? "Memulihkan…" : "Ya, kembalikan"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cpBusy}
+                      onClick={() => setCpConfirm(undefined)}
+                      className="rounded px-1.5 py-0.5 text-muted hover:bg-hover"
+                    >
+                      Batal
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={taskBusy || cpBusy}
+                    onClick={() => setCpConfirm(cp.id)}
+                    className="shrink-0 rounded-md border border-line bg-panel px-2 py-0.5 text-ink hover:bg-hover disabled:opacity-40"
+                  >
+                    Kembalikan
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!summary.isRepo && (
         <div className="m-5 flex flex-col items-center gap-1 rounded-lg border border-line bg-panel px-4 py-7 text-center">
           <p className="text-sm font-semibold text-ink">Folder ini bukan repositori git</p>
@@ -274,7 +821,11 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
       {summary.isRepo && allFiles.length === 0 && (
         <div className="m-5 flex flex-col items-center gap-1 rounded-lg border border-line bg-panel px-4 py-7 text-center">
           <p className="text-sm font-semibold text-ink">Tidak ada perubahan</p>
-          <p className="text-xs text-muted">Working tree bersih di {summary.branch}</p>
+          <p className="text-xs text-muted">
+            {summary.compareLabel
+              ? `Tidak ada perbedaan pada ${summary.compareLabel}`
+              : `Working tree bersih di ${summary.branch}`}
+          </p>
         </div>
       )}
 
@@ -297,7 +848,7 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
               <DiffFileList files={files} active={activeKey} onSelect={selectFile} />
             </div>
           </aside>
-          <div ref={scrollRef} className="min-w-0 flex-1 overflow-y-auto p-4">
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
             <div className="mb-3 @3xl:hidden">
               <Select
                 value={activeKey ?? ""}
@@ -339,10 +890,71 @@ export const Diff = memo(function Diff({ projectId }: { projectId?: string }) {
                     scrollRoot={scrollRef}
                     onToggle={toggleFile}
                     onNeedLoad={loadFile}
+                    comments={commentsByPath.get(meta.path)}
+                    activeDraftLine={activeDraft?.path === meta.path ? activeDraft.target : undefined}
+                    onStartComment={startComment}
+                    onSaveComment={saveComment}
+                    onCancelComment={() => setActiveDraft(undefined)}
+                    onDeleteComment={deleteComment}
                   />
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Bilah review inline saat ada catatan baris yang dikumpulkan */}
+      {comments.length > 0 && (
+        <div data-diff-review-bar className="border-t border-line-strong bg-panel px-5 py-2.5 text-xs">
+          {previewOpen && (
+            <pre className="mb-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-page p-3 font-mono text-[11.5px] text-ink">
+              {formattedPrompt}
+            </pre>
+          )}
+          {sendError && (
+            <p className="mb-2 rounded-md bg-tag-red px-2.5 py-1.5 text-xs text-tag-red-ink">{sendError}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-ink">
+              {comments.length} catatan review siap dikirim
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewOpen((v) => !v)}
+              className="rounded px-2 py-1 text-muted hover:bg-hover hover:text-ink"
+            >
+              {previewOpen ? "Sembunyikan pratinjau" : "Lihat pratinjau"}
+            </button>
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={copyComments}
+                className="rounded-md border border-line-strong px-2.5 py-1 text-ink hover:bg-hover"
+              >
+                {copiedComments ? "Tersalin" : "Salin catatan"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setComments([]);
+                  setPreviewOpen(false);
+                }}
+                className="rounded-md px-2.5 py-1 text-muted hover:bg-hover hover:text-tag-red-ink"
+              >
+                Hapus semua
+              </button>
+              {taskId && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={sendingComments}
+                  onClick={() => void sendToWorkDraft()}
+                >
+                  {sendingComments ? "Mengirim…" : "Kirim ke draf Kerja"}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       )}
