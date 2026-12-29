@@ -15,7 +15,12 @@ Komponen halaman menyusun tampilan dan memegang alur data. Bagian yang dipakai l
 | `web/components/report/` | Baris temuan bersama, referensi tugas terhapus, galeri bukti, serta preferensi grid/list. |
 | `web/components/ConversationRow.tsx` | Tampilan percakapan dengan status baca dan callback navigasi dari pemanggil. |
 | `web/components/CopyImageButton.tsx` | Salin gambar dan umpan balik hasil, dipakai lampiran pesan dan galeri bukti. |
+| `web/components/PageHeader.tsx` | Baris kepala halaman 56 px: induk, judul, keterangan, dan aksi. Dipakai semua halaman, tanpa garis bawah. |
+| `web/components/TabBar.tsx` | Baris tab 40 px bergaris bawah dengan navigasi papan ketik dan tempat alat konteks di kanan. Tab aktif dikontrol pemanggil. |
+| `web/components/Tooltip.tsx` | Keterangan untuk tombol ikon tanpa label, dirender di `body`. Mengisi `aria-label` anak yang belum punya. |
 | `web/components/RelativeTime.tsx` | Pembaruan label umur; timer tidak merender ulang seluruh daftar. |
+| `web/lib/tabs.ts`, `tooltip.ts` | Aturan murni `TabBar` (tujuan panah, format hitungan) dan penempatan `Tooltip`. Diuji `check:tabs` dan `check:tooltip`. |
+| `web/lib/contrast.ts` | Rasio kontras WCAG. Dipakai `check:tokens` untuk menjaga warna di `web/styles.css`; jalankan suite itu setiap token berubah. |
 | `web/lib/composer.ts`, `engines.ts`, `finding-presentation.ts` | Format dan aturan presentasi bersama. |
 
 Komponen yang memiliki markup atau perilaku berbeda tidak dipaksa menjadi satu komponen dengan banyak parameter. Misalnya, baris sidebar yang padat tetap berbeda dari baris percakapan Kotak Masuk.
