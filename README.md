@@ -265,8 +265,9 @@ Posisi Anda tersimpan di alamat, jadi refresh — termasuk setelah `systemctl --
 /tasks/T-015/report?section=findings   bagian laporan: findings · resolved (bawaan: Ringkasan)
 /tasks/T-015/docs?doc=audit.md    lampiran yang sedang dibaca
 /tasks/T-015/notes?view=preview   catatan pribadi Anda untuk tugas itu
-/projects/ews-local               halaman project; ?tab=context|memory|tasks|settings
+/projects/ews-local               halaman project; ?tab=context|memory|tasks|recap|settings
 /memory, /settings                memori global & pengaturan
+/settings?tab=bots                tab pengaturan: accounts · bots · roles · guardrails · playbooks · notifications · storage
 ?project=ews-local&role=qa        filter daftar; ikut terbawa saat pindah tugas
 ```
 
