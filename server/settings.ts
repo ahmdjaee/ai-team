@@ -2,7 +2,17 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG } from "./config.ts";
 import { BUILTIN_ROLE_IDS, allRoleIds, roleOrFallback } from "./roles.ts";
-import { ENGINE_IDS, isEffort, type AutonomyMode, type BuiltInRoleId, type Effort, type EngineId, type RoleId } from "./types.ts";
+import {
+  ENGINE_IDS,
+  SERVICE_ENGINE_IDS,
+  isEffort,
+  type AutonomyMode,
+  type BuiltInRoleId,
+  type Effort,
+  type EngineId,
+  type RoleId,
+  type ServiceEngineId,
+} from "./types.ts";
 
 export type NotificationSettings = {
   approval: boolean;
@@ -32,15 +42,17 @@ export type Settings = {
   /** Mesin bawaan tiap bot untuk tugas dan operan baru; penugasan yang sudah jalan tidak ikut berubah. */
   engines: Record<RoleId, EngineId>;
   /** Mesin kurator memori; kalau akunnya belum siap, kurator memakai mesin lain yang siap. */
-  curatorEngine: EngineId;
+  curatorEngine: ServiceEngineId;
   /** true = kurator berjalan otomatis setelah tugas selesai/disetujui; false = hanya lewat tombol Sync. */
   curatorAuto: boolean;
   /** Mesin bawaan panel Tanya (bisa diganti per pertanyaan); kalau akunnya belum siap, mesin lain yang siap. */
-  askEngine: EngineId;
+  askEngine: ServiceEngineId;
   /** Model Antigravity per bot, kurator, dan Tanya (id dari daftar model `agy`); kosong = model bawaan agy. */
   geminiModels: Partial<Record<ModelKey, string>>;
   /** Model Claude per bot, kurator, dan Tanya (id dari daftar model akun); kosong = `MODEL_*` di `.env`. */
   claudeModels: Partial<Record<ModelKey, string>>;
+  /** Model OpenCode per bot (id `penyedia/model` dari daftar model OpenCode); kosong = model bawaan OpenCode. */
+  opencodeModels: Partial<Record<ModelKey, string>>;
   /** Tingkat penalaran per bot, kurator, dan Tanya; kosong = `EFFORT_*` di `.env`. */
   efforts: Partial<Record<ModelKey, Effort>>;
   notifications: NotificationSettings;
@@ -60,7 +72,8 @@ const isKnownModelKey = (key: string): boolean => key === "curator" || key === "
  * Id model: huruf, angka, titik, tanda hubung, garis bawah, dan kurung siku (mis.
  * `gemini-3.8-flash`, `claude-opus-5-5`, `sonnet[1m]`). Tidak ada spasi atau karakter shell.
  */
-const MODEL_ID = /^[a-z0-9][a-z0-9._\-[\]]{0,79}$/i;
+// OpenCode memakai `penyedia/model`, kadang dengan `:varian`.
+const MODEL_ID = /^[a-z0-9][a-z0-9._\-[\]/:]{0,119}$/i;
 
 export function validModelId(value: unknown): value is string {
   return typeof value === "string" && MODEL_ID.test(value);
@@ -87,6 +100,7 @@ function defaults(): Settings {
     askEngine: "claude",
     geminiModels: {},
     claudeModels: {},
+    opencodeModels: {},
     efforts: {},
     notifications: { approval: true, question: true, needsReview: true, failed: true, onlyWhenHidden: true, sound: true },
     guardrails: { maxTaskCostUsd: 0, maxTurnsPerRun: 0, quotaWarnPercent: 90 },
@@ -111,9 +125,9 @@ function sanitize(settings: Settings): Settings {
   for (const key of Object.keys(settings.engines)) {
     if (!ENGINE_IDS.includes(settings.engines[key]!)) delete settings.engines[key];
   }
-  if (!ENGINE_IDS.includes(settings.curatorEngine)) settings.curatorEngine = "claude";
+  if (!SERVICE_ENGINE_IDS.includes(settings.curatorEngine)) settings.curatorEngine = "claude";
   if (typeof settings.curatorAuto !== "boolean") settings.curatorAuto = CONFIG.curatorAuto;
-  if (!ENGINE_IDS.includes(settings.askEngine)) settings.askEngine = "claude";
+  if (!SERVICE_ENGINE_IDS.includes(settings.askEngine)) settings.askEngine = "claude";
   for (const key of Object.keys(settings.geminiModels)) {
     if (!isKnownModelKey(key) || !validModelId(settings.geminiModels[key])) {
       delete settings.geminiModels[key];
@@ -122,6 +136,11 @@ function sanitize(settings: Settings): Settings {
   for (const key of Object.keys(settings.claudeModels)) {
     if (!isKnownModelKey(key) || !validModelId(settings.claudeModels[key])) {
       delete settings.claudeModels[key];
+    }
+  }
+  for (const key of Object.keys(settings.opencodeModels)) {
+    if (!isKnownModelKey(key) || !validModelId(settings.opencodeModels[key])) {
+      delete settings.opencodeModels[key];
     }
   }
   for (const key of Object.keys(settings.efforts)) {
@@ -164,6 +183,7 @@ export function getSettings(): Settings {
         askEngine: stored.askEngine ?? base.askEngine,
         geminiModels: record<string>(stored.geminiModels),
         claudeModels: record<string>(stored.claudeModels),
+        opencodeModels: record<string>(stored.opencodeModels),
         efforts: record<Effort>(stored.efforts),
         notifications: { ...base.notifications, ...(stored.notifications ?? {}) },
         guardrails: { ...base.guardrails, ...(stored.guardrails ?? {}) },
@@ -177,9 +197,10 @@ export function getSettings(): Settings {
   return cache;
 }
 
-export type SettingsPatch = Partial<Omit<Settings, "geminiModels" | "claudeModels" | "efforts" | "guardrails">> & {
+export type SettingsPatch = Partial<Omit<Settings, "geminiModels" | "claudeModels" | "opencodeModels" | "efforts" | "guardrails">> & {
   geminiModels?: Partial<Record<ModelKey, string | null>>;
   claudeModels?: Partial<Record<ModelKey, string | null>>;
+  opencodeModels?: Partial<Record<ModelKey, string | null>>;
   efforts?: Partial<Record<ModelKey, Effort | null>>;
   guardrails?: Partial<GuardrailSettings>;
 };
@@ -204,6 +225,7 @@ export function updateSettings(patch: SettingsPatch): Settings {
     askEngine: patch.askEngine ?? current.askEngine,
     geminiModels: merge(current.geminiModels, patch.geminiModels, validModelId),
     claudeModels: merge(current.claudeModels, patch.claudeModels, validModelId),
+    opencodeModels: merge(current.opencodeModels, patch.opencodeModels, validModelId),
     efforts: merge(current.efforts, patch.efforts, isEffort),
     notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
     guardrails: { ...current.guardrails, ...(patch.guardrails ?? {}) },
@@ -229,7 +251,10 @@ export function geminiModelFor(role: RoleId): string | undefined {
 
 /** Pilihan model di Pengaturan untuk mesin ini, tanpa jatuh ke `.env`; undefined = bawaan. */
 export function modelSetting(key: ModelKey, engine: EngineId): string | undefined {
-  return engine === "claude" ? getSettings().claudeModels[key] : getSettings().geminiModels[key];
+  const settings = getSettings();
+  if (engine === "claude") return settings.claudeModels[key];
+  if (engine === "antigravity") return settings.geminiModels[key];
+  return settings.opencodeModels[key];
 }
 
 /**

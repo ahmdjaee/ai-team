@@ -92,6 +92,11 @@ export const CONFIG = {
   worktreesDir: join(dataDir, "worktrees"),
   /** `CLAUDE_CONFIG_DIR` untuk semua proses Claude milik app. */
   claudeDir: join(dataDir, "accounts", "claude"),
+  /** OpenCode CLI: folder akun app (data, config, state, cache lewat `XDG_*`) dan programnya. */
+  opencode: {
+    dir: resolve(str("OPENCODE_DIR", join(dataDir, "accounts", "opencode"))),
+    bin: str("OPENCODE_BIN", "opencode"),
+  },
   antigravity: {
     /** Perintah Antigravity CLI (`agy`). */
     bin: str("AGY_BIN", "agy"),

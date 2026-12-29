@@ -55,7 +55,10 @@ const CLOSE_GRACE_MS = 500;
  * untuk menyala. Menjamin `inflight` selalu selesai, jadi endpoint tidak pernah ikut menggantung.
  */
 const DEADLINE_SLACK_MS = 15_000;
-const SOURCE: Record<ProviderId, string> = { claude: "Claude Code", gemini: "Antigravity (agy)" };
+const SOURCE: Record<ProviderId, string> = { claude: "Claude Code", gemini: "Antigravity (agy)", opencode: "OpenCode" };
+
+/** Penyedia yang pemakaian langganannya bisa dibaca dari CLI-nya. */
+const USAGE_PROVIDERS: readonly ProviderId[] = ["claude", "gemini"];
 
 // ---------- Claude ----------
 
@@ -339,6 +342,7 @@ function accountIdentity(provider: ProviderId): string {
 
 /** Akun yang loginnya masih ada; yang belum ditambahkan atau perlu login ulang tidak dibaca. */
 export function usageReadable(provider: ProviderId): boolean {
+  if (!USAGE_PROVIDERS.includes(provider)) return false;
   const state = accountView(provider).state;
   return state === "ok" || state === "error";
 }

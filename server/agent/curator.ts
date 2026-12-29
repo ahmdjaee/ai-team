@@ -13,11 +13,11 @@ import { fileURLToPath } from "node:url";
 import { createSdkMcpServer, query, tool, type CanUseTool, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { notifyProject } from "../changes.ts";
-import { claudeEnv, claudeSettings, pickEngine } from "../accounts/index.ts";
+import { claudeEnv, claudeSettings, pickServiceEngine } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
 import { AgyChat, type ChatOptions } from "../engines/antigravity/chat.ts";
 import { curatorAutoEnabled, effortFor, getSettings, modelFor } from "../settings.ts";
-import type { EngineId } from "../types.ts";
+import type { ServiceEngineId } from "../types.ts";
 import {
   COVERAGE_STATES,
   FINDING_SEVERITIES,
@@ -67,14 +67,14 @@ const READ_TOOLS = ["Read", "Grep", "Glob"];
 export const CURATOR_NEEDS_ACCOUNT = "Kurator butuh akun Claude atau Gemini — tambahkan di Pengaturan → Akun AI";
 
 /** Mesin kurator: pilihan Pengaturan → Bot kalau akunnya siap, kalau tidak mesin lain yang siap. */
-export function curatorEngine(): EngineId | undefined {
-  return pickEngine(getSettings().curatorEngine);
+export function curatorEngine(): ServiceEngineId | undefined {
+  return pickServiceEngine(getSettings().curatorEngine);
 }
 
 export type CuratorStatus = {
   running: boolean;
   /** Mesin putaran berikutnya; kosong = tidak ada akun yang siap. */
-  engine?: EngineId;
+  engine?: ServiceEngineId;
   scheduledAt?: string;
   lastRunAt?: string;
   lastError?: string;
@@ -582,7 +582,7 @@ export class Curator {
     sources: PendingSource[],
     round: number,
     inboxAt: string | undefined,
-    engine: EngineId,
+    engine: ServiceEngineId,
   ): Promise<void> {
     const release = await scheduler.acquireSlot();
     let costUsd = 0;

@@ -46,14 +46,15 @@ export function computeQuotaAlerts(
       }
     }
     if (!hottest) continue;
-    const other: EngineId = engine === "claude" ? "antigravity" : "claude";
+    // Saran pindah mesin hanya di antara Claude dan Gemini, dua mesin yang kuotanya terbaca.
+    const other: EngineId | undefined = engine === "claude" ? "antigravity" : engine === "antigravity" ? "claude" : undefined;
     alerts.push({
       provider: usage.provider,
       engine,
       percent: hottest.percent,
       label: hottest.label,
       resetsAt: hottest.resetsAt,
-      ...(readyEngines.has(other) ? { fallbackEngine: other } : {}),
+      ...(other && readyEngines.has(other) ? { fallbackEngine: other } : {}),
     });
   }
   return alerts;

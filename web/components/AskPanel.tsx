@@ -1,12 +1,13 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatElapsed, toolPhrase } from "../activity.ts";
-import { api, type AskDefaults, type AskMessage, type EngineId } from "../api.ts";
+import { api, type AskDefaults, type AskMessage, type EngineId, type ServiceEngineId } from "../api.ts";
 import { subscribe } from "../realtime.ts";
 import { NO_STREAM, type Streaming } from "../useTaskThread.ts";
 import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits.tsx";
 import { Button } from "./Button.tsx";
 import { ASK_DEFAULT_WIDTH, clampAskWidth, storedAskWidth } from "../lib/ask-panel.ts";
+import { isServiceEngine } from "../lib/engines.ts";
 import { useNow } from "../lib/clock.ts";
 import { settingsPath } from "../lib/settings-tabs.ts";
 import { RE_STICK_THRESHOLD, nextStickState } from "../lib/thread-scroll.ts";
@@ -57,7 +58,7 @@ function readWidth(): number {
  * Mesin + model yang dipilih di panel, diingat selama tab ini terbuka (juga saat pindah tugas). Kosong =
  * bawaan Pengaturan → Bot (baris Panel Tanya); model kosong = model bawaan Tanya di mesin itu.
  */
-type Choice = { engine?: EngineId; model?: string };
+type Choice = { engine?: ServiceEngineId; model?: string };
 let lastChoice: Choice = {};
 
 /**
@@ -117,7 +118,9 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
   const [messages, setMessages] = useState<AskMessage[]>([]);
   const [defaults, setDefaults] = useState<AskDefaults>();
   const [choice, setChoice] = useState<Choice>(() => lastChoice);
-  const { engines } = useEngines();
+  const { engines: allEngines } = useEngines();
+  // Panel Tanya hanya berjalan di mesin layanan (Claude, Gemini); mesin khusus tugas bot tidak ditawarkan.
+  const engines = useMemo(() => allEngines?.filter((item) => isServiceEngine(item.id)), [allEngines]);
   const [cost, setCost] = useState(0);
   const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState<Streaming>(NO_STREAM);
@@ -290,7 +293,8 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
   // Tanpa akun AI yang siap tidak ada yang bisa menjawab; undefined = belum dimuat.
   const noEngine = engines !== undefined && !engines.some((item) => item.available);
   // Mesin yang dipakai: pilihan panel, lalu bawaan Pengaturan; kalau akunnya belum siap, mesin lain yang siap.
-  const engine = usableEngine(choice.engine ?? defaults?.preferred ?? "claude", engines);
+  const usable = usableEngine(choice.engine ?? defaults?.preferred ?? "claude", engines);
+  const engine: ServiceEngineId = isServiceEngine(usable) ? usable : "claude";
   const engineModels = engines?.find((item) => item.id === engine)?.models ?? [];
   // Model pilihan hanya berlaku untuk mesinnya dan selama masih ada di daftar akun.
   const model =
@@ -298,6 +302,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
       ? choice.model
       : undefined;
   const pick = (next: EngineId, nextModel?: string) => {
+    if (!isServiceEngine(next)) return;
     lastChoice = { engine: next, model: nextModel };
     setChoice(lastChoice);
   };
@@ -520,7 +525,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                   engines={engines}
                   engine={engine}
                   model={model}
-                  defaultModel={(id, info) => defaults?.models[id] ?? info?.defaultModel}
+                  defaultModel={(id, info) => (isServiceEngine(id) ? defaults?.models[id] : undefined) ?? info?.defaultModel}
                   defaultLabel="Bawaan Tanya"
                   align="start"
                   onChange={pick}

@@ -17,7 +17,7 @@ export function registerEngines(): void {
   );
 }
 
-export const ENGINE_LABEL: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini (Antigravity)" };
+export const ENGINE_LABEL: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini (Antigravity)", opencode: "OpenCode" };
 
 export const enginesRouter = Router();
 

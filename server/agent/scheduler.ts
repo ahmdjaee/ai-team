@@ -31,7 +31,7 @@ import { Semaphore } from "./semaphore.ts";
 
 type WorkspaceLock = { busy: boolean; waiters: Array<() => void> };
 
-const ENGINE_LABEL: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini" };
+const ENGINE_LABEL: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini", opencode: "OpenCode" };
 
 /**
  * Mesin & model untuk penugasan baru: pilihan eksplisit, atau bawaan bot di Pengaturan. Model

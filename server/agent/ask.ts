@@ -5,7 +5,7 @@ import {
   type Query,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { PROVIDER_LABEL, claudeEnv, claudeSettings, engineAccount, engineUsable, pickEngine, providerOf } from "../accounts/index.ts";
+import { PROVIDER_LABEL, claudeEnv, claudeSettings, engineAccount, engineUsable, pickServiceEngine, providerOf } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
 import { AgyChat, type ChatOptions } from "../engines/antigravity/chat.ts";
 import { effortFor, getSettings, modelFor, validModelId } from "../settings.ts";
@@ -13,13 +13,13 @@ import { askContext, workspaceForTask } from "../context.ts";
 import { ARTIFACT_TOOLS, DENY_ALWAYS } from "../roles.ts";
 import { THINKING } from "./events.ts";
 import { addAskCost, getTask, taskDir } from "../tasks.ts";
-import { ENGINE_IDS, isEngineId, type EngineId, type UiEvent } from "../types.ts";
+import { SERVICE_ENGINE_IDS, isServiceEngineId, type ServiceEngineId, type UiEvent } from "../types.ts";
 
 export type AskMessage = {
   role: "user" | "assistant";
   text: string;
   /** Mesin dan model yang menjawab (jawaban saja). */
-  engine?: EngineId;
+  engine?: ServiceEngineId;
   model?: string;
   costUsd?: number;
   /** Ringkasan isi pikiran sebelum menjawab, dan lamanya; kosong kalau mesin tidak mengirimnya. */
@@ -56,23 +56,23 @@ export const ASK_NEEDS_ACCOUNT = "Tanya butuh akun Claude atau Gemini — tambah
  */
 export type AskDefaults = {
   /** Mesin di Pengaturan. */
-  preferred: EngineId;
+  preferred: ServiceEngineId;
   /** Mesin yang benar-benar dipakai kalau panel tidak memilih: `preferred` kalau akunnya siap; kosong = tidak ada akun. */
-  engine?: EngineId;
+  engine?: ServiceEngineId;
   /** Model bawaan per mesin: Pengaturan, lalu `MODEL_ASK` (Claude); Gemini kosong = bawaan akun agy. */
-  models: Record<EngineId, string | undefined>;
+  models: Record<ServiceEngineId, string | undefined>;
 };
 
 export function askDefaults(): AskDefaults {
   const preferred = getSettings().askEngine;
   return {
     preferred,
-    engine: pickEngine(preferred),
+    engine: pickServiceEngine(preferred),
     models: { claude: modelFor("ask", "claude"), antigravity: modelFor("ask", "antigravity") },
   };
 }
 
-export type AskChoice = { engine: EngineId; model?: string };
+export type AskChoice = { engine: ServiceEngineId; model?: string };
 
 /**
  * Pilihan mesin + model dari panel → pilihan yang dijalankan. Model harus ada di daftar model akunnya
@@ -83,10 +83,10 @@ export function resolveAskChoice(input: { engine?: unknown; model?: unknown }):
   | { ok: false; status: number; error: string } {
   const defaults = askDefaults();
   if (!defaults.engine) return { ok: false, status: 409, error: ASK_NEEDS_ACCOUNT };
-  if (input.engine !== undefined && input.engine !== "" && !isEngineId(input.engine)) {
-    return { ok: false, status: 400, error: `mesin tidak dikenal (${ENGINE_IDS.join("/")})` };
+  if (input.engine !== undefined && input.engine !== "" && !isServiceEngineId(input.engine)) {
+    return { ok: false, status: 400, error: `mesin tidak dikenal (${SERVICE_ENGINE_IDS.join("/")})` };
   }
-  const engine = isEngineId(input.engine) ? input.engine : defaults.engine;
+  const engine = isServiceEngineId(input.engine) ? input.engine : defaults.engine;
   const usable = engineUsable(engine);
   if (!usable.ok) return { ok: false, status: 409, error: `Tanya: ${usable.reason}` };
 
@@ -149,7 +149,7 @@ type Listener = (event: AskEvent) => void;
 
 /** Sesi tanya satu mesin. Ganti mesin di tengah percakapan = tutup sesi lama, mulai baru dengan riwayat panel. */
 interface EngineAskSession {
-  readonly engine: EngineId;
+  readonly engine: ServiceEngineId;
   ask(text: string, model: string | undefined, history: AskMessage[]): Promise<AskMessage>;
   /** Hentikan jawaban yang berjalan (prosesnya ditutup); pertanyaan berikutnya memulai sesi baru dengan riwayat. */
   stop(): void | Promise<void>;

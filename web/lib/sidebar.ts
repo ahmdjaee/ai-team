@@ -4,6 +4,7 @@
  * Dites deterministik tanpa DOM di `scripts/check-sidebar.ts`.
  */
 import { ROLE_SHORT, type ProjectInfo, type RoleId, type Slots, type TaskListItem, type TaskStatus } from "../api.ts";
+import { ENGINE_SHORT } from "./engines.ts";
 import { keepFilters, projectPath } from "./paths.ts";
 
 export const SIDEBAR_DEFAULT_WIDTH = 292;
@@ -110,7 +111,8 @@ export function groupSidebarTasks(tasks: TaskListItem[]): SidebarTaskGroups {
 /** Ringkasan singkat alasan perhatian atau status berjalan pada baris meta tugas. */
 export function taskStatusSummary(task: TaskListItem): { text: string; tone: "yellow" | "orange" | "red" | "blue" | "muted" } {
   if (task.status === "waiting") {
-    const engine = task.assignments.at(-1)?.engine === "antigravity" ? " · Gemini" : "";
+    const assigned = task.assignments.at(-1)?.engine;
+    const engine = assigned && assigned !== "claude" ? ` · ${ENGINE_SHORT[assigned]}` : "";
     return { text: `butuh Anda${engine}`, tone: "yellow" };
   }
   if (task.status === "needs_review") {

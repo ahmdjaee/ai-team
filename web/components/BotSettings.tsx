@@ -9,10 +9,12 @@ import {
   type EngineInfo,
   type ModelKey,
   type RoleInfo,
+  type ServiceEngineId,
   type SettingsView,
 } from "../api.ts";
 import type { SettingsPatch } from "../../server/settings.ts";
 import { TONE_CLASSES, roleCodeOf, roleToneOf } from "../lib/role-presentation.ts";
+import { builtinModelLabel, isServiceEngine, modelPatchOf, modelSettingOf } from "../lib/engines.ts";
 import { engineOptions } from "../lib/settings-bots.ts";
 import { LEAD } from "../lib/settings-ui.ts";
 import { ENGINE_SHORT, GeminiRiskNote, modelName } from "./EnginePicker.tsx";
@@ -102,7 +104,7 @@ function ModelSelect({
       options={[
         {
           value: "",
-          label: engine === "claude" ? `Bawaan (.env: ${fallbackName ?? "—"})` : `Bawaan agy${fallbackName ? ` (${fallbackName})` : ""}`,
+          label: builtinModelLabel(engine, fallbackName),
         },
         ...models.map((item) => ({ value: item.id, label: item.name, description: item.description })),
         ...(value && !selected ? [{ value, label: `${value} (tidak terdaftar di akun)` }] : []),
@@ -143,12 +145,15 @@ function EngineSelect({
   engines,
   disabled,
   onPick,
+  scope = "task",
 }: {
   label: string;
   engine: EngineId;
   engines?: EngineInfo[];
   disabled?: boolean;
   onPick: (engine: EngineId) => void;
+  /** "service" = kurator dan Tanya: hanya mesin yang bisa menjalankannya. */
+  scope?: "task" | "service";
 }) {
   return (
     <Select
@@ -157,7 +162,7 @@ function EngineSelect({
       onChange={(next) => onPick(next as EngineId)}
       ariaLabel={`Mesin ${label}`}
       className="w-full"
-      options={engineOptions(engine, engines)}
+      options={engineOptions(engine, engines, scope)}
     />
   );
 }
@@ -183,12 +188,12 @@ function HelperRow({
   label: string;
   blurb: string;
   modelKey: "curator" | "ask";
-  engine: EngineId;
+  engine: ServiceEngineId;
   settings: SettingsView;
   engines?: EngineInfo[];
   saving: boolean;
   save: (patch: SettingsPatch) => void;
-  onPickEngine: (engine: EngineId) => void;
+  onPickEngine: (engine: ServiceEngineId) => void;
   mode: ReactNode;
 }) {
   const engineInfo = engines?.find((item) => item.id === engine);
@@ -208,16 +213,23 @@ function HelperRow({
         )}
       </NameCell>
       <Cell label="Mesin">
-        <EngineSelect label={label} engine={engine} engines={engines} disabled={saving} onPick={onPickEngine} />
+        <EngineSelect
+          label={label}
+          engine={engine}
+          engines={engines}
+          disabled={saving}
+          scope="service"
+          onPick={(next) => isServiceEngine(next) && onPickEngine(next)}
+        />
       </Cell>
       <Cell label="Model">
         <ModelSelect
           engine={engine}
           info={engineInfo}
-          value={engine === "claude" ? settings.claudeModels[modelKey] : settings.geminiModels[modelKey]}
+          value={modelSettingOf(settings, modelKey, engine)}
           fallback={engine === "claude" ? settings.defaults.claudeModels[modelKey] : engineInfo?.defaultModel}
           disabled={saving}
-          onChange={(model) => save(modelPatch(engine, modelKey, model))}
+          onChange={(model) => save(modelPatchOf(engine, modelKey, model))}
         />
       </Cell>
       <Cell label="Penalaran">
@@ -231,10 +243,6 @@ function HelperRow({
       <Cell label="Mode">{mode}</Cell>
     </div>
   );
-}
-
-function modelPatch(engine: EngineId, key: ModelKey, model: string | null): SettingsPatch {
-  return engine === "claude" ? { claudeModels: { [key]: model } } : { geminiModels: { [key]: model } };
 }
 
 /**
@@ -312,10 +320,10 @@ export function BotSettings({
                 <ModelSelect
                   engine={engine}
                   info={engineInfo}
-                  value={engine === "claude" ? settings.claudeModels[role.id] : settings.geminiModels[role.id]}
+                  value={modelSettingOf(settings, role.id, engine)}
                   fallback={engine === "claude" ? defaultClaudeModel : engineInfo?.defaultModel}
                   disabled={saving}
-                  onChange={(model) => save(modelPatch(engine, role.id, model))}
+                  onChange={(model) => save(modelPatchOf(engine, role.id, model))}
                 />
               </Cell>
               <Cell label="Penalaran">

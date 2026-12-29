@@ -16,6 +16,11 @@ const HINT: Record<ProviderId, { page: string; code: string }> = {
     page: "Masuk dengan akun Google yang ingin dipakai bot Gemini.",
     code: "Setelah login, Google membuka halaman Antigravity. Tempel kode yang tampil di sana, atau alamat lengkap halaman itu.",
   },
+  // OpenCode tidak memakai dialog ini (kunci API diisi di dialognya sendiri); teks ini hanya cadangan.
+  opencode: {
+    page: "Masuk dengan akun penyedia model yang ingin dipakai OpenCode.",
+    code: "Tempel kode yang ditampilkan halaman login penyedia.",
+  },
 };
 
 const LOGIN_ACTIONS: LoginActions<AccountView> = {

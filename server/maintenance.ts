@@ -352,7 +352,7 @@ export function purgeTaskCliSessions(removed: Task): number {
           }
         }
       }
-    } else {
+    } else if (engine === "antigravity") {
       const agyCli = join(CONFIG.antigravity.dir, "antigravity-cli");
       for (const target of [
         join(agyCli, "conversations", `${id}.db`),

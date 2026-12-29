@@ -46,8 +46,12 @@ export function ArrowRightIcon({ className = "h-3.5 w-3.5" }: { className?: stri
   );
 }
 
-/** Warna ikon tiap mesin: Claude oranye, Gemini biru. */
-const ENGINE_TONE: Record<EngineId, string> = { claude: "text-tag-orange-ink", antigravity: "text-tag-blue-ink" };
+/** Warna ikon tiap mesin: Claude oranye, Gemini biru, OpenCode hijau. */
+const ENGINE_TONE: Record<EngineId, string> = {
+  claude: "text-tag-orange-ink",
+  antigravity: "text-tag-blue-ink",
+  opencode: "text-tag-green-ink",
+};
 
 export function EngineIcon({ engine, className = "h-3.5 w-3.5" }: { engine: EngineId; className?: string }) {
   return (

@@ -47,15 +47,25 @@ expect(
 // 5. Pilihan Mesin
 const engine = (id: EngineInfo["id"], available: boolean, reason?: string): EngineInfo => ({ id, label: id, available, reason, models: [] });
 const blockedOf = (options: ReturnType<typeof engineOptions>) => options.filter((option) => option.disabled).map((option) => option.value);
+const allReady = [engine("claude", true), engine("antigravity", true), engine("opencode", true)];
 expect(
   "semua mesin siap bisa dipilih",
-  engineOptions("claude", [engine("claude", true), engine("antigravity", true)]),
-  [{ value: "claude", label: "Claude" }, { value: "antigravity", label: "Gemini" }],
+  engineOptions("claude", allReady),
+  [{ value: "claude", label: "Claude" }, { value: "antigravity", label: "Gemini" }, { value: "opencode", label: "OpenCode" }],
 );
-const geminiOff = engineOptions("claude", [engine("claude", true), engine("antigravity", false, "Tambahkan akun Gemini dulu")]);
+const geminiOff = engineOptions("claude", [engine("claude", true), engine("antigravity", false, "Tambahkan akun Gemini dulu"), engine("opencode", true)]);
 expect("mesin tanpa akun tidak bisa dipilih dan menyebut alasannya", [blockedOf(geminiOff), geminiOff[1]?.description], [["antigravity"], "Tambahkan akun Gemini dulu"]);
-expect("mesin terpasang tetap terbaca walau akunnya bermasalah", blockedOf(engineOptions("antigravity", [engine("claude", true), engine("antigravity", false)])), []);
-expect("akun belum termuat: hanya mesin terpasang yang hidup", blockedOf(engineOptions("claude")), ["antigravity"]);
+expect(
+  "mesin terpasang tetap terbaca walau akunnya bermasalah",
+  blockedOf(engineOptions("antigravity", [engine("claude", true), engine("antigravity", false), engine("opencode", true)])),
+  [],
+);
+expect("akun belum termuat: hanya mesin terpasang yang hidup", blockedOf(engineOptions("claude")), ["antigravity", "opencode"]);
+expect(
+  "kurator dan Tanya hanya menawarkan mesin layanan",
+  engineOptions("claude", allReady, "service").map((option) => option.value),
+  ["claude", "antigravity"],
+);
 
 // 6. Penyimpanan
 const storage = (patch: Partial<StorageSummary>): StorageSummary => ({

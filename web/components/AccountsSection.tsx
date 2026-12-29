@@ -18,6 +18,7 @@ const STATE_BADGE: Record<AccountView["state"], { text: string; className: strin
 const ABOUT: Record<ProviderId, string> = {
   claude: "Login langganan Claude (Pro/Max). Dipakai bot, panel Tanya, dan kurator memori yang memakai Claude.",
   gemini: "Login Google lewat Antigravity CLI. Dipakai bot, panel Tanya, dan kurator memori yang memakai Gemini.",
+  opencode: "Satu CLI untuk banyak penyedia model, misalnya OpenCode Go dan OpenAI. Dipakai bot yang mesinnya OpenCode.",
 };
 
 const GATEWAY_ABOUT =

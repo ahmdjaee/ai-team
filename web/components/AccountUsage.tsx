@@ -1,8 +1,8 @@
 import type { AgentUsage, ProviderId, UsageWindow } from "../api.ts";
 
 /** Nama agen sebelum data pertama datang ("membaca dari …"). */
-const SOURCE: Record<ProviderId, string> = { claude: "Claude Code", gemini: "agy" };
-const ENGINE_NAME: Record<ProviderId, string> = { claude: "Claude", gemini: "Gemini" };
+const SOURCE: Record<ProviderId, string> = { claude: "Claude Code", gemini: "agy", opencode: "OpenCode" };
+const ENGINE_NAME: Record<ProviderId, string> = { claude: "Claude", gemini: "Gemini", opencode: "OpenCode" };
 
 type Tone = 0 | 1 | 2;
 
