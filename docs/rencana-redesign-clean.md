@@ -141,16 +141,38 @@ Uji baru: `scripts/check-markdown-editor.ts`. Bolak-balik Markdown â†’ editor â†
 
 ### Fase 7: Mesin OpenCode dan Codex (branch sendiri)
 
-Dikerjakan setelah branch ini, di `feat/engines-opencode-codex`. Urutan yang disarankan: OpenCode dulu, lalu Codex.
+Dikerjakan di `feat/engines-opencode-codex`, di worktree terpisah (`/var/www/ai-team-engines`) dengan `node_modules` sendiri. Alasannya: layanan live menjalankan kode server dari checkout utama, jadi kode mesin yang belum jadi tidak boleh ada di sana. Urutan: OpenCode dulu, lalu Codex.
 
-- `server/types.ts`: tambah nilai `EngineId` dan `ProviderId`. Sekitar 45 berkas menyebut keduanya.
-- `/var/www/ai-agent-auth`: penyedia baru untuk login, logout, pemeriksaan, dan daftar model. App memakai folder login sendiri, terpisah dari CLI di terminal.
-- OpenCode: `opencode acp` memakai protokol yang sama dengan `AcpTaskRunner`, jadi runner digeneralkan dengan peluncur per mesin.
-- Codex: CLI tidak punya mode ACP. Pilihannya runner baru di atas `codex app-server` (masih eksperimental) atau adaptor.
-- **Pagar keamanan.** Gemini dinilai lewat hook Antigravity. Kedua CLI baru tidak punya hook itu, jadi penilaian perintah, mode Hanya baca, serta `ARTIFACT_TOOLS` dan `DENY_ALWAYS` harus ditegakkan dengan cara lain per mesin, dan diuji di `check:roles`, `check:runner`, dan `check:acp`.
-- UI sudah siap dari fase 4 dan 5: baris akun, `Select` Mesin, dan pemilih model.
+#### Fakta yang sudah diperiksa di laptop ini (30 Des 2026)
 
-Yang perlu diputuskan saat itu: cara login Codex (ChatGPT, kunci API, atau keduanya).
+OpenCode 2.6.7:
+
+- `opencode acp` berjalan terisolasi dengan `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, dan `XDG_CACHE_HOME` milik app. Ia memulai server pribadi dan tidak menyentuh layanan latar OpenCode milik terminal (port 49374).
+- Jabat tangan ACP cocok dengan `AcpTaskRunner`: `session/new` mengembalikan `configOptions` berisi `model` (kategori `model`) dan `mode` (`build`, `plan`); MCP HTTP didukung; `loadSession` didukung.
+- Tanpa login pun ada model gratis (`opencode/...-free`). Login penyedia lain lewat `opencode auth login <target> --method <id> --answer key=value`. Kredensial disimpan di `opencode.db` di folder data.
+- Izin diatur di `permissions` (larik `{action, resource, effect}`, aturan terakhir yang cocok menang). Bawaannya mengizinkan semua. Dengan `{ "action": "*", "resource": "*", "effect": "ask" }`, **setiap** tool (terbukti untuk `read` dan `shell`) mengirim `session/request_permission` lengkap dengan `toolCall.name`, `kind`, dan `rawInput` (`path`, `command`). Pilihannya `once`, `always`, `reject`.
+- `reject` mengakhiri giliran (`stopReason: cancelled`) tanpa memberi tahu alasannya ke model.
+- Config project (`opencode.json`, `.opencode/`) lebih tinggi daripada config global, dan `.opencode/` bisa memuat plugin yang berjalan di luar izin tool.
+
+Codex 0.177.4:
+
+- Tidak ada ACP. `codex app-server` berbicara JSON-RPC lewat stdio; bindingnya bisa dibuat dengan `codex app-server generate-ts --out <folder>`.
+- Yang dibutuhkan ada di protokol: `thread/start`, `thread/resume`, `turn/start`, `turn/interrupt`, `model/list`, `account/login/start`, `account/read`, `account/logout`, dan permintaan izin dari server (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`).
+- `CODEX_HOME` memisahkan login dan config dari terminal. `codex login --device-auth` memberi alur kode perangkat.
+
+#### Rancangan
+
+- `server/types.ts`: `EngineId` dan `ProviderId` bertambah `opencode`, lalu `codex`.
+- Penyedia akun ditulis di `server/accounts/` memakai antarmuka `ProviderDefinition` dari `ai-agent-auth`, jadi pustaka itu belum perlu diubah. Kalau sudah stabil, pindahkan ke pustaka.
+- OpenCode memakai `AcpTaskRunner` dengan "dialek" per mesin: peluncur, env akun, pengenal tool, catatan mesin, dan cara memagari.
+- **Pagar OpenCode.** Config global app ditulis ulang setiap sesi: tanya semua, lalu tolak `subagent`, `skill`, `question`, `websearch`, `generate_image`, `execute`. Setiap permintaan izin dinilai `decideTool` yang sama dengan mesin Gemini. Jawaban hanya `once` atau `reject`, tidak pernah `always`. Tool yang tidak dikenal ditanyakan, atau ditolak di mode Hanya baca.
+- **Penolakan.** Karena `reject` memutus giliran tanpa alasan, runner langsung mengirim pesan lanjutan berisi alasan penolakan di giliran yang sama.
+- **Workspace.** Sesi tidak dimulai kalau workspace punya `opencode.json`, `opencode.jsonc`, atau `.opencode/`, karena isinya bisa melonggarkan izin. Menulis ke berkas itu selalu ditolak.
+- **Larangan Artifact.** OpenCode dan Codex tidak punya tool Artifact atau konektor claude.ai. Server MCP di luar `team`, `browser`, dan `db` tetap ditolak.
+- Persona, konteks, dan catatan mesin dikirim sebagai pembuka pesan pertama setiap proses mulai, karena ACP OpenCode tidak punya tempat system prompt per sesi.
+- Codex: runner baru di atas `codex app-server`, kebijakan izin `untrusted`, sandbox `read-only` untuk mode Hanya baca. Login lewat kode perangkat ChatGPT.
+
+Uji: pengenal tool dan keputusan izin per mesin (`check:engines`), runner dengan agen ACP tiruan (`check:acp`), dan satu putaran nyata di sandbox dengan model gratis OpenCode. Codex baru bisa diuji penuh setelah pemilik login ChatGPT di dalam app.
 
 ### Fase 8: Penutup
 
