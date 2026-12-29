@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { deriveActivity, showThreadActivity } from "../activity.ts";
 
 import { formatComposerTelemetry } from "../lib/task-header.ts";
+import { groupTimes } from "../lib/thread-format.ts";
 import { appendQuoteToDraft, computeSelectionPopover } from "../lib/text-quote.ts";
 import { RE_STICK_THRESHOLD, nextStickState, restorePrependScrollTop } from "../lib/thread-scroll.ts";
 import {
@@ -35,11 +36,14 @@ import {
   attachmentLabel,
   attachmentName,
   choiceLabel,
+  composerHint,
   leadingMention,
   roleTitle,
 } from "../lib/composer.ts";
+import { Button } from "./Button.tsx";
 import { ComposerCard } from "./ChatComposer.tsx";
-import { HandoffStrip, ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
+import { ArrowRightIcon } from "./composer/ComposerIcons.tsx";
+import { HandoffStrip, ModelChip, RoleChip, UrlChip } from "./composer/BotSelectors.tsx";
 import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { type ComposerAttachment } from "./composer/types.ts";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
@@ -55,7 +59,7 @@ const serializeDraft = (text: string, attachments: string[]): string => JSON.str
 const EMPTY_DRAFT = serializeDraft("", []);
 
 /**
- * Usul agen untuk mengoper tugas, satu baris yang bisa dibentang, tepat di atas kotak chat. "Oper"
+ * Usul bot untuk mengoper tugas, satu baris yang bisa dibentang, tepat di atas kotak chat. "Terapkan"
  * mengisi kotak chat dengan bot dan catatan usulnya; Anda yang menekan Kirim.
  */
 function SuggestionBar({ suggestion, onUse }: { suggestion: NonNullable<Task["suggestedNext"]>; onUse: () => void }) {
@@ -64,34 +68,34 @@ function SuggestionBar({ suggestion, onUse }: { suggestion: NonNullable<Task["su
   // Usul yang baru ditulis agen tidak boleh muncul dalam keadaan terbentang.
   useEffect(() => setOpen(false), [suggestion.at]);
   return (
-    <div data-suggestion className="mb-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs text-muted">
-      <div className="flex items-center gap-2">
+    <div data-suggestion className="mb-2.5 rounded-lg bg-bubble-user py-1.5 pl-3.5 pr-2 text-[13px] text-muted">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          title={open ? "Tutup usul agen" : "Baca usul agen selengkapnya"}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left hover:text-ink"
+          title={open ? "Tutup usul bot" : "Baca usul bot selengkapnya"}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded text-left hover:text-ink"
         >
-          <span aria-hidden className="shrink-0 text-accent-ink">
-            {open ? "▾" : "▸"}
-          </span>
+          <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-accent-ink" />
           <span className="truncate">
-            <span className="text-accent-ink">Usul agen:</span> lanjutkan ke <strong className="text-ink">{ROLE_SHORT[suggestion.role]}</strong>
+            Usul bot: oper ke <strong className="font-medium text-ink">{ROLE_SHORT[suggestion.role]}</strong>
             {open ? null : ` — ${suggestion.note}`}
           </span>
         </button>
-        <button
-          type="button"
+        <Button
+          size="xs"
+          variant="secondary"
           onClick={onUse}
+          aria-label="Terapkan di chat"
           title="Isi kotak chat dengan bot dan catatan usul ini, lalu tekan Oper untuk mengoper"
-          className="shrink-0 rounded-md border border-line-strong bg-raised px-2.5 py-0.5 font-medium text-ink transition-colors hover:bg-hover"
+          className="bg-raised"
         >
-          Terapkan di chat
-        </button>
+          Terapkan
+        </Button>
       </div>
       {/* Dibatasi tingginya: catatan agen bisa ribuan karakter. */}
-      {open && <p className="mt-1.5 max-h-56 overflow-y-auto break-words whitespace-pre-wrap text-ink/90">{suggestion.note}</p>}
+      {open && <p className="mb-1 mt-1.5 max-h-48 overflow-y-auto break-words whitespace-pre-wrap pr-1.5 text-ink/90">{suggestion.note}</p>}
     </div>
   );
 }
@@ -115,7 +119,7 @@ function PipelineBar({
   const readyToAdvance = Boolean(nextStep) && !busy && (task.status === "needs_review" || task.status === "done");
 
   return (
-    <div data-pipeline-bar className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs">
+    <div data-pipeline-bar className="mb-2.5 flex flex-wrap items-center gap-2 rounded-lg bg-bubble-user px-3 py-1.5 text-xs">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
         {pipeline.steps.map((step, idx) => {
           const done = idx < pipeline.current;
@@ -142,26 +146,20 @@ function PipelineBar({
       {readyToAdvance && nextStep && (
         <div className="flex shrink-0 items-center gap-1.5">
           {nextStep.note && (
-            <button
-              type="button"
-              disabled={advancing}
-              onClick={() => onEditInChat(nextStep.role, nextStep.note!)}
-              className="rounded-md px-2 py-0.5 text-muted hover:bg-hover hover:text-ink"
-            >
+            <Button size="xs" variant="ghost" disabled={advancing} onClick={() => onEditInChat(nextStep.role, nextStep.note!)}>
               Sunting di chat
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
+            size="xs"
             disabled={advancing}
             onClick={() => {
               setAdvancing(true);
               void onAdvance().finally(() => setAdvancing(false));
             }}
-            className="rounded-md bg-accent px-2.5 py-1 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {advancing ? "Mengoper…" : `Lanjut ke ${ROLE_SHORT[nextStep.role]} →`}
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -187,7 +185,7 @@ function GuardrailPauseBar({
   return (
     <div
       data-guardrail-pause
-      className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-tag-yellow-ink/30 bg-tag-yellow px-3 py-2 text-xs text-tag-yellow-ink"
+      className="mb-2.5 flex flex-wrap items-center gap-2 rounded-lg bg-tag-yellow px-3 py-2 text-xs text-tag-yellow-ink"
     >
       <span className="min-w-0 flex-1 font-medium">{label} — tugas dijeda sementara.</span>
       <button
@@ -653,7 +651,11 @@ export function TaskThread({
   }, [model]);
   const waitingInThread = status === "waiting" && pendingDecisions.length === 0;
   // Baris dibentuk ulang hanya saat daftar event berubah — bukan saat token streaming datang.
-  const rendered = useMemo(() => visibleItems.map((item) => renderItem(item, taskId)), [visibleItems, taskId]);
+  const times = useMemo(() => groupTimes(events), [events]);
+  const rendered = useMemo(
+    () => visibleItems.map((item) => renderItem(item, taskId, undefined, times.get(item.key))),
+    [visibleItems, taskId, times],
+  );
 
   // Teks dan pikiran yang masih mengalir, di ekor grup bot terakhir (atau grup baru kalau giliran ini belum menulis apa pun).
   const live: LiveTail | undefined =
@@ -663,7 +665,7 @@ export function TaskThread({
   const last = visibleItems.at(-1);
   const joinsLast = Boolean(live) && model.openGroup && last?.kind === "bot";
   // Satu daftar ber-key: grup terakhir yang menerima ekor live tidak di-mount ulang saat giliran ditutup.
-  const rows = joinsLast ? [...rendered.slice(0, -1), renderItem(last!, taskId, live)] : rendered;
+  const rows = joinsLast ? [...rendered.slice(0, -1), renderItem(last!, taskId, live, times.get(last!.key))] : rendered;
   const liveGroup = live && !joinsLast ? <BotGroup key="live-group" role={task.role} header blocks={[]} live={live} /> : null;
 
   const streamingNow = Boolean(streaming.text);
@@ -812,7 +814,7 @@ export function TaskThread({
           data-thread-viewport
           className="h-full overflow-y-auto [overflow-anchor:none]"
         >
-          <div ref={content} className="thread-rows mx-auto w-full max-w-4xl space-y-5 px-6 py-6">
+          <div ref={content} className="thread-rows mx-auto w-full max-w-[768px] space-y-6 px-6 py-7">
             {error && (
               <div className="rounded-lg border border-line bg-tag-red p-3 text-sm text-tag-red-ink">{error}</div>
             )}
@@ -871,7 +873,7 @@ export function TaskThread({
       </div>
 
       <div className="px-6 pb-4 pt-2">
-        <div className="mx-auto w-full max-w-4xl">
+        <div className="mx-auto w-full max-w-[720px]">
         {pendingDecisions.length > 0 && (
           <div className="mb-2.5 max-h-[55vh] space-y-2 overflow-y-auto">
             {pendingDecisions.map((block) =>
@@ -927,7 +929,7 @@ export function TaskThread({
           }
           inputRef={input}
           strips={
-            choice.handoff || usesBrowser || findingRefs.length > 0 ? (
+            choice.handoff || findingRefs.length > 0 ? (
               <>
                 {findingRefs.length > 0 && (
                   <nav aria-label="Rujukan temuan" className="flex gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5">
@@ -947,7 +949,6 @@ export function TaskThread({
                     onCancel={choice.reset}
                   />
                 )}
-                {usesBrowser && <UrlStrip value={targetUrl} onChange={setTargetUrl} disabled={!canSend} />}
               </>
             ) : undefined
           }
@@ -955,25 +956,20 @@ export function TaskThread({
             <>
               <RoleChip roles={roles} choice={choice} disabled={!canSend} highlight={choice.handoff} />
               {mode && onChangeMode && <ModeChip mode={mode} onChange={onChangeMode} disabled={!canSend} />}
+              {usesBrowser && <UrlChip key={choiceKey} value={targetUrl} onChange={setTargetUrl} disabled={!canSend} />}
             </>
           }
-          toolbarRight={
-            <>
-              {telemetry && (
-                <span
-                  data-composer-telemetry
-                  title={telemetry.title}
-                  className={`shrink-0 font-mono text-[11px] tabular-nums ${
-                    telemetry.warn
-                      ? "rounded bg-tag-yellow px-1.5 py-0.5 text-tag-yellow-ink"
-                      : "px-1 text-faint"
-                  }`}
-                >
-                  {telemetry.label}
-                </span>
-              )}
-              <ModelChip roles={roles} choice={choice} disabled={!canSend} />
-            </>
+          toolbarRight={<ModelChip roles={roles} choice={choice} disabled={!canSend} />}
+          footerRight={
+            telemetry && (
+              <span
+                data-composer-telemetry
+                title={telemetry.title}
+                className={`tabular-nums ${telemetry.warn ? "rounded bg-tag-yellow px-1.5 py-0.5 text-tag-yellow-ink" : ""}`}
+              >
+                {telemetry.label}
+              </span>
+            )
           }
           canSend={canSend}
           canSubmit={canSubmit}
@@ -989,15 +985,15 @@ export function TaskThread({
           sendLabel={choice.handoff ? `Oper ke ${handoffTo}` : "Kirim"}
           sendText={choice.handoff ? "Oper" : undefined}
           sendTitle={uploading ? "Tunggu lampiran selesai diunggah" : !choice.engineReady && choice.handoff ? "Mesin ini belum punya akun yang siap — lihat Pengaturan → Akun AI" : undefined}
-          hint={
-            !canSend
-              ? "Tugas sudah ditutup — buka lagi lewat review."
-              : choice.switched && choice.settings
-                ? `Mesin bawaan bot ini (${ENGINE_SHORT[choice.settings.engines[choice.role] ?? "claude"]}) belum punya akun, jadi operan ini memakai ${ENGINE_SHORT[choice.engine]}.`
-                : choice.handoff
-                ? `Enter oper · pilih ${roleTitle(roles, task.role)} lagi untuk batal oper · @ sebut bot`
-                : "Enter kirim · Shift+Enter baris baru · @ sebut bot lain untuk mengoper"
-          }
+          hint={composerHint({
+            canSend,
+            busy,
+            switched:
+              choice.switched && choice.settings
+                ? { from: ENGINE_SHORT[choice.settings.engines[choice.role] ?? "claude"], to: ENGINE_SHORT[choice.engine] }
+                : undefined,
+            handoffFrom: choice.handoff ? roleTitle(roles, task.role) : undefined,
+          })}
         />
         </div>
       </div>

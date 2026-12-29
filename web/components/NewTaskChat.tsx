@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type PipelineStep, type Playbook, type ProjectInfo, type RoleInfo } from "../api.ts";
 import { ATTACHMENT_MAX_BYTES, MAX_ATTACHMENTS, attachmentName, leadingMention } from "../lib/composer.ts";
+import { newTaskExamples } from "../lib/new-task.ts";
 import { formatPipelineChain } from "../lib/playbooks.ts";
+import { Button } from "./Button.tsx";
 import { ComposerCard } from "./ChatComposer.tsx";
-import { FolderIcon } from "./composer/ComposerIcons.tsx";
-import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
+import { ModelChip, RoleChip, UrlChip } from "./composer/BotSelectors.tsx";
 import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { type ComposerAttachment } from "./composer/types.ts";
 import { SpinnerIcon } from "./ChatBits.tsx";
@@ -144,6 +145,7 @@ export function NewTaskChat({
     });
 
   const selected = roles.find((item) => item.id === choice.role);
+  const examples = newTaskExamples(roles);
   const canSubmit = !sending && choice.engineReady && Boolean(projectId) && text.trim() !== "";
   const isCodeRole =
     choice.role === "engineer" || choice.role === "devops" || selected?.capability === "write_code";
@@ -229,13 +231,12 @@ export function NewTaskChat({
 
   return (
     <div data-new-task-chat className="flex h-full flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8">
-        <h2 className="text-center text-lg font-semibold text-ink">Tugas baru</h2>
-        <p className="mt-1 text-center text-sm text-muted">
-          Tulis apa yang harus dikerjakan. Sebut bot dengan <span className="font-semibold text-ink">@</span> atau pakai{" "}
-          <span className="font-mono font-semibold text-ink">/</span> untuk playbook &amp; pipeline.
+      <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col justify-center px-6 py-8">
+        <h1 className="text-center text-2xl font-semibold text-ink">Apa yang ingin dikerjakan?</h1>
+        <p className="mt-2 text-center text-sm text-muted">
+          Tulis tugasnya, pilih bot, lalu kirim. Sebut bot dengan @, atau ketik / untuk playbook.
         </p>
-        <div className="mt-6">
+        <div className="mt-8">
           <QuotaFallbackBanner engine={choice.engine} onSwitchEngine={(next) => choice.pickEngine(next)} />
           <ComposerCard
             roles={roles}
@@ -253,7 +254,7 @@ export function NewTaskChat({
             onRemoveAttachment={removeFile}
             inputRef={input}
             strips={
-              selected?.usesBrowser || pipeline || importOpen || importedBanner || pastedTrackerUrl ? (
+              pipeline || importOpen || importedBanner || pastedTrackerUrl ? (
                 <>
                   {importOpen && (
                     <div className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken/70 px-4 py-2 text-xs">
@@ -276,14 +277,9 @@ export function NewTaskChat({
                         placeholder="Tempel URL GitHub PR/Issue (https://github.com/org/repo/pull/12) atau key Promag (WEB-103)…"
                         className="min-w-0 flex-1 rounded-md border border-line bg-page px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
                       />
-                      <button
-                        type="button"
-                        disabled={importing || !importInput.trim()}
-                        onClick={() => void runTrackerImport(importInput)}
-                        className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40"
-                      >
+                      <Button size="xs" disabled={importing || !importInput.trim()} onClick={() => void runTrackerImport(importInput)}>
                         {importing ? "Mengimpor…" : "Impor"}
-                      </button>
+                      </Button>
                       <button
                         type="button"
                         onClick={() => {
@@ -329,7 +325,7 @@ export function NewTaskChat({
                   {pipeline && (
                     <div className="flex items-center gap-2 border-b border-line bg-accent-soft/60 px-4 py-1.5 text-xs text-accent-ink">
                       <span className="font-medium">Alur tahapan:</span>
-                      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs">
                         {formatPipelineChain(pipeline.steps)}
                       </span>
                       <button
@@ -341,15 +337,6 @@ export function NewTaskChat({
                         ✕
                       </button>
                     </div>
-                  )}
-                  {selected?.usesBrowser && (
-                    <UrlStrip
-                      value={targetUrl}
-                      onChange={(value) => {
-                        setTouchedTarget(true);
-                        setTargetUrl(value);
-                      }}
-                    />
                   )}
                 </>
               ) : undefined
@@ -374,12 +361,7 @@ export function NewTaskChat({
                   ariaLabel="Project tugas"
                   title={project ? `Bot membaca konteks & memori ${project.name} dan bekerja di ${project.workspaceDir}` : undefined}
                   searchPlaceholder="Cari project…"
-                  trigger={
-                    <>
-                      <FolderIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span className="max-w-[12rem] truncate">{project?.name ?? "Pilih project…"}</span>
-                    </>
-                  }
+                  trigger={<span className="max-w-[11rem] truncate">{project?.name ?? "Pilih project…"}</span>}
                 />
                 {isCodeRole && (
                   <button
@@ -390,32 +372,22 @@ export function NewTaskChat({
                       setUseWorktree((v) => !v);
                     }}
                     title="Isolasi perubahan di branch & folder git worktree terpisah agar dapat berjalan paralel"
-                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
-                      useWorktree
-                        ? "border-accent/50 bg-accent-soft text-accent-ink"
-                        : "border-transparent text-muted hover:bg-hover hover:text-ink"
+                    className={`inline-flex h-8 items-center rounded-full px-2.5 text-[13px] transition-colors ${
+                      useWorktree ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-hover hover:text-ink"
                     }`}
                   >
-                    <span className="font-mono text-[10.5px]">wt</span>
-                    <span>{useWorktree ? "Worktree aktif" : "Worktree"}</span>
+                    {useWorktree ? "Worktree aktif" : "Worktree"}
                   </button>
                 )}
-                <button
-                  type="button"
-                  aria-pressed={importOpen}
-                  onClick={() => {
-                    setImportOpen((v) => !v);
-                    setImportError(undefined);
-                  }}
-                  title="Impor konteks dari tautan GitHub PR/Issue atau key tugas Promag"
-                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
-                    importOpen
-                      ? "border-accent/50 bg-accent-soft text-accent-ink"
-                      : "border-transparent text-muted hover:bg-hover hover:text-ink"
-                  }`}
-                >
-                  <span>Impor PR/Issue</span>
-                </button>
+                {selected?.usesBrowser && (
+                  <UrlChip
+                    value={targetUrl}
+                    onChange={(value) => {
+                      setTouchedTarget(true);
+                      setTargetUrl(value);
+                    }}
+                  />
+                )}
               </>
             }
             toolbarRight={<ModelChip roles={roles} choice={choice} />}
@@ -423,7 +395,7 @@ export function NewTaskChat({
             canSubmit={canSubmit}
             sending={sending}
             onSend={() => void send()}
-            placeholder={`Apa yang harus dikerjakan ${selected?.title ?? "bot"}?`}
+            placeholder="Jelaskan tugasnya…"
             sendLabel="Buat tugas"
             sendTitle={
               !choice.engineReady
@@ -431,6 +403,20 @@ export function NewTaskChat({
                 : !projectId
                   ? "Pilih project dulu"
                   : "Buat tugas dan langsung jalankan"
+            }
+            footerRight={
+              <button
+                type="button"
+                aria-pressed={importOpen}
+                onClick={() => {
+                  setImportOpen((v) => !v);
+                  setImportError(undefined);
+                }}
+                title="Impor konteks dari tautan GitHub PR/Issue atau key tugas Promag"
+                className={`rounded transition-colors hover:text-ink ${importOpen ? "text-accent-ink" : ""}`}
+              >
+                Impor dari PR atau issue
+              </button>
             }
             hint={
               sending ? (
@@ -444,6 +430,29 @@ export function NewTaskChat({
             }
           />
         </div>
+        {/* Hanya untuk kotak yang masih kosong, supaya contoh tidak menimpa tulisan Anda. Tempatnya tetap agar kotak chat tidak bergeser. */}
+        {examples.length > 0 && (
+          <div
+            role="group"
+            aria-label="Contoh tugas"
+            className={`mt-6 flex flex-wrap justify-center gap-2 ${text.trim() || sending ? "invisible" : ""}`}
+          >
+            {examples.map((example) => (
+              <button
+                key={example.label}
+                type="button"
+                onClick={() => {
+                  choice.setRole(example.role);
+                  onText(example.text);
+                  input.current?.focus();
+                }}
+                className="rounded-full border border-line-strong px-3 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
+              >
+                {example.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
