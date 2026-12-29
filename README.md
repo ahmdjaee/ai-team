@@ -510,6 +510,35 @@ Kalau server tidak bisa dihubungi, hook menolak.
 - `agy` memperbarui dirinya sendiri. Kalau perilakunya berubah, mulai pemeriksaan dari status di Pengaturan dan
   `bun run check:acp`.
 
+## Mesin OpenCode
+
+Mesin ketiga untuk **tugas bot**, di samping Claude dan Gemini. Kurator memori, panel Tanya, dan pemberi judul tetap memakai Claude atau Gemini. Butuh OpenCode CLI 2.x terpasang (`opencode` di `PATH`, atau `OPENCODE_BIN`).
+
+**Akun.** Pengaturan → Akun AI → OpenCode → **Tambah akun**:
+
+- **Model gratis OpenCode**: tanpa login, langsung bisa dipakai.
+- **Akun OpenCode (Go / Zen)** atau **ChatGPT (OpenAI)**: login dengan kode. App menampilkan kode dan halaman loginnya, lalu menunggu sampai login selesai.
+- Kunci API belum bisa diisi dari app, karena CLI-nya hanya menerima kunci lewat terminal interaktif.
+
+Semua data OpenCode milik app (login, sesi, config) ada di `data/accounts/opencode/`, terpisah dari `opencode` di terminal dan dari layanan latarnya. Kredensial penyedia dari shell (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, dan sejenisnya) dibuang dari proses OpenCode milik app. **Keluar** menghapus folder itu, termasuk riwayat sesi OpenCode; tugas berikutnya memulai sesi baru.
+
+**Pagar.** Aturannya sama dengan mesin Gemini, lewat jalur yang berbeda:
+
+- Config OpenCode milik app ditulis ulang setiap sesi: semua tool wajib bertanya, dan subagen, skill, tool `question`, pembuatan gambar, serta Code Mode ditolak di sumbernya.
+- Setiap permintaan izin dinilai `decideTool` yang sama dengan mesin Gemini: pagar perintah, folder terlindung, aturan per bot, dan mode (Auto, Minta approval, Hanya baca). Kartu persetujuan muncul seperti biasa.
+- AI Team hanya menjawab "sekali ini" atau "tolak". "Selalu izinkan" tidak pernah dipilih.
+- Kalau sebuah tool ditolak, OpenCode menghentikan giliran tanpa memberi tahu alasannya ke model. AI Team langsung mengirim alasannya sebagai pesan lanjutan di giliran yang sama, paling banyak empat kali berturut-turut.
+- Pencarian (`grep`, `glob`, `list`) ditolak di folder yang memuat folder terlindung, karena hasilnya tidak bisa disaring per berkas.
+
+**Batasan.**
+
+- Mesin ini tidak dijalankan di workspace yang punya `opencode.json`, `opencode.jsonc`, atau `.opencode/`. Config OpenCode di dalam project lebih kuat daripada config app dan bisa mengizinkan tool tanpa ditanya. Agen juga tidak boleh membuat berkas itu.
+- Persona bot dikirim sebagai pembuka pesan pertama setiap proses mulai, karena OpenCode tidak punya system prompt per sesi lewat ACP.
+- Biaya dan kuota OpenCode tidak terbaca, jadi tidak ada di Analitik maupun di kartu pemakaian akun.
+- `OPENCODE_TRACE=<berkas>` mencatat JSON-RPC mentah untuk diagnosis. Isinya memuat percakapan, jadi jangan dinyalakan permanen.
+
+Uji: `bun run check:opencode` (pengenal tool, keputusan izin, akun, dan runner melawan agen tiruan, tanpa model).
+
 ## Konfigurasi (`.env`)
 
 | Variabel | Arti |

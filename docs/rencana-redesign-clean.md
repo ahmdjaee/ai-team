@@ -143,6 +143,14 @@ Uji baru: `scripts/check-markdown-editor.ts`. Bolak-balik Markdown â†’ editor â†
 
 Dikerjakan di `feat/engines-opencode-codex`, di worktree terpisah (`/var/www/ai-team-engines`) dengan `node_modules` sendiri. Alasannya: layanan live menjalankan kode server dari checkout utama, jadi kode mesin yang belum jadi tidak boleh ada di sana. Urutan: OpenCode dulu, lalu Codex.
 
+#### Status (30 Des 2026)
+
+- **OpenCode: selesai di branch ini**, untuk tugas bot. Yang ada: id mesin dan penyedia, akun terisolasi, dialog tambah akun, runner lewat `AcpTaskRunner` dengan dialek per mesin, pagar izin, dan `check:opencode` (80 butir).
+- **Sudah diuji dengan CLI asli dan model gratis**, di folder data sementara: membaca berkas, kartu persetujuan untuk perintah shell, penolakan baca folder terlindung beserta pesan lanjutannya, dan satu tugas penuh lewat app di sandbox (port 4333).
+- **Belum diuji:** login kode perangkat sampai selesai (butuh pemilik login), sesi yang dilanjutkan setelah proses mati, dan pemakaian lama dengan banyak tool.
+- **Menyimpang dari desain:** dialog akun tidak punya isian kunci API, karena CLI hanya menerima kunci di terminal interaktif. Gantinya login kode perangkat.
+- **Codex: belum dikerjakan.** OpenCode sendiri punya login ChatGPT (`openai`, metode `chatgpt-headless`), jadi langganan ChatGPT mungkin sudah bisa dipakai lewat mesin OpenCode tanpa runner Codex terpisah. Ini perlu diputuskan pemilik sebelum runner `codex app-server` dibuat.
+
 #### Fakta yang sudah diperiksa di laptop ini (30 Des 2026)
 
 OpenCode 2.6.7:
