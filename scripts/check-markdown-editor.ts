@@ -1,0 +1,103 @@
+/**
+ * Uji mesin editor Markdown tanpa browser: bolak-balik Markdown ⇄ dokumen, pengaman isi, pemetaan `?view=`, dan menu `/`.
+ * Deterministik: bun run check:markdown-editor
+ */
+import { BLOCK_ITEMS, filterBlocks, lineCount, nextBlockIndex } from "../web/lib/markdown-blocks.ts";
+import { editorViewOf } from "../web/lib/editor-view.ts";
+import { isRichSafe, parseMarkdown, serializeMarkdown } from "../web/lib/markdown-doc.ts";
+
+let failed = 0;
+function expect(name: string, actual: unknown, wanted: unknown): void {
+  const ok = JSON.stringify(actual) === JSON.stringify(wanted);
+  if (!ok) failed += 1;
+  console.log(`${ok ? "ok  " : "GAGAL"} ${name}${ok ? "" : ` — dapat ${JSON.stringify(actual)}, harusnya ${JSON.stringify(wanted)}`}`);
+}
+const rewrite = (markdown: string): string => serializeMarkdown(parseMarkdown(markdown));
+
+// 1. Bolak-balik: teks yang sudah rapi harus kembali persis sama.
+const exact: Record<string, string> = {
+  "judul dan paragraf": "# Judul\n\nParagraf dengan **tebal**, *miring*, `kode`, dan [tautan](https://contoh.id).\n",
+  "daftar bersarang": "- satu\n- dua\n  - anak\n  - anak dua\n- tiga\n",
+  "daftar bernomor": "1. pertama\n2. kedua\n",
+  "daftar centang": "- [ ] belum\n- [x] sudah\n",
+  "blok kode dengan baris kosong": "```ts\nconst a = 1;\n\nconsole.log(a);\n```\n",
+  kutipan: "> kutipan\n> baris dua\n",
+  "garis pemisah": "atas\n\n---\n\nbawah\n",
+  "ganti baris dalam paragraf": "baris satu\nbaris dua\n",
+  "ganti baris paksa": "baris satu  \nbaris dua\n",
+  "tabel rapi": "| A   | B   |\n| --- | --- |\n| 1   | 2   |\n",
+};
+for (const [name, markdown] of Object.entries(exact)) expect(`bolak-balik: ${name}`, rewrite(markdown), markdown);
+
+// 2. Teks biasa tidak boleh diberi escape. Berkas ini dibaca bot dan server sebagai teks mentah.
+expect("garis bawah di nama berkas dibiarkan", rewrite("lihat nama_berkas_x.ts dan cart_total\n"), "lihat nama_berkas_x.ts dan cart_total\n");
+expect("bintang dan kurung sudut biasa dibiarkan", rewrite("harga 5 * 3 = 15, lalu a < b, skor > 0\n"), "harga 5 * 3 = 15, lalu a < b, skor > 0\n");
+expect(
+  "baris catatan tim milik kurator tetap diawali '- ['",
+  rewrite("## Catatan tim\n\n- [2026-12-29] (T-147) Validasi alamat hanya di sisi klien.\n"),
+  "## Catatan tim\n\n- [2026-12-29] (T-147) Validasi alamat hanya di sisi klien.\n",
+);
+expect("komentar HTML dibiarkan", rewrite("<!-- penanda -->\n\nisi\n"), "<!-- penanda -->\n\nisi\n");
+expect("alamat polos tidak dijadikan [teks](alamat)", rewrite("buka https://stg.contoh.id/login_page sekarang\n"), "buka https://stg.contoh.id/login_page sekarang\n");
+expect("alamat email polos dibiarkan", rewrite("akun: qa_user@contoh.id / rahasia123\n"), "akun: qa_user@contoh.id / rahasia123\n");
+expect("tautan berteks tetap ditulis lengkap", rewrite("[panduan](https://contoh.id/a_b)\n"), "[panduan](https://contoh.id/a_b)\n");
+expect("escape yang memang perlu dipertahankan", rewrite("tulis \\*bukan miring\\* di sini\n"), "tulis \\*bukan miring\\* di sini\n");
+
+// 3. Perapian yang boleh terjadi saat ditulis ulang.
+expect("baris kosong ditambahkan setelah judul", rewrite("## Lingkungan\n- staging\n"), "## Lingkungan\n\n- staging\n");
+expect("tanda butir disamakan", rewrite("* satu\n* dua\n"), "- satu\n- dua\n");
+expect("kolom tabel dirapikan", rewrite("| A | B |\n| --- | --- |\n| 1 | 2 |\n"), "| A   | B   |\n| --- | --- |\n| 1   | 2   |\n");
+expect("baris kosong di awal dan akhir dibuang", rewrite("\n\nisi\n\n\n"), "isi\n");
+expect("dokumen kosong tetap kosong", rewrite("  \n"), "");
+
+// 4. Pengaman isi: dokumen yang isinya akan berubah hanya dibuka di Raw.
+const safe = ["", "# Judul\n\n- a\n- b\n", "## Lingkungan\n- staging\n", "* satu\n* dua\n", "ini _miring_ dan __tebal__\n", "| A | B |\n| --- | --- |\n| 1 | 2 |\n", "- satu\n    - anak\n", "baris\r\nbaris\r\n", "teks\n\n\n"];
+expect("dokumen yang aman disunting di Editor", safe.filter((markdown) => !isRichSafe(markdown)), []);
+const unsafe = {
+  gambar: "![alt](a.png)\n",
+  "entitas HTML": "a &lt; b &amp; c\n",
+  "judul bergaris bawah": "Judul\n=====\n\nisi\n",
+  "nomor yang tidak urut": "1. a\n1. b\n",
+  "coret satu tilde": "~satu~\n",
+};
+expect(
+  "dokumen yang hanya boleh dibuka di Raw",
+  Object.entries(unsafe).filter(([, markdown]) => isRichSafe(markdown)).map(([name]) => name),
+  [],
+);
+
+// 5. Dokumen hasil editor: teks yang diketik apa adanya harus terbaca kembali sebagai teks.
+const typed = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+const textOf = (markdown: string): unknown => parseMarkdown(markdown).content?.[0]?.content;
+for (const text of ["*bukan miring*", "[bukan](tautan)", "nama_berkas dan _garis_", "`bukan kode`", "a < b > c"]) {
+  expect(`ketikan "${text}" tetap teks biasa`, textOf(serializeMarkdown(typed(text))), [{ type: "text", text }]);
+}
+
+// 6. Pemetaan ?view= (nilai lama tetap dikenali).
+expect(
+  "view dari alamat",
+  [null, "editor", "raw", "write", "preview", "lain"].map((value) => editorViewOf(value)),
+  ["editor", "editor", "raw", "raw", "editor", "editor"],
+);
+
+// 7. Menu "/".
+expect("tanpa ketikan: semua blok, urut", filterBlocks("").map((item) => item.id), BLOCK_ITEMS.map((item) => item.id));
+expect("mencari label", filterBlocks("tab").map((item) => item.id), ["table"]);
+expect("mencari kata lain", filterBlocks("todo").map((item) => item.id), ["taskList"]);
+expect("awalan lebih dulu daripada yang hanya memuat", filterBlocks("ju").map((item) => item.id), ["heading1", "heading2", "heading3"]);
+expect("daftar: tiga jenis", filterBlocks("daftar").map((item) => item.id), ["bulletList", "orderedList", "taskList"]);
+expect("huruf besar dan spasi diabaikan", filterBlocks("Blok K").map((item) => item.id), ["codeBlock"]);
+expect("tidak ada yang cocok", filterBlocks("zzz"), []);
+expect("id blok unik", new Set(BLOCK_ITEMS.map((item) => item.id)).size, BLOCK_ITEMS.length);
+expect("panah bawah berputar", [nextBlockIndex(0, 3, "ArrowDown"), nextBlockIndex(2, 3, "ArrowDown")], [1, 0]);
+expect("panah atas berputar", [nextBlockIndex(0, 3, "ArrowUp"), nextBlockIndex(1, 3, "ArrowUp")], [2, 0]);
+expect("menu kosong tidak memilih apa pun", nextBlockIndex(0, 0, "ArrowDown"), 0);
+
+// 8. Nomor baris mode Raw.
+expect("jumlah baris", [lineCount(""), lineCount("a"), lineCount("a\nb"), lineCount("a\n")], [1, 1, 2, 2]);
+
+if (failed > 0) {
+  console.error(`\n${failed} pengujian gagal.`);
+  process.exit(1);
+}
+console.log("Semua pengujian editor Markdown lulus.");

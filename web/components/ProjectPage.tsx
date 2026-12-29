@@ -16,7 +16,7 @@ import { TASK_FILTER_KEYS, projectTaskRows, readTaskFilter, taskFilterOptions } 
 import { roleToneOf } from "../lib/role-presentation.ts";
 import type { ProjectPageTab } from "../lib/task-header.ts";
 import { Button, buttonClass } from "./Button.tsx";
-import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
+import { MarkdownEditor, editorViewOf, type EditorView } from "./MarkdownEditor.tsx";
 import { PageHeader } from "./PageHeader.tsx";
 import { PlaybooksSection } from "./PlaybooksSection.tsx";
 import { ProjectDbSection } from "./ProjectDbSection.tsx";
@@ -297,15 +297,6 @@ function Tasks({
 }
 
 /** Kerangka tab Konteks dan Memori: catatan redup di atas, editor mengisi sisa tinggi. */
-function EditorFrame({ note, children }: { note: string; children: ReactNode }) {
-  return (
-    <div className="mx-auto flex h-full max-w-[720px] flex-col">
-      <p className="mb-4 shrink-0 text-xs leading-5 text-faint">{note}</p>
-      <div className="min-h-0 flex-1">{children}</div>
-    </div>
-  );
-}
-
 export function ProjectPage({
   projectId,
   projects,
@@ -324,8 +315,7 @@ export function ProjectPage({
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const tab = resolveProjectTab(search.get("tab"));
   // Mode baca/tulis dipakai bersama kedua editor, jadi berpindah tab tidak mengubahnya.
-  const viewFromUrl = search.get("view");
-  const view: EditorView = isEditorView(viewFromUrl) ? viewFromUrl : "write";
+  const view = editorViewOf(search.get("view"));
 
   const currentProject = useRef(projectId);
   currentProject.current = projectId;
@@ -461,26 +451,26 @@ export function ProjectPage({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           {tab === "context" && (
-            <EditorFrame note="Ditulis Anda. Semua bot di project ini membacanya di setiap tugas, sebelum instruksi tugas.">
-              <MarkdownEditor
-                value={detail.context}
-                view={view}
-                onView={setView}
-                note=""
-                onSave={async (text) => (await api.saveProjectContext(project.id, text)).text}
-              />
-            </EditorFrame>
+            <MarkdownEditor
+              key="context"
+              ariaLabel="Konteks project"
+              value={detail.context}
+              view={view}
+              onView={setView}
+              note="Ditulis Anda. Semua bot di project ini membacanya di setiap tugas, sebelum instruksi tugas."
+              onSave={async (text) => (await api.saveProjectContext(project.id, text)).text}
+            />
           )}
           {tab === "memory" && (
-            <EditorFrame note="Ikut dibaca setiap tugas di project ini. Bagian Catatan tim dirapikan otomatis oleh kurator dari catatan remember bot; bagian lain milik Anda.">
-              <MarkdownEditor
-                value={detail.memory}
-                view={view}
-                onView={setView}
-                note=""
-                onSave={async (text) => (await api.saveProjectMemory(project.id, text)).text}
-              />
-            </EditorFrame>
+            <MarkdownEditor
+              key="memory"
+              ariaLabel="Memori project"
+              value={detail.memory}
+              view={view}
+              onView={setView}
+              note="Ikut dibaca setiap tugas di project ini. Bagian Catatan tim dirapikan otomatis oleh kurator dari catatan remember bot; bagian lain milik Anda."
+              onSave={async (text) => (await api.saveProjectMemory(project.id, text)).text}
+            />
           )}
           {tab === "tasks" && (
             <Tasks

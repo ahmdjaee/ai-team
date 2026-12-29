@@ -280,6 +280,34 @@ body {
 .markdown > .contents:first-child > :first-child { margin-top: 0; }
 .markdown > .contents:last-child > :last-child { margin-bottom: 0; }
 
+/* Editor Markdown (TipTap, web/components/markdown/RichEditor.tsx). Tipografinya ikut .markdown di atas; di sini hanya
+   hal yang khas penyuntingan: placeholder, daftar centang, tabel yang bisa diisi, dan ukuran judul sesuai desain. */
+.md-editor { @apply text-[15px] text-ink outline-none; min-height: 14rem; overflow-wrap: anywhere; }
+.md-box .md-editor { min-height: 7.5rem; }
+.md-editor > :first-child { margin-top: 0; }
+.md-editor > :last-child { margin-bottom: 0; }
+.md-editor h1 { @apply text-xl; }
+.md-editor h2 { @apply text-base; }
+.md-editor h3 { @apply text-[15px]; }
+.md-editor li > p { @apply my-0; }
+.md-editor blockquote { @apply not-italic; }
+.md-editor blockquote > p { @apply text-muted; }
+.md-editor pre { white-space: pre; }
+.md-editor a { @apply cursor-text; }
+.md-editor p.is-empty::before { content: attr(data-placeholder); @apply pointer-events-none float-left h-0 text-faint; }
+.md-editor ul[data-type="taskList"] { @apply list-none pl-0; }
+.md-editor ul[data-type="taskList"] > li { @apply flex items-start gap-2.5; }
+.md-editor ul[data-type="taskList"] > li > label { @apply mt-[5px] shrink-0 select-none; }
+.md-editor ul[data-type="taskList"] > li > div { @apply min-w-0 flex-1; }
+.md-editor ul[data-type="taskList"] > li[data-checked="true"] > div > p { @apply text-muted line-through; }
+.md-editor input[type="checkbox"] { @apply block size-4 cursor-pointer; accent-color: var(--accent); }
+.md-editor .tableWrapper { @apply my-4 overflow-x-auto; }
+.md-editor table { @apply my-0 table-fixed; }
+.md-editor th, .md-editor td { @apply relative border border-line px-2 py-1.5; min-width: 4rem; }
+.md-editor th { @apply bg-sunken; }
+.md-editor th > p, .md-editor td > p { @apply my-0; }
+.md-editor .selectedCell { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
 /* Thread sudah dipaginasi per 300 event di useTaskThread; hindari `content-visibility: auto` pada grup
    turn besar karena tinggi taksiran 48px vs tinggi asli ribuan piksel membuat scrollbar melompat saat digulir naik. */
 

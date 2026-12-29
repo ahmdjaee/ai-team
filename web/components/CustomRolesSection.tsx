@@ -23,8 +23,10 @@ import {
   TEXT_BUTTON,
 } from "../lib/settings-ui.ts";
 import { Button } from "./Button.tsx";
+import { MarkdownEditor, type EditorView } from "./MarkdownEditor.tsx";
 import { Select } from "./Select.tsx";
 import { Switch } from "./Switch.tsx";
+import { TabToolsProvider } from "./TabTools.tsx";
 
 const CAPABILITY_OPTIONS: Array<{ value: RoleCapability; label: string; description: string }> = [
   {
@@ -121,6 +123,8 @@ export function CustomRolesSection({
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [overrideRole, setOverrideRole] = useState<RoleId>(roles[0]?.id ?? "qa");
   const [overrideDraft, setOverrideDraft] = useState("");
+  const [overrideView, setOverrideView] = useState<EditorView>("editor");
+  const [overrideTools, setOverrideTools] = useState<HTMLDivElement | null>(null);
   const [savingOverride, setSavingOverride] = useState(false);
   const [overrideNote, setOverrideNote] = useState<string>();
   const [overrideError, setOverrideError] = useState<string>();
@@ -512,32 +516,43 @@ export function CustomRolesSection({
           Ditambahkan ke prompt bot yang dipilih di semua project. Aturan khusus satu project diatur di Hub Project → Setelan.
         </p>
 
-        <div className="mt-3 w-60 max-w-full">
-          <Select
-            value={overrideRole}
-            onChange={onSelectOverrideRole}
-            ariaLabel="Pilih bot untuk aturan prompt global"
-            size="lg"
-            className="w-full"
-            options={roles.map((r) => ({
-              value: r.id,
-              label: `${r.title}${overrides[r.id]?.trim() ? " •" : ""}`,
-              description: r.blurb,
-            }))}
-          />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="w-60 max-w-full">
+            <Select
+              value={overrideRole}
+              onChange={onSelectOverrideRole}
+              ariaLabel="Pilih bot untuk aturan prompt global"
+              size="lg"
+              className="w-full"
+              options={roles.map((r) => ({
+                value: r.id,
+                label: `${r.title}${overrides[r.id]?.trim() ? " •" : ""}`,
+                description: r.blurb,
+              }))}
+            />
+          </div>
+          {/* Saklar Editor | Raw milik editor di bawah muncul di sini. */}
+          <div ref={setOverrideTools} className="flex shrink-0 items-center gap-2" />
         </div>
 
-        <textarea
-          rows={6}
-          aria-label="Aturan tambahan untuk bot terpilih"
-          value={overrideDraft}
-          onChange={(e) => {
-            setOverrideDraft(e.target.value);
-            setOverrideNote(undefined);
-          }}
-          placeholder="Contoh: Selalu tulis penjelasan ringkas dalam Bahasa Indonesia, dan sertakan langkah verifikasi manual bila relevan."
-          className={`mt-3 ${TEXTAREA}`}
-        />
+        <div className="mt-3">
+          <TabToolsProvider target={overrideTools}>
+            <MarkdownEditor
+              // Ganti bot: editor dipasang ulang dengan aturan bot itu.
+              key={overrideRole}
+              variant="box"
+              ariaLabel="Aturan tambahan untuk bot terpilih"
+              value={overrideDraft}
+              view={overrideView}
+              onView={setOverrideView}
+              onDraft={(next) => {
+                setOverrideDraft(next);
+                setOverrideNote(undefined);
+              }}
+              placeholder="Contoh: Selalu tulis penjelasan ringkas dalam Bahasa Indonesia. Ketik / untuk menyisipkan blok."
+            />
+          </TabToolsProvider>
+        </div>
 
         {overrideError && <p className={`mt-3 ${ERROR_NOTE}`}>{overrideError}</p>}
         {overrideNote && <p className={`mt-3 ${SUCCESS_NOTE}`}>{overrideNote}</p>}
