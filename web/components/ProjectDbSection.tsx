@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type DbEngine, type ProjectDbView, type RoleId, type RoleInfo } from "../api.ts";
+import { FIELD_INPUT_MONO, FIELD_LABEL, FORM_NOTE, FORM_SECTION, FORM_TITLE, SWITCH_ROW, noticeClass } from "../lib/project-form.ts";
 import { Button } from "./Button.tsx";
 import { Select } from "./Select.tsx";
 import { Switch } from "./Switch.tsx";
@@ -124,54 +125,50 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
   };
 
   return (
-    <section data-project-db-section className="mt-8 border-t border-line pt-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Database Read-Only MCP</h3>
-          <p className="mt-1 text-xs text-faint">
-            Izinkan bot memverifikasi state data staging/lokal via tool <code className="font-mono text-muted">mcp__db__*</code>{" "}
-            (<code className="font-mono">list_tables</code>, <code className="font-mono">describe_table</code>,{" "}
-            <code className="font-mono">sample_rows</code>, <code className="font-mono">query</code>). Semua mutasi SQL ditolak
-            otomatis dan kolom sensitif disamarkan.
+    <section data-project-db-section className={FORM_SECTION}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className={FORM_TITLE}>Database Read-Only MCP</h3>
+          <p className={FORM_NOTE}>
+            Bot memeriksa data staging atau lokal lewat <code className="font-mono text-xs">mcp__db__*</code>; semua mutasi
+            SQL ditolak otomatis dan kolom sensitif disamarkan.
           </p>
         </div>
         {saved && (
-          <div className="flex items-center gap-2 text-xs">
-            <span className={`rounded px-2 py-0.5 font-medium ${saved.enabled ? "bg-tag-green text-tag-green-ink" : "bg-hover text-muted"}`}>
-              {saved.enabled ? "Aktif" : "Nonaktif"}
-            </span>
-          </div>
+          <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${saved.enabled ? "bg-tag-green text-tag-green-ink" : "bg-hover text-muted"}`}>
+            {saved.enabled ? "Aktif" : "Nonaktif"}
+          </span>
         )}
       </div>
 
-      <div className="mt-3 space-y-3 rounded-lg border border-line bg-panel p-4 text-xs">
-        <div className="flex items-center justify-between gap-3">
-          <label htmlFor="project-db-enabled" className="cursor-pointer">
-            <span className="block font-medium text-ink">Aktifkan akses DB read-only untuk tugas project ini</span>
+      <div className="mt-4 space-y-5">
+        <div className={SWITCH_ROW}>
+          <label htmlFor="project-db-enabled" className="min-w-0 flex-1 cursor-pointer">
+            <span className={FIELD_LABEL}>Aktifkan akses DB read-only untuk tugas project ini</span>
             {saved?.hasDsn && (
-              <span className="mt-0.5 block font-mono text-[11px] text-faint">Tersimpan: {saved.maskedDsn}</span>
+              <span className="mt-0.5 block break-all font-mono text-xs text-faint">Tersimpan: {saved.maskedDsn}</span>
             )}
           </label>
           <Switch id="project-db-enabled" checked={enabled} disabled={saving} onChange={setEnabled} />
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
-            <span className="block text-muted">Engine database</span>
-            <div className="mt-1">
+            <span className={FIELD_LABEL}>Engine database</span>
+            <div className="mt-1.5">
               <Select
                 value={engine}
                 onChange={(val) => setEngine(val as DbEngine)}
                 ariaLabel="Engine database"
-                size="sm"
+                size="lg"
                 className="w-full"
                 options={ENGINE_OPTIONS}
               />
             </div>
           </div>
           <label className="block sm:col-span-2">
-            <span className="text-muted">
-              Connection string (DSN) {saved?.hasDsn ? "— kosongkan untuk mempertahankan DSN lama" : ""}
+            <span className={FIELD_LABEL}>
+              Connection string (DSN) {saved?.hasDsn && <span className="font-normal text-faint">— kosongkan untuk mempertahankan DSN lama</span>}
             </span>
             <input
               type="password"
@@ -180,13 +177,13 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
               value={dsn}
               onChange={(e) => setDsn(e.target.value)}
               placeholder={saved?.hasDsn ? saved.maskedDsn : DSN_PLACEHOLDER[engine]}
-              className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+              className={FIELD_INPUT_MONO}
             />
           </label>
         </div>
 
         <div>
-          <span className="block text-muted">Bot yang diizinkan memakai DB MCP</span>
+          <span className={FIELD_LABEL}>Bot yang diizinkan memakai DB MCP</span>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {roles.map((role) => {
               const active = allowedRoles.includes(role.id);
@@ -196,7 +193,7 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggleRole(role.id)}
-                  className={`rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                     active
                       ? "border-accent/60 bg-accent-soft text-accent-ink"
                       : "border-line bg-page text-muted hover:border-line-strong hover:text-ink"
@@ -209,20 +206,20 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
+        <div className="grid grid-cols-2 gap-4 sm:max-w-sm">
           <label className="block">
-            <span className="text-muted">Batas baris (10–500)</span>
+            <span className={FIELD_LABEL}>Batas baris (10–500)</span>
             <input
               type="number"
               min={10}
               max={500}
               value={maxRows}
               onChange={(e) => setMaxRows(Number(e.target.value) || 100)}
-              className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+              className={FIELD_INPUT_MONO}
             />
           </label>
           <label className="block">
-            <span className="text-muted">Timeout query (ms)</span>
+            <span className={FIELD_LABEL}>Timeout query (ms)</span>
             <input
               type="number"
               min={1000}
@@ -230,18 +227,17 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
               step={1000}
               value={timeoutMs}
               onChange={(e) => setTimeoutMs(Number(e.target.value) || 10_000)}
-              className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+              className={FIELD_INPUT_MONO}
             />
           </label>
         </div>
 
-        {error && <p className="rounded-md bg-tag-red px-2.5 py-1.5 text-xs text-tag-red-ink">{error}</p>}
-        {testResult && <p className="rounded-md bg-tag-green px-2.5 py-1.5 text-xs text-tag-green-ink">{testResult}</p>}
+        {error && <p className={noticeClass("err")}>{error}</p>}
+        {testResult && <p className={noticeClass("ok")}>{testResult}</p>}
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            size="xs"
             disabled={saving || (!saved?.hasDsn && !dsn.trim()) || allowedRoles.length === 0}
             onClick={() => void handleSave()}
           >
@@ -249,7 +245,6 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
           </Button>
           <Button
             type="button"
-            size="xs"
             variant="secondary"
             disabled={testing || (!saved?.hasDsn && !dsn.trim())}
             onClick={() => void handleTest()}

@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { api, type BrowserSessionMeta, type LiveState } from "../api.ts";
 import { liveStreamUrl, playLiveCanvas } from "../lib/live-canvas.ts";
 import { requestControl, sendInput, subscribe } from "../realtime.ts";
+import { FIELD_HELP, FIELD_INPUT_MONO, FIELD_LABEL, noticeClass } from "../lib/project-form.ts";
 import { Button } from "./Button.tsx";
 import { LiveControl } from "./LiveControl.tsx";
 import { normalizeTakeoverUrl } from "./LiveView.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 /**
  * Dialog browser interaktif untuk login manual (SSO, 2FA, captcha, multi-peran) lalu menyimpan
  * cookie & localStorage sebagai profil sesi project.
+ *
+ * Sengaja lebih lebar dari dialog lain (480 px): halaman login tampil dan dikendalikan di dalamnya, dan
+ * pada 480 px teksnya tidak terbaca.
  */
 export function SessionCaptureDialog({
   projectId,
@@ -174,61 +179,67 @@ export function SessionCaptureDialog({
     >
       <div
         onClick={(event) => event.stopPropagation()}
-        className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line-strong bg-page shadow-2xl"
+        className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-2xl"
       >
-        <header className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-tag-green-ink" aria-hidden="true" />
-            <h3 className="text-[13px] font-semibold text-ink">
+        <header className="flex items-start justify-between gap-3 px-6 pb-3 pt-5">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-semibold text-ink">
               {initialProfile ? `Perbarui sesi “${initialProfile}”` : "Login & simpan profil sesi"}
             </h3>
+            <p className="mt-1 text-[13px] leading-5 text-muted">
+              Login di layar di bawah, lalu simpan agar bot QA &amp; UI/UX bisa langsung memakainya.
+            </p>
           </div>
-          <span className="hidden text-faint md:inline">
-            · Login di layar di bawah, lalu simpan agar bot QA & UI/UX bisa langsung memakainya.
-          </span>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Tutup dialog login sesi"
-            className="ml-auto rounded-md px-2 py-1 text-muted hover:bg-hover hover:text-ink"
-          >
-            ✕
-          </button>
+          <Tooltip label="Tutup">
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Tutup dialog login sesi"
+              className="-mr-1.5 grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="h-3 w-3">
+                <path d="m2 2 8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </Tooltip>
         </header>
 
         {/* Bilah navigasi browser */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-panel/60 px-4 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-6 pb-3 text-xs">
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              disabled={!captureId || !controlling}
-              onClick={() => captureId && sendInput(captureId, { t: "nav", action: "back" })}
-              title="Kembali"
-              aria-label="Kembali"
-              className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover disabled:opacity-40"
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              disabled={!captureId || !controlling}
-              onClick={() => captureId && sendInput(captureId, { t: "nav", action: "forward" })}
-              title="Maju"
-              aria-label="Maju"
-              className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover disabled:opacity-40"
-            >
-              →
-            </button>
-            <button
-              type="button"
-              disabled={!captureId || !controlling}
-              onClick={() => captureId && sendInput(captureId, { t: "nav", action: "reload" })}
-              title="Muat ulang"
-              aria-label="Muat ulang"
-              className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover disabled:opacity-40"
-            >
-              ↻
-            </button>
+            <Tooltip label="Kembali">
+              <button
+                type="button"
+                disabled={!captureId || !controlling}
+                onClick={() => captureId && sendInput(captureId, { t: "nav", action: "back" })}
+                aria-label="Kembali"
+                className="grid h-7 w-7 place-items-center rounded-md text-muted hover:text-ink hover:bg-hover disabled:opacity-40"
+              >
+                ←
+              </button>
+            </Tooltip>
+            <Tooltip label="Maju">
+              <button
+                type="button"
+                disabled={!captureId || !controlling}
+                onClick={() => captureId && sendInput(captureId, { t: "nav", action: "forward" })}
+                aria-label="Maju"
+                className="grid h-7 w-7 place-items-center rounded-md text-muted hover:text-ink hover:bg-hover disabled:opacity-40"
+              >
+                →
+              </button>
+            </Tooltip>
+            <Tooltip label="Muat ulang">
+              <button
+                type="button"
+                disabled={!captureId || !controlling}
+                onClick={() => captureId && sendInput(captureId, { t: "nav", action: "reload" })}
+                aria-label="Muat ulang"
+                className="grid h-7 w-7 place-items-center rounded-md text-muted hover:text-ink hover:bg-hover disabled:opacity-40"
+              >
+                ↻
+              </button>
+            </Tooltip>
           </div>
           <form onSubmit={submitUrl} className="flex min-w-[14rem] flex-1 items-center gap-1.5">
             <input
@@ -239,7 +250,7 @@ export function SessionCaptureDialog({
               onBlur={() => setUrlFocused(false)}
               placeholder="https://staging.contoh.id/login"
               aria-label="URL halaman login"
-              className="h-7 min-w-0 flex-1 rounded-md border border-line bg-page px-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
+              className="h-7 min-w-0 flex-1 rounded-md border border-line-strong bg-page px-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
             />
             <Button type="submit" variant="secondary" size="xs" disabled={!captureId || !controlling}>
               Buka
@@ -248,7 +259,7 @@ export function SessionCaptureDialog({
         </div>
 
         {error && (
-          <p className="border-b border-line bg-tag-red px-4 py-2 text-xs text-tag-red-ink">{error}</p>
+          <p className={`mx-6 my-3 ${noticeClass("err")}`}>{error}</p>
         )}
 
         {/* Layar browser interaktif */}
@@ -281,29 +292,29 @@ export function SessionCaptureDialog({
         {/* Footer: nama profil & simpan */}
         <form
           onSubmit={(event) => void handleSave(event)}
-          className="flex flex-wrap items-center gap-2.5 border-t border-line bg-panel px-4 py-3 text-xs"
+          className="flex flex-wrap items-end gap-4 border-t border-line px-6 py-4"
         >
-          <label className="flex items-center gap-2">
-            <span className="text-muted">Nama profil</span>
-            <input
-              type="text"
-              value={profileName}
-              onChange={(event) => setProfileName(event.target.value)}
-              placeholder="mis. admin, staff, sso"
-              maxLength={40}
-              disabled={saving}
-              spellCheck={false}
-              className="h-8 w-44 rounded-md border border-line bg-page px-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
-            />
-          </label>
-          <span className="hidden text-[11px] text-faint sm:inline">
-            Cookie &amp; localStorage disimpan lokal (chmod 0600); bot tidak pernah bisa membaca nilainya.
-          </span>
+          <div className="min-w-0 flex-1 basis-64">
+            <label className="block max-w-72">
+              <span className={FIELD_LABEL}>Nama profil</span>
+              <input
+                type="text"
+                value={profileName}
+                onChange={(event) => setProfileName(event.target.value)}
+                placeholder="mis. admin, staff, sso"
+                maxLength={40}
+                disabled={saving}
+                spellCheck={false}
+                className={FIELD_INPUT_MONO}
+              />
+            </label>
+            <p className={FIELD_HELP}>Cookie &amp; localStorage disimpan lokal (chmod 0600); bot tidak pernah bisa membaca nilainya.</p>
+          </div>
           <div className="ml-auto flex items-center gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={handleClose} disabled={saving}>
+            <Button type="button" variant="secondary" onClick={handleClose} disabled={saving}>
               Batal
             </Button>
-            <Button type="submit" size="sm" disabled={!captureId || !profileName.trim() || saving}>
+            <Button type="submit" disabled={!captureId || !profileName.trim() || saving}>
               {saving ? "Menyimpan…" : "Simpan sesi"}
             </Button>
           </div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type BrowserSessionMeta, type ProjectInfo } from "../api.ts";
+import { FORM_NOTE, FORM_SECTION, FORM_TITLE, noticeClass } from "../lib/project-form.ts";
 import { formatRelativeAge } from "../lib/sidebar.ts";
 import { Button } from "./Button.tsx";
 import { SessionCaptureDialog } from "./SessionCaptureDialog.tsx";
@@ -67,13 +68,12 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
   };
 
   return (
-    <section data-project-sessions className="mt-8 border-t border-line pt-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Profil sesi browser</h3>
-          <p className="mt-1 text-xs text-faint">
-            Sesi login (cookie &amp; localStorage) yang dipakai ulang bot QA &amp; UI/UX lintas tugas tanpa login ulang.
-            Disimpan terpisah di disk (0600) dan tidak bisa dibaca langsung oleh agen.
+    <section data-project-sessions className={FORM_SECTION}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className={FORM_TITLE}>Profil sesi browser</h3>
+          <p className={FORM_NOTE}>
+            Login tersimpan supaya bot QA &amp; UI/UX tidak perlu login ulang; isinya tidak bisa dibaca langsung oleh bot.
           </p>
         </div>
         <Button
@@ -90,23 +90,23 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
       </div>
 
       {notice && (
-        <p className="mt-3 rounded-lg border border-line bg-tag-green px-3 py-2 text-xs text-tag-green-ink">{notice}</p>
+        <p className={`mt-3 ${noticeClass("ok")}`}>{notice}</p>
       )}
       {error && (
-        <p className="mt-3 rounded-lg border border-line bg-tag-red px-3 py-2 text-xs text-tag-red-ink">{error}</p>
+        <p className={`mt-3 ${noticeClass("err")}`}>{error}</p>
       )}
 
-      <div className="mt-3">
+      <div className="mt-4">
         {!sessions ? (
           <p className="text-xs text-faint">Memuat profil sesi…</p>
         ) : sessions.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-line bg-panel/60 px-4 py-5 text-xs text-muted">
+          <div className="border-y border-line py-3 text-[13px] leading-5 text-muted">
             Belum ada profil sesi tersimpan untuk project ini. Klik{" "}
             <span className="font-medium text-ink">+ Login &amp; simpan sesi</span> untuk login manual (termasuk SSO/2FA)
             lalu menyimpannya sebagai profil.
           </div>
         ) : (
-          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+          <div className="divide-y divide-line border-y border-line">
             {sessions.map((session) => {
               const expiry = expirySummary(session);
               const isConfirming = confirmDelete === session.name;
@@ -115,11 +115,11 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
                 <div
                   key={session.name}
                   data-session-row={session.name}
-                  className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-xs"
+                  className="flex flex-wrap items-center gap-3 py-3 text-xs"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[12.5px] font-semibold text-ink">{session.name}</span>
+                      <span className="font-mono text-[13px] font-medium text-ink">{session.name}</span>
                       <span className="text-faint">
                         {session.cookies} cookie · {session.origins} origin
                       </span>
@@ -128,7 +128,7 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
                       </span>
                       {expiry && (
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                             expiry.tone === "warn" ? "bg-tag-yellow text-tag-yellow-ink" : "bg-hover text-muted"
                           }`}
                         >
@@ -171,14 +171,14 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
                             setNotice(undefined);
                             setCapture({ url: session.url || project.targetUrl, profile: session.name });
                           }}
-                          className="rounded-md border border-line bg-page px-2.5 py-1 text-xs text-ink hover:bg-hover"
+                          className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
                         >
                           Perbarui login
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(session.name)}
-                          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-tag-red-ink"
+                          className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-tag-red-ink"
                         >
                           Hapus
                         </button>

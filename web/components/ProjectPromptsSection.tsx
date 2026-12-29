@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type RoleId, type RoleInfo } from "../api.ts";
+import { FIELD_LABEL, FIELD_TEXTAREA, FORM_NOTE, FORM_SECTION, FORM_TITLE, noticeClass } from "../lib/project-form.ts";
 import { Button } from "./Button.tsx";
 import { Select } from "./Select.tsx";
 
@@ -59,19 +60,15 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
   const activeRoles = roles.filter((r) => Boolean(overrides[r.id]?.trim()));
 
   return (
-    <section data-project-prompts-section className="mt-8 border-t border-line pt-6">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Aturan tambahan prompt per bot</h3>
-          <p className="mt-1 text-xs text-faint">
-            Instruksi khusus project yang ditempel ke system prompt bot tertentu (mis. konvensi framework, larangan menyentuh
-            tabel tertentu, atau format pengujian khusus) tanpa mengubah kode server.
-          </p>
-        </div>
-      </div>
+    <section data-project-prompts-section className={FORM_SECTION}>
+      <h3 className={FORM_TITLE}>Aturan tambahan prompt per bot</h3>
+      <p className={FORM_NOTE}>
+        Instruksi khusus project yang ditempel ke system prompt satu bot, mis. konvensi framework atau tabel yang tidak
+        boleh disentuh.
+      </p>
 
       {activeRoles.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-faint">Aktif di:</span>
           {activeRoles.map((r) => (
             <button
@@ -88,15 +85,15 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
         </div>
       )}
 
-      <div className="mt-3 space-y-3 rounded-lg border border-line bg-panel p-4 text-xs">
+      <div className="mt-4 space-y-5">
         <div className="max-w-xs">
-          <span className="block text-muted">Pilih bot</span>
-          <div className="mt-1">
+          <span className={FIELD_LABEL}>Pilih bot</span>
+          <div className="mt-1.5">
             <Select
               value={selectedRole}
               onChange={onChangeRole}
               ariaLabel="Bot untuk aturan tambahan prompt"
-              size="sm"
+              size="lg"
               className="w-full"
               options={roles.map((r) => ({
                 value: r.id,
@@ -108,7 +105,7 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
         </div>
 
         <label className="block">
-          <span className="text-muted">Aturan tambahan untuk {roles.find((r) => r.id === selectedRole)?.title ?? selectedRole}</span>
+          <span className={FIELD_LABEL}>Aturan tambahan untuk {roles.find((r) => r.id === selectedRole)?.title ?? selectedRole}</span>
           <textarea
             rows={4}
             value={draft}
@@ -117,15 +114,15 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
               setSavedNote(undefined);
             }}
             placeholder="Contoh: Selalu jalankan `php artisan test --filter=...` sebelum menutup tugas. Hindari mengubah migrasi lama."
-            className="mt-1 w-full resize-y rounded-md border border-line bg-page px-2.5 py-2 text-xs leading-relaxed text-ink outline-none focus:border-accent"
+            className={FIELD_TEXTAREA}
           />
         </label>
 
-        {error && <p className="rounded-md bg-tag-red px-2.5 py-1.5 text-xs text-tag-red-ink">{error}</p>}
-        {savedNote && <p className="rounded-md bg-tag-green px-2.5 py-1.5 text-xs text-tag-green-ink">{savedNote}</p>}
+        {error && <p className={noticeClass("err")}>{error}</p>}
+        {savedNote && <p className={noticeClass("ok")}>{savedNote}</p>}
 
-        <div className="flex items-center gap-2">
-          <Button type="button" size="xs" disabled={saving || !dirty} onClick={() => void save(draft)}>
+        <div className="flex items-center gap-3">
+          <Button type="button" disabled={saving || !dirty} onClick={() => void save(draft)}>
             {saving ? "Menyimpan…" : "Simpan aturan"}
           </Button>
           {Boolean(overrides[selectedRole]?.trim()) && (
