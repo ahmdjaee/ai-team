@@ -37,7 +37,7 @@ export function PageHeader({
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         {breadcrumb && (
           <>
-            <span className="min-w-0 max-w-48 shrink-[2] truncate text-[13px] text-muted">{breadcrumb}</span>
+            <span className="max-w-40 shrink-0 truncate text-[13px] text-muted">{breadcrumb}</span>
             <span aria-hidden="true" className="shrink-0 text-[13px] text-faint">
               /
             </span>

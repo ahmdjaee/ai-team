@@ -200,7 +200,7 @@ export function ProjectReport({
   const verdict = reportVerdict(report.state);
   const section = resolveReportSection(search);
   const setSection = (next: ReportSection): void => setSearch(withReportSection(search, next), { replace: true });
-  const { blocking, retest, open: openCount } = summaryFindings(active);
+  const { blocking, retest } = summaryFindings(active);
   const perArea = areaRows(active);
   const exports = projectExportItems({
     report: api.projectReportMarkdownUrl(projectId),
@@ -242,11 +242,22 @@ export function ProjectReport({
           ariaLabel="Bagian report"
           options={[
             { value: "summary", label: "Ringkasan" },
-            { value: "findings", label: "Temuan", count: openCount },
+            { value: "findings", label: "Temuan", count: active.length },
           ]}
           value={section}
           onChange={setSection}
         />
+        {section === "findings" && (
+          <Segmented
+            ariaLabel="Tampilan register"
+            options={[
+              { value: "board", label: "Papan" },
+              { value: "list", label: "Daftar" },
+            ]}
+            value={board ? "board" : "list"}
+            onChange={(next) => setBoard(next === "board")}
+          />
+        )}
         <Button
           size="xs"
           variant="ghost"
@@ -414,22 +425,7 @@ export function ProjectReport({
         </div>
       ) : (
         /* ---------- register ---------- */
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-baseline gap-2 text-base font-semibold text-ink">
-              Register temuan
-              <span className="text-xs font-normal tabular-nums text-faint">{active.length}</span>
-            </h2>
-            <Segmented
-              ariaLabel="Tampilan register"
-              options={[
-                { value: "board", label: "Papan" },
-                { value: "list", label: "Daftar" },
-              ]}
-              value={board ? "board" : "list"}
-              onChange={(next) => setBoard(next === "board")}
-            />
-          </div>
+        <section aria-label="Register temuan" className="space-y-3">
           {board ? (
             <FindingBoard findings={active} projectId={projectId} areas={areas} search={search} onChanged={() => void load()}
               renderDetail={(item, status, close) => (
