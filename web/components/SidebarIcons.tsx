@@ -34,10 +34,31 @@ export function SearchIcon({ className = "h-3 w-3" }: { className?: string }) {
   );
 }
 
-export function DoubleLeftIcon({ className = "h-3 w-3" }: { className?: string }) {
+/** Bingkai dengan kolom kiri: lipat atau buka panel sidebar. */
+export function PanelLeftIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <Svg className={className}>
-      <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </Svg>
+  );
+}
+
+/** Kertas dan pensil: tugas baru. */
+export function ComposeIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+      <path d="M18.4 3.6a2 2 0 0 1 2.9 2.9L12.5 15.2 9 16l.8-3.5z" />
+    </Svg>
+  );
+}
+
+/** Tiga garis mengecil: saring daftar. */
+export function FilterIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M3 6h18M7 12h10M10.5 18h3" />
     </Svg>
   );
 }
@@ -124,8 +145,9 @@ export function FolderPlusIcon({ className = "h-3.5 w-3.5" }: { className?: stri
 export function SettingsIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <Svg className={className}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      <path d="M3 8h9M18 8h3M3 16h3M12 16h9" />
+      <circle cx="15" cy="8" r="2.8" />
+      <circle cx="9" cy="16" r="2.8" />
     </Svg>
   );
 }

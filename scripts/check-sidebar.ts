@@ -1,4 +1,4 @@
-/** Uji logika sidebar Opsi D (resize, grup prioritas, saringan, pencarian palette). Deterministik: bun run check:sidebar */
+/** Uji logika sidebar (rel ikon, pil project, resize, grup prioritas, saringan, pencarian palette). Deterministik: bun run check:sidebar */
 import { workTargets } from "../web/lib/finding-actions.ts";
 import type { ProjectInfo, TaskListItem, TaskStatus } from "../web/api.ts";
 import {
@@ -14,12 +14,20 @@ import {
   sortSidebarTasks,
   isTaskUnread,
   markTaskSeen,
+  newTaskTooltip,
+  projectPills,
   pruneTaskSeen,
+  railLabel,
+  railLayout,
+  railTooltip,
   resolveHubProject,
   resolveStatusFilter,
   searchPalette,
   taskMetaEmphasis,
+  taskRowMarker,
   taskStatusSummary,
+  type RailItem,
+  type RailState,
 } from "../web/lib/sidebar.ts";
 
 let failed = 0;
@@ -203,6 +211,79 @@ expect("markTaskSeen ulang tanpa perubahan mengembalikan referensi sama", markTa
 const repliedAgain = { ...freshTask, updatedAt: "2026-12-09T10:10:00Z" };
 expect("balasan baru setelah dibuka memunculkan dot lagi", isTaskUnread(repliedAgain, seen1), true);
 expect("pruneTaskSeen menghapus ID yang sudah tidak ada", Object.keys(pruneTaskSeen(seen1, new Set(["T-101"])).byId), []);
+
+// 11. Isi rel ikon
+expect("rel saat terbuka: tanpa Tugas baru", railLayout(false), {
+  top: [["toggle"], ["new-project"], ["search", "inbox", "active", "memory"]],
+  bottom: ["analytics", "settings", "theme"],
+});
+expect("rel saat terlipat: Tugas baru tepat di bawah Project baru", railLayout(true), {
+  top: [["toggle"], ["new-project", "new-task"], ["search", "inbox", "active", "memory"]],
+  bottom: ["analytics", "settings", "theme"],
+});
+
+// 12. Tooltip dan nama aksesibel rel
+const rail: RailState = {
+  collapsed: false,
+  inboxUnreadCount: 3,
+  activeCount: 2,
+  slots: { inUse: 2, max: 5, runners: 0, workspaceBusy: false },
+  themeLabel: "Ikut sistem",
+};
+const quiet: RailState = { ...rail, inboxUnreadCount: 0, activeCount: 0, slots: { inUse: 0, max: 5, runners: 0, workspaceBusy: false } };
+expect("tooltip Kotak Masuk dengan jumlah", railTooltip("inbox", rail), "Kotak Masuk · 3 belum dibaca");
+expect("tooltip Kotak Masuk tanpa yang belum dibaca", railTooltip("inbox", quiet), "Kotak Masuk");
+expect("tooltip Sedang berjalan memuat bot dan slot", railTooltip("active", rail), "Sedang berjalan · 2 bot aktif · 2 dari 5 slot");
+expect("tooltip Sedang berjalan saat sepi", railTooltip("active", quiet), "Sedang berjalan · tidak ada bot aktif · 0 dari 5 slot");
+expect("tooltip Sedang berjalan sebelum data slot datang", railTooltip("active", { ...rail, slots: undefined }), "Sedang berjalan · 2 bot aktif");
+expect("tooltip Sedang berjalan saat workspace terkunci",
+  railTooltip("active", { ...rail, slots: { inUse: 2, max: 5, runners: 0, workspaceBusy: true } }),
+  "Sedang berjalan · 2 bot aktif · 2 dari 5 slot · workspace terkunci");
+expect("tooltip lipat", railTooltip("toggle", rail), "Lipat sidebar · Ctrl+B");
+expect("tooltip buka", railTooltip("toggle", { ...rail, collapsed: true }), "Buka sidebar · Ctrl+B");
+expect("tooltip cari menyebut Ctrl+P", railTooltip("search", rail), "Cari tugas dan perintah · Ctrl+P");
+expect("tooltip tema", railTooltip("theme", rail), "Tema · ikut sistem");
+expect("tooltip Tugas baru menyebut project", newTaskTooltip("Toko Online"), "Tugas baru di Toko Online");
+expect("tooltip Tugas baru saat Semua project", newTaskTooltip(undefined), "Tugas baru");
+expect("tooltip Tugas baru di rel sama dengan di panel", railTooltip("new-task", { ...rail, projectName: "Toko Online" }), "Tugas baru di Toko Online");
+expect("tooltip Tugas baru terkunci menjelaskan alasannya",
+  railTooltip("new-task", { ...rail, projectName: "Toko Online", newTaskBlocked: "Tambahkan akun dulu" }), "Tambahkan akun dulu");
+const railItems = (collapsed: boolean): RailItem[] => [...railLayout(collapsed).top.flat(), ...railLayout(collapsed).bottom];
+expect("nama aksesibel rel saat terbuka", railItems(false).map((item) => railLabel(item, rail)), [
+  "Lipat sidebar", "Buat project baru", "Buka pencarian cepat", "Kotak Masuk (3 belum dibaca)",
+  "Sedang Berjalan (2 aktif)", "Memori Global", "Analitik dan Biaya", "Pengaturan", "Tema: Ikut sistem",
+]);
+expect("nama aksesibel saat terlipat dan sepi",
+  (["toggle", "new-task", "inbox", "active"] as const).map((item) => railLabel(item, { ...quiet, collapsed: true })),
+  ["Buka sidebar (Ctrl+B)", "Tugas baru", "Kotak Masuk", "Sedang Berjalan"]);
+
+// 13. Tujuan pil Hub dan Memori project
+expect("pil project terpilih membawa saringan", projectPills(projects[1], "/tasks/T-1", "project=portal&role=qa&doc=x"), {
+  hub: { to: "/projects/portal?project=portal&role=qa", active: false },
+  memory: { to: "/projects/portal?project=portal&role=qa&tab=memory", active: false },
+});
+expect("pil saat Semua project mengikuti project tugas yang terbuka",
+  projectPills(resolveHubProject(projects, "", "portal"), "/tasks/T-089", ""), {
+    hub: { to: "/projects/portal", active: false },
+    memory: { to: "/projects/portal?tab=memory", active: false },
+  });
+expect("pil saat Semua project tanpa tugas terbuka memakai project pertama",
+  projectPills(resolveHubProject(projects, "", undefined), "/inbox", "")?.memory.to, "/projects/ews?tab=memory");
+expect("tanpa project tidak ada pil", projectPills(undefined, "/inbox", ""), undefined);
+const activePills = (pathname: string, search: string) => {
+  const pills = projectPills(projects[0], pathname, search);
+  return [pills?.hub.active, pills?.memory.active];
+};
+expect("Hub menyala di halaman project", activePills("/projects/ews", "tab=recap"), [true, false]);
+expect("Memori project menyala di tab memori", activePills("/projects/ews", "tab=memory"), [false, true]);
+expect("kedua pil padam di halaman project lain", activePills("/projects/portal", "tab=memory"), [false, false]);
+
+// 14. Titik penanda baris tugas
+expect("waiting menang atas belum dibuka", taskRowMarker(makeTask("T-1", "waiting"), true)?.kind, "attention");
+expect("belum dibuka", taskRowMarker(makeTask("T-1", "done"), true)?.kind, "unread");
+expect("gagal belum dibuka", taskRowMarker(makeTask("T-1", "failed"), true)?.kind, "failed");
+expect("sedang berjalan", taskRowMarker(makeTask("T-1", "running"), false)?.kind, "running");
+expect("sudah dibaca tanpa penanda", taskRowMarker(makeTask("T-1", "done"), false), undefined);
 
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);

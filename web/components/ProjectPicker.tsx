@@ -1,74 +1,49 @@
-import type { ReactNode } from "react";
 import type { ProjectInfo } from "../api.ts";
-import { Combobox, type ComboOption } from "./Combobox.tsx";
-import { FolderIcon, PlusIcon } from "./SidebarIcons.tsx";
+import { Select } from "./Select.tsx";
+
+const projectName = (project: ProjectInfo) => (project.archived ? `${project.name} (arsip)` : project.name);
 
 /**
- * Baris konteks project 1 baris seragam: `[ 📁 Project ▾ ] [ Bot ▾ ] [ + ]`.
+ * Pemilih project yang tampil sebagai judul panel: `Select` tanpa kotak, isinya hanya daftar project.
+ * Project baru dibuat dari rel; mencari project lewat palet (Ctrl+P).
  * Pilihannya disimpan di alamat (`?project=…`) oleh pemanggil, jadi tahan refresh.
  */
 export function ProjectPicker({
   projects,
   value,
+  workspaceDir,
   onChange,
-  onCreateProject,
-  onNewTask,
-  newTaskBlocked,
-  botFilter,
 }: {
   projects: ProjectInfo[];
   value: string;
+  /** Folder kerja yang berlaku, tampil saat pemilih disorot. */
+  workspaceDir: string;
   onChange: (projectId: string) => void;
-  onCreateProject: () => void;
-  onNewTask: () => void;
-  newTaskBlocked?: string;
-  /** Pemilih saringan bot sejajar di samping project. */
-  botFilter?: ReactNode;
 }) {
   const active = projects.find((project) => project.id === value);
-
-  const options: ComboOption[] = [
-    { value: "", label: "Semua project", hint: `${projects.length} project`, badge: undefined },
-    ...projects.map((project) => ({
-      value: project.id,
-      label: project.archived ? `${project.name} (arsip)` : project.name,
-      hint: project.workspaceDir,
-      badge: String(project.taskCount),
-    })),
-  ];
-
   return (
-    <div data-project-picker className="flex shrink-0 items-center gap-1.5 px-2.5 pt-2.5 pb-1.5">
-      <Combobox
-        compact
-        className="min-w-0 flex-1"
+    <div data-project-picker className="flex min-w-0 flex-1">
+      <Select
+        muted
         value={value}
-        options={options}
         onChange={onChange}
         ariaLabel="Pilih project"
-        searchPlaceholder="Cari project…"
-        emptyText="Tidak ada project yang cocok."
-        action={{ label: "+ Project baru…", onSelect: onCreateProject }}
+        title={workspaceDir || undefined}
         trigger={
-          <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            <FolderIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate font-medium text-ink">
-              {active ? (active.archived ? `${active.name} (arsip)` : active.name) : "Semua project"}
-            </span>
+          <span className="min-w-0 truncate text-sm font-semibold text-ink">
+            {active ? projectName(active) : "Semua project"}
           </span>
         }
+        className="max-w-full !border-transparent !bg-transparent !px-2 !shadow-none hover:!bg-hover/60 focus-visible:!border-line-strong"
+        options={[
+          { value: "", label: "Semua project", description: `${projects.length} project` },
+          ...projects.map((project) => ({
+            value: project.id,
+            label: projectName(project),
+            description: `${project.taskCount} tugas · ${project.workspaceDir}`,
+          })),
+        ]}
       />
-      {botFilter}
-      <button
-        type="button"
-        onClick={onNewTask}
-        disabled={Boolean(newTaskBlocked)}
-        title={newTaskBlocked ?? "Tugas baru"}
-        aria-label="Tugas baru"
-        className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-ink/90 transition-colors hover:border-line-strong hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-      >
-        <PlusIcon className="h-3.5 w-3.5" />
-      </button>
     </div>
   );
 }
