@@ -14,6 +14,7 @@ import {
 } from "../api.ts";
 import { renderMarkdown } from "../markdown.ts";
 import { taskPath } from "../lib/paths.ts";
+import { Button } from "./Button.tsx";
 
 /** Tiap peran memakai kosakatanya sendiri (LULUS / SELESAI / BERHASIL), jadi warnanya ikut nada. */
 const TONE_STYLE: Record<RecapTone, string> = {
@@ -68,7 +69,7 @@ function stamp(iso: string): string {
   });
 }
 
-const BOX = "rounded-lg border border-line bg-panel p-3 text-sm text-muted";
+const BOX = "py-2 text-sm text-muted";
 
 /** Baris tertutup memuat teks mentah: tanda tebal dan backtick dibuang supaya tidak terbaca sebagai simbol. */
 function preview(text: string): string {
@@ -101,7 +102,7 @@ function FindingList({ findings }: { findings: RecapFinding[] }) {
  */
 function DeletedRow({ entry, expanded, onToggle }: { entry: DeletedRecapEntry; expanded: boolean; onToggle: () => void }) {
   return (
-    <div data-recap-deleted={entry.taskId} className="rounded-lg border border-dashed border-line bg-panel px-3 py-2">
+    <div data-recap-deleted={entry.taskId} className="border-b border-dashed border-line py-2">
       <button
         type="button"
         aria-expanded={expanded}
@@ -126,7 +127,7 @@ function DeletedRow({ entry, expanded, onToggle }: { entry: DeletedRecapEntry; e
       </button>
 
       {expanded && (
-        <div className="mt-2 space-y-3 border-t border-line pt-2">
+        <div className="mt-2 space-y-3 pb-2 pl-5">
           <p className="text-xs text-faint">{entry.title}</p>
           <FindingList findings={entry.findings} />
           {entry.summary && <p className="whitespace-pre-wrap break-words text-sm text-muted">{entry.summary}</p>}
@@ -216,10 +217,10 @@ export function ProjectRecap({ projectId, search }: { projectId: string; search:
   const changed = entries.filter(changedSinceSync).length;
 
   return (
-    <div className="space-y-2">
+    <div>
       <div
         data-recap-bar
-        className="flex flex-wrap items-start gap-3 rounded-lg border border-line bg-panel px-3 py-2"
+        className="flex flex-wrap items-start gap-3 border-b border-line pb-3"
       >
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm text-ink">
@@ -249,15 +250,16 @@ export function ProjectRecap({ projectId, search }: { projectId: string; search:
             {changed > 0 ? ` · ${changed} berubah sejak Sync terakhir` : ""}
           </p>
         </div>
-        <button
+        <Button
+          size="xs"
+          variant="secondary"
           onClick={() => load(true)}
           disabled={busy}
           title="Baca ulang semua laporan dari disk"
-          className="shrink-0 rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover disabled:opacity-40"
         >
           {busy ? "Sync…" : "Sync"}
           {changed > 0 ? ` (${changed})` : ""}
-        </button>
+        </Button>
       </div>
 
       {entries.length === 0 && recap.deleted.length === 0 && (
@@ -274,7 +276,7 @@ export function ProjectRecap({ projectId, search }: { projectId: string; search:
           <div
             key={entry.taskId}
             data-recap-row={entry.taskId}
-            className="rounded-lg border border-line bg-panel px-3 py-2"
+            className="border-b border-line py-2"
           >
             <div className="flex items-center gap-2">
               <button
@@ -312,14 +314,14 @@ export function ProjectRecap({ projectId, search }: { projectId: string; search:
               </button>
               <Link
                 to={taskPath(entry.taskId, entry.source === "report" ? "report" : "work", search)}
-                className="shrink-0 rounded border border-line-strong px-2 py-0.5 text-xs text-ink hover:bg-hover"
+                className="shrink-0 px-1 text-xs text-muted hover:text-ink hover:underline"
               >
                 Buka tugas
               </Link>
             </div>
 
             {expanded && (
-              <div className="mt-2 space-y-3 border-t border-line pt-2">
+              <div className="mt-2 space-y-3 pb-2 pl-5">
                 <p className="text-xs text-faint">{entry.title}</p>
 
                 <FindingList findings={entry.findings} />

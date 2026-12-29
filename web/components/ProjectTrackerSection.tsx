@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type ProjectTrackerView } from "../api.ts";
+import { FIELD_INPUT, FIELD_INPUT_MONO, FIELD_LABEL, FORM_NOTE, FORM_SECTION, FORM_TITLE, SWITCH_ROW, noticeClass } from "../lib/project-form.ts";
 import { Button } from "./Button.tsx";
 import { Select } from "./Select.tsx";
 import { Switch } from "./Switch.tsx";
@@ -166,35 +167,35 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
   };
 
   return (
-    <section data-project-tracker-section className="mt-8 border-t border-line pt-6">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Sinkronisasi Issue Tracker</h3>
-      <p className="mt-1 text-xs text-faint">
-        Ekspor temuan Kanban (<code className="font-mono">F-nnn</code>) langsung ke GitHub Issues atau Promag, dan impor
+    <section data-project-tracker-section className={FORM_SECTION}>
+      <h3 className={FORM_TITLE}>Sinkronisasi Issue Tracker</h3>
+      <p className={FORM_NOTE}>
+        Ekspor temuan Kanban (<code className="font-mono text-xs">F-nnn</code>) langsung ke GitHub Issues atau Promag, dan impor
         konteks PR / Issue saat membuat tugas baru.
       </p>
 
-      <div className="mt-3 space-y-4">
+      <div className="mt-4 space-y-8">
         {/* GitHub Issues & PR */}
-        <div className="space-y-3 rounded-lg border border-line bg-panel p-4 text-xs">
-          <div className="flex items-center justify-between gap-3">
-            <label htmlFor="tracker-gh-enabled" className="cursor-pointer">
-              <span className="block font-medium text-ink">GitHub Issues &amp; Pull Requests</span>
-              <span className="mt-0.5 block text-[11px] text-faint">
+        <div className="space-y-5">
+          <div className={SWITCH_ROW}>
+            <label htmlFor="tracker-gh-enabled" className="min-w-0 flex-1 cursor-pointer">
+              <span className={FIELD_LABEL}>GitHub Issues &amp; Pull Requests</span>
+              <span className="mt-0.5 block text-xs text-faint">
                 Bisa memakai <code className="font-mono">gh</code> CLI lokal atau Personal Access Token.
               </span>
             </label>
             <Switch id="tracker-gh-enabled" checked={ghEnabled} disabled={ghBusy} onChange={setGhEnabled} />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="flex items-center justify-between text-muted">
+              <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-ink">
                 <span>Repositori (owner/repo)</span>
                 {detectedRepo && detectedRepo !== ghRepo && (
                   <button
                     type="button"
                     onClick={() => setGhRepo(detectedRepo)}
-                    className="text-[11px] text-accent hover:underline"
+                    className="truncate text-xs font-normal text-accent-ink hover:underline"
                   >
                     Pakai {detectedRepo}
                   </button>
@@ -205,12 +206,12 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                 onChange={(e) => setGhRepo(e.target.value)}
                 placeholder="mis. acme/webapp"
                 spellCheck={false}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                className={FIELD_INPUT_MONO}
               />
             </label>
 
             <label className="block">
-              <span className="text-muted">
+              <span className={FIELD_LABEL}>
                 GitHub Token (opsional){tracker.github?.hasToken ? ` · tersimpan (${tracker.github.tokenHint ?? "••••"})` : ""}
               </span>
               <input
@@ -219,66 +220,64 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                 value={ghToken}
                 onChange={(e) => setGhToken(e.target.value)}
                 placeholder={tracker.github?.hasToken ? "Kosongkan untuk token lama" : "Kosong = pakai gh CLI lokal"}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                className={FIELD_INPUT_MONO}
               />
             </label>
           </div>
 
           <label className="block sm:max-w-sm">
-            <span className="text-muted">Label bawaan (pisahkan koma)</span>
+            <span className={FIELD_LABEL}>Label bawaan (pisahkan koma)</span>
             <input
               value={ghLabels}
               onChange={(e) => setGhLabels(e.target.value)}
               placeholder="ai-team, qa"
-              className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+              className={FIELD_INPUT}
             />
           </label>
 
           {ghStatus && (
             <p
-              className={`rounded-md px-2.5 py-1.5 text-xs ${
-                ghStatus.tone === "ok" ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
-              }`}
+              className={noticeClass(ghStatus.tone)}
             >
               {ghStatus.text}
             </p>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="xs" disabled={ghBusy} onClick={() => void saveGitHub()}>
+            <Button type="button" disabled={ghBusy} onClick={() => void saveGitHub()}>
               {ghBusy ? "Menyimpan…" : "Simpan GitHub"}
             </Button>
-            <Button type="button" size="xs" variant="secondary" disabled={ghBusy || !ghRepo.trim()} onClick={() => void testGitHub()}>
+            <Button type="button" variant="secondary" disabled={ghBusy || !ghRepo.trim()} onClick={() => void testGitHub()}>
               Tes koneksi
             </Button>
           </div>
         </div>
 
         {/* Promag MCP */}
-        <div className="space-y-3 rounded-lg border border-line bg-panel p-4 text-xs">
-          <div className="flex items-center justify-between gap-3">
-            <label htmlFor="tracker-pm-enabled" className="cursor-pointer">
-              <span className="block font-medium text-ink">Promag (MCP Streamable HTTP)</span>
-              <span className="mt-0.5 block text-[11px] text-faint">
+        <div className="space-y-5">
+          <div className={SWITCH_ROW}>
+            <label htmlFor="tracker-pm-enabled" className="min-w-0 flex-1 cursor-pointer">
+              <span className={FIELD_LABEL}>Promag (MCP Streamable HTTP)</span>
+              <span className="mt-0.5 block text-xs text-faint">
                 Kirim temuan sebagai task Promag atau impor task key (mis. <code className="font-mono">WEB-103</code>).
               </span>
             </label>
             <Switch id="tracker-pm-enabled" checked={pmEnabled} disabled={pmBusy} onChange={setPmEnabled} />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="text-muted">URL Endpoint MCP Promag</span>
+              <span className={FIELD_LABEL}>URL Endpoint MCP Promag</span>
               <input
                 value={pmUrl}
                 onChange={(e) => setPmUrl(e.target.value)}
                 placeholder="https://hub.vesperia.id/api/mcp"
                 spellCheck={false}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                className={FIELD_INPUT_MONO}
               />
             </label>
             <label className="block">
-              <span className="text-muted">
+              <span className={FIELD_LABEL}>
                 API Key / Bearer Token{tracker.promag?.hasApiKey ? ` · tersimpan (${tracker.promag.apiKeyHint ?? "••••"})` : ""}
               </span>
               <input
@@ -287,16 +286,16 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                 value={pmKey}
                 onChange={(e) => setPmKey(e.target.value)}
                 placeholder={tracker.promag?.hasApiKey ? "Kosongkan untuk key lama" : "Bearer token Promag"}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                className={FIELD_INPUT_MONO}
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <span className="block text-muted">Project tujuan di Promag</span>
+              <span className={FIELD_LABEL}>Project tujuan di Promag</span>
               {pmProjects.length > 0 ? (
-                <div className="mt-1">
+                <div className="mt-1.5">
                   <Select
                     value={pmProjectId}
                     onChange={(val) => {
@@ -305,7 +304,7 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                       if (found) setPmProjectName(found.name);
                     }}
                     ariaLabel="Project tujuan Promag"
-                    size="sm"
+                    size="lg"
                     className="w-full"
                     options={pmProjects.map((p) => ({
                       value: p.id,
@@ -319,19 +318,19 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                   onChange={(e) => setPmProjectId(e.target.value)}
                   placeholder="Klik “Tes & muat project” atau isi ID project"
                   spellCheck={false}
-                  className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                  className={FIELD_INPUT_MONO}
                 />
               )}
             </div>
 
             <div>
-              <span className="block text-muted">Status awal task</span>
-              <div className="mt-1">
+              <span className={FIELD_LABEL}>Status awal task</span>
+              <div className="mt-1.5">
                 <Select
                   value={pmDefaultStatus}
                   onChange={(val) => setPmDefaultStatus(val as "backlog" | "todo" | "progress")}
                   ariaLabel="Status awal Promag"
-                  size="sm"
+                  size="lg"
                   className="w-full"
                   options={PROMAG_STATUS_OPTIONS}
                 />
@@ -341,19 +340,17 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
 
           {pmStatus && (
             <p
-              className={`rounded-md px-2.5 py-1.5 text-xs ${
-                pmStatus.tone === "ok" ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
-              }`}
+              className={noticeClass(pmStatus.tone)}
             >
               {pmStatus.text}
             </p>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="xs" disabled={pmBusy} onClick={() => void savePromag()}>
+            <Button type="button" disabled={pmBusy} onClick={() => void savePromag()}>
               {pmBusy ? "Menyimpan…" : "Simpan Promag"}
             </Button>
-            <Button type="button" size="xs" variant="secondary" disabled={pmBusy || !pmUrl.trim()} onClick={() => void testPromag()}>
+            <Button type="button" variant="secondary" disabled={pmBusy || !pmUrl.trim()} onClick={() => void testPromag()}>
               Tes &amp; muat project
             </Button>
           </div>
