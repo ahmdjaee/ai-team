@@ -1,11 +1,10 @@
 import type { ProjectInfo } from "../api.ts";
-import { Select } from "./Select.tsx";
-
-const projectName = (project: ProjectInfo) => (project.archived ? `${project.name} (arsip)` : project.name);
+import { projectLabel, projectOptions } from "../lib/sidebar.ts";
+import { Combobox } from "./Combobox.tsx";
 
 /**
- * Pemilih project yang tampil sebagai judul panel: `Select` tanpa kotak, isinya hanya daftar project.
- * Project baru dibuat dari rel; mencari project lewat palet (Ctrl+P).
+ * Pemilih project yang tampil sebagai judul panel: `Combobox` tanpa kotak dengan pencarian nama atau folder kerja.
+ * Isinya hanya daftar project; project baru dibuat dari rel.
  * Pilihannya disimpan di alamat (`?project=…`) oleh pemanggil, jadi tahan refresh.
  */
 export function ProjectPicker({
@@ -23,26 +22,17 @@ export function ProjectPicker({
   const active = projects.find((project) => project.id === value);
   return (
     <div data-project-picker className="flex min-w-0 flex-1">
-      <Select
-        muted
+      <Combobox
+        variant="title"
+        className="min-w-0 max-w-full"
         value={value}
+        options={projectOptions(projects)}
         onChange={onChange}
         ariaLabel="Pilih project"
         title={workspaceDir || undefined}
-        trigger={
-          <span className="min-w-0 truncate text-sm font-semibold text-ink">
-            {active ? projectName(active) : "Semua project"}
-          </span>
-        }
-        className="max-w-full !border-transparent !bg-transparent !px-2 !shadow-none hover:!bg-hover/60 focus-visible:!border-line-strong"
-        options={[
-          { value: "", label: "Semua project", description: `${projects.length} project` },
-          ...projects.map((project) => ({
-            value: project.id,
-            label: projectName(project),
-            description: `${project.taskCount} tugas · ${project.workspaceDir}`,
-          })),
-        ]}
+        searchPlaceholder="Cari project…"
+        emptyText="Tidak ada project yang cocok."
+        trigger={<span className="min-w-0 truncate">{active ? projectLabel(active) : "Semua project"}</span>}
       />
     </div>
   );

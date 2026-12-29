@@ -15,6 +15,7 @@ import {
   isTaskUnread,
   markTaskSeen,
   newTaskTooltip,
+  projectOptions,
   projectPills,
   pruneTaskSeen,
   railLabel,
@@ -284,6 +285,15 @@ expect("belum dibuka", taskRowMarker(makeTask("T-1", "done"), true)?.kind, "unre
 expect("gagal belum dibuka", taskRowMarker(makeTask("T-1", "failed"), true)?.kind, "failed");
 expect("sedang berjalan", taskRowMarker(makeTask("T-1", "running"), false)?.kind, "running");
 expect("sudah dibaca tanpa penanda", taskRowMarker(makeTask("T-1", "done"), false), undefined);
+
+// 15. Isi pemilih project
+expect("pemilih project: Semua project lalu daftar project, tanpa butir Project baru",
+  projectOptions([projects[0]!, { ...projects[1]!, archived: true }]), [
+    { value: "", label: "Semua project", hint: "2 project" },
+    { value: "ews", label: "EWS Staging", hint: "/var/www/ews-app", badge: "5" },
+    { value: "portal", label: "Portal Internal (arsip)", hint: "/var/www/portal-int", badge: "3" },
+  ]);
+expect("pemilih project tanpa project tetap punya Semua project", projectOptions([]).map((o) => o.value), [""]);
 
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);

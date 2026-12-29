@@ -52,8 +52,11 @@ export function Combobox({
   ariaLabel?: string;
   className?: string;
   compact?: boolean;
-  /** chip = pil tanpa garis selebar isinya (toolbar kotak chat); panelnya selebar 18rem. */
-  variant?: "field" | "chip";
+  /**
+   * chip = pil tanpa garis selebar isinya (toolbar kotak chat); panelnya selebar 18rem.
+   * title = judul tebal tanpa kotak (pemilih project di sidebar); panelnya sama dengan chip.
+   */
+  variant?: "field" | "chip" | "title";
   /** Isi tombol pemicu sendiri; bawaannya label pilihan + lencana. */
   trigger?: ReactNode;
   /** above = panel membuka ke atas, untuk pemicu di dekat kaki layar. */
@@ -165,6 +168,8 @@ export function Combobox({
 
   const pad = compact ? "h-[30px] px-2" : "px-3 py-2";
   const chip = variant === "chip";
+  /** Panel 18rem dengan baris lega, dipakai chip dan title. */
+  const roomy = variant !== "field";
 
   return (
     <div ref={root} className={`relative ${className}`}>
@@ -188,7 +193,11 @@ export function Combobox({
             ? `inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1.5 text-left text-[13px] text-muted outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:hover:bg-transparent ${
                 open ? "bg-hover text-ink" : ""
               }`
-            : `flex w-full items-center gap-1.5 rounded-lg border border-line bg-raised ${pad} text-left ${
+            : variant === "title"
+              ? `inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold text-ink outline-none transition-colors hover:bg-hover/60 focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 ${
+                  open ? "bg-hover/60" : ""
+                }`
+              : `flex w-full items-center gap-1.5 rounded-lg border border-line bg-raised ${pad} text-left ${
                 compact ? "text-xs" : "text-sm"
               } text-ink transition-colors hover:border-line-strong disabled:opacity-40`
         }
@@ -211,7 +220,7 @@ export function Combobox({
       {open && (
         <div
           className={`absolute z-30 overflow-hidden rounded-xl border bg-raised shadow-2xl ${
-            chip ? `w-72 max-w-[calc(100vw-1rem)] border-line-strong ${align === "end" ? "right-0" : "left-0"}` : "left-0 right-0 border-line"
+            roomy ? `w-72 max-w-[calc(100vw-1rem)] border-line-strong ${align === "end" ? "right-0" : "left-0"}` : "left-0 right-0 border-line"
           } ${placement === "above" ? "bottom-full mb-1.5" : "mt-1"}`}
         >
           <input
@@ -231,10 +240,10 @@ export function Combobox({
             aria-label={searchPlaceholder}
             placeholder={searchPlaceholder}
             className={`w-full border-b border-line bg-transparent text-ink outline-none placeholder:text-faint ${
-              chip ? "px-3.5 py-2.5 text-[13px]" : "px-3 py-2 text-xs"
+              roomy ? "px-3.5 py-2.5 text-[13px]" : "px-3 py-2 text-xs"
             }`}
           />
-          <div ref={listRef} role="listbox" aria-label={ariaLabel} className={`max-h-64 overflow-y-auto ${chip ? "p-1.5" : "py-1"}`}>
+          <div ref={listRef} role="listbox" aria-label={ariaLabel} className={`max-h-64 overflow-y-auto ${roomy ? "p-1.5" : "py-1"}`}>
             {filtered.length === 0 && !showAction && <p className="px-3 py-2 text-xs text-faint">{emptyText}</p>}
             {filtered.map((option, index) => {
               const isSelected = option.value === value;
@@ -262,7 +271,7 @@ export function Combobox({
                     onMouseEnter={() => option.disabled || setActive(index)}
                     onClick={() => pick(index)}
                     className={
-                      chip
+                      roomy
                         ? `flex w-full cursor-default items-center gap-2 rounded-lg py-1.5 pr-2.5 text-left ${option.group !== undefined ? "pl-7" : "pl-2.5"} ${
                             option.disabled ? "opacity-40" : index === active ? "bg-hover" : ""
                           }`
@@ -271,7 +280,7 @@ export function Combobox({
                           }`
                     }
                   >
-                    {chip ? (
+                    {roomy ? (
                       <>
                         <span className="min-w-0 flex-1">
                           <span className="flex min-w-0 items-baseline gap-1.5">

@@ -70,7 +70,7 @@ export function SidebarPanel({
   const composing = pathname === "/tasks/new";
 
   return (
-    <div data-sidebar-panel className="flex h-full min-w-0 flex-1 flex-col overflow-hidden border-r border-line">
+    <div data-sidebar-panel className="flex h-full min-w-0 flex-1 flex-col border-r border-line">
       <div data-sidebar-topbar className="flex h-14 shrink-0 items-center px-4.5">
         <h1 className="truncate text-[13px] font-semibold tracking-wide text-ink">AI TEAM</h1>
       </div>

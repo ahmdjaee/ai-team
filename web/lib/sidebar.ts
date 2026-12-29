@@ -184,6 +184,23 @@ export function resolveHubProject(
   return projects[0];
 }
 
+export function projectLabel(project: ProjectInfo): string {
+  return project.archived ? `${project.name} (arsip)` : project.name;
+}
+
+/** Isi pemilih project. `hint` ikut dicari, jadi project bisa ditemukan lewat folder kerjanya. */
+export function projectOptions(projects: ProjectInfo[]): Array<{ value: string; label: string; hint: string; badge?: string }> {
+  return [
+    { value: "", label: "Semua project", hint: `${projects.length} project` },
+    ...projects.map((project) => ({
+      value: project.id,
+      label: projectLabel(project),
+      hint: project.workspaceDir,
+      badge: String(project.taskCount),
+    })),
+  ];
+}
+
 /** Tombol di rel ikon: hanya hal global, kecuali `new-task` yang pindah ke sini saat panel dilipat. */
 export type RailItem =
   | "toggle"
