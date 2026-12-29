@@ -1,7 +1,60 @@
 import { useEffect, useState } from "react";
 import type { GuardrailSettings } from "../api.ts";
 import type { SettingsPatch } from "../../server/settings.ts";
+import { LEAD, LINE_LIST } from "../lib/settings-ui.ts";
 import { Button } from "./Button.tsx";
+
+/** Satu setelan: label dan penjelasan di kiri, isian angka beserta satuannya di kanan. */
+function NumberRow({
+  id,
+  label,
+  hint,
+  unit,
+  min,
+  max,
+  step,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  unit: string;
+  min: number;
+  max: number;
+  step: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-6 py-4">
+      <div className="min-w-0 flex-1">
+        <label htmlFor={id} className="block text-sm font-medium text-ink">
+          {label}
+        </label>
+        <p id={`${id}-hint`} className="mt-0.5 text-[13px] leading-5 text-muted">
+          {hint}
+        </p>
+      </div>
+      <div className="flex h-9 w-32 shrink-0 items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 focus-within:border-accent">
+        <input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-describedby={`${id}-hint ${id}-unit`}
+          className="w-full min-w-0 flex-1 bg-transparent text-sm tabular-nums text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        />
+        <span id={`${id}-unit`} className="shrink-0 text-xs text-faint">
+          {unit}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Pengaturan guardrail biaya & langkah per giliran, plus ambang saran fallback kuota langganan.
@@ -47,80 +100,61 @@ export function GuardrailsSection({
   };
 
   return (
-    <section data-guardrails-section className="mt-7">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h3 className="text-xs uppercase tracking-wide text-muted">Guardrail biaya &amp; langkah</h3>
-          <p className="mt-1 text-xs text-faint">
-            Jeda otomatis bila tugas melewati batas biaya atau langkah agar mode Auto tidak berputar tanpa kendali. Isi{" "}
-            <span className="font-mono">0</span> untuk menonaktifkan batas.
-          </p>
-        </div>
-      </div>
+    <section data-guardrails-section>
+      <p className={LEAD}>
+        Tugas dijeda otomatis saat melewati batas biaya atau langkah, supaya mode Auto tidak berputar tanpa kendali. Isi 0
+        untuk menonaktifkan batas.
+      </p>
 
-      <form onSubmit={submit} className="mt-3 overflow-hidden rounded-lg border border-line bg-panel">
-        <div className="grid grid-cols-1 divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
-          <label className="block p-3.5">
-            <span className="block text-xs font-medium text-ink">Batas biaya per tugas (USD)</span>
-            <input
-              type="number"
-              min={0}
-              max={500}
-              step="0.25"
-              value={maxCost}
-              onChange={(e) => setMaxCost(e.target.value)}
-              className="mt-1.5 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
-            />
-            <span className="mt-1 block text-[11px] text-faint">
-              Contoh: 2.50 · tugas dijeda dan minta konfirmasi untuk lanjut.
-            </span>
-          </label>
-
-          <label className="block p-3.5">
-            <span className="block text-xs font-medium text-ink">Batas langkah (turn) per giliran</span>
-            <input
-              type="number"
-              min={0}
-              max={500}
-              step="1"
-              value={maxTurns}
-              onChange={(e) => setMaxTurns(e.target.value)}
-              className="mt-1.5 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
-            />
-            <span className="mt-1 block text-[11px] text-faint">
-              Contoh: 40 · mencegah loop panjang dalam satu giliran agen.
-            </span>
-          </label>
-
-          <label className="block p-3.5">
-            <span className="block text-xs font-medium text-ink">Ambang saran fallback kuota (%)</span>
-            <input
-              type="number"
-              min={50}
-              max={100}
-              step="5"
-              value={quotaWarn}
-              onChange={(e) => setQuotaWarn(e.target.value)}
-              className="mt-1.5 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
-            />
-            <span className="mt-1 block text-[11px] text-faint">
-              Tampilkan saran pindah mesin di chat saat kuota ≥ {parsedWarn}%.
-            </span>
-          </label>
+      <form onSubmit={submit} className="mt-4">
+        <div className={LINE_LIST}>
+          <NumberRow
+            id="guardrail-cost"
+            label="Batas biaya per tugas"
+            hint="Tugas dijeda dan minta konfirmasi untuk lanjut. Contoh: 2.50."
+            unit="USD"
+            min={0}
+            max={500}
+            step="0.25"
+            value={maxCost}
+            onChange={setMaxCost}
+          />
+          <NumberRow
+            id="guardrail-turns"
+            label="Batas langkah per giliran"
+            hint="Mencegah loop panjang dalam satu giliran agen. Contoh: 40."
+            unit="langkah"
+            min={0}
+            max={500}
+            step="1"
+            value={maxTurns}
+            onChange={setMaxTurns}
+          />
+          <NumberRow
+            id="guardrail-quota"
+            label="Ambang saran pindah mesin"
+            hint={`Saran muncul di chat saat kuota langganan ≥ ${parsedWarn}%.`}
+            unit="%"
+            min={50}
+            max={100}
+            step="5"
+            value={quotaWarn}
+            onChange={setQuotaWarn}
+          />
         </div>
 
-        <div className="flex items-center justify-between border-t border-line bg-sunken/40 px-3.5 py-2">
-          <span className="text-[11px] text-faint">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-[13px] text-faint">
             {guardrails.maxTaskCostUsd > 0 || guardrails.maxTurnsPerRun > 0
               ? `Aktif: ${[
                   guardrails.maxTaskCostUsd > 0 ? `maks $${guardrails.maxTaskCostUsd.toFixed(2)}/tugas` : "",
-                  guardrails.maxTurnsPerRun > 0 ? `maks ${guardrails.maxTurnsPerRun} turn/giliran` : "",
+                  guardrails.maxTurnsPerRun > 0 ? `maks ${guardrails.maxTurnsPerRun} langkah/giliran` : "",
                 ]
                   .filter(Boolean)
                   .join(" · ")}`
-              : "Batas biaya & turn saat ini nonaktif."}
+              : "Batas biaya & langkah saat ini nonaktif."}
           </span>
-          <Button type="submit" size="xs" disabled={saving || !dirty}>
+          <Button type="submit" size="sm" disabled={saving || !dirty}>
             {saving ? "Menyimpan…" : "Simpan guardrail"}
           </Button>
         </div>

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type GatewayView } from "../api.ts";
 import { putAccount } from "../accounts.ts";
+import { ERROR_NOTE, FIELD, FIELD_LABEL } from "../lib/settings-ui.ts";
 import { Button } from "./Button.tsx";
+import { AccountDialog } from "./LoginDialog.tsx";
 
 /**
  * Tambah atau ubah gateway Claude: base URL + token API yang kompatibel dengan Anthropic, sama dengan
@@ -49,75 +51,74 @@ export function GatewayDialog({ gateway, onClose }: { gateway?: GatewayView; onC
     if (event.key === "Enter") void submit();
   };
 
-  const input =
-    "w-full rounded-lg border border-line bg-page px-3 py-1.5 font-mono text-sm text-ink outline-none focus:border-accent disabled:opacity-50";
-
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-scrim p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="gateway-title"
-        className="w-full max-w-lg rounded-xl border border-line bg-raised p-5 shadow-2xl"
-      >
-        <h3 id="gateway-title" className="text-sm font-semibold text-ink">
-          {editing ? "Ubah gateway Claude" : "Tambah gateway Claude"}
-        </h3>
-        <p className="mt-1 text-xs text-faint">
-          Isinya sama dengan <code>ANTHROPIC_BASE_URL</code> dan <code>ANTHROPIC_AUTH_TOKEN</code> yang Anda pakai di terminal.
-          Token disimpan di folder akun app, yang tertutup untuk bot.
-        </p>
-
-        <div className="mt-4 space-y-3">
-          <label className="block">
-            <span className="text-xs text-muted">Base URL</span>
-            <input
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-              onKeyDown={onEnter}
-              disabled={busy}
-              placeholder="http://host:port"
-              autoComplete="off"
-              spellCheck={false}
-              autoFocus={!editing}
-              className={`mt-1 ${input}`}
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs text-muted">Token</span>
-            <input
-              type="password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              onKeyDown={onEnter}
-              disabled={busy}
-              placeholder={editing ? `Kosongkan untuk tetap memakai token ${gateway.tokenHint}` : "Tempel token di sini"}
-              autoComplete="new-password"
-              spellCheck={false}
-              autoFocus={editing}
-              className={`mt-1 ${input}`}
-            />
-          </label>
-          {!editing && (
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <input type="checkbox" checked={activate} onChange={(event) => setActivate(event.target.checked)} disabled={busy} />
-              Langsung pakai untuk bot Claude
-            </label>
-          )}
-        </div>
-
-        {error && <p className="mt-3 text-xs text-tag-red-ink">{error}</p>}
-
-        <div className="mt-5 flex items-center gap-2">
-          <span className="mr-auto text-[11px] text-faint">{busy ? "◌ Menguji gateway…" : "Diuji lewat /v1/models, tanpa memakai kuota."}</span>
-          <button onClick={onClose} disabled={busy} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink disabled:opacity-40">
+    <AccountDialog
+      id="gateway-title"
+      title={editing ? "Ubah gateway Claude" : "Tambah gateway Claude"}
+      description={
+        <>
+          Isinya sama dengan <code className="font-mono">ANTHROPIC_BASE_URL</code> dan <code className="font-mono">ANTHROPIC_AUTH_TOKEN</code>{" "}
+          yang Anda pakai di terminal. Token disimpan di folder akun app, yang tertutup untuk bot.
+        </>
+      }
+      onDismiss={onClose}
+      dismissDisabled={busy}
+      status={busy ? "Menguji gateway…" : "Diuji lewat /v1/models, tanpa memakai kuota."}
+      actions={
+        <>
+          <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Batal
-          </button>
-          <Button onClick={() => void submit()} disabled={!ready || busy}>
+          </Button>
+          <Button size="sm" onClick={() => void submit()} disabled={!ready || busy}>
             Simpan & uji
           </Button>
-        </div>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <label className="block">
+          <span className={FIELD_LABEL}>Base URL</span>
+          <input
+            value={baseUrl}
+            onChange={(event) => setBaseUrl(event.target.value)}
+            onKeyDown={onEnter}
+            disabled={busy}
+            placeholder="http://host:port"
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus={!editing}
+            className={`mt-1.5 ${FIELD} font-mono`}
+          />
+        </label>
+        <label className="block">
+          <span className={FIELD_LABEL}>Token</span>
+          <input
+            type="password"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+            onKeyDown={onEnter}
+            disabled={busy}
+            placeholder={editing ? `Kosongkan untuk tetap memakai token ${gateway.tokenHint}` : "Tempel token di sini"}
+            autoComplete="new-password"
+            spellCheck={false}
+            autoFocus={editing}
+            className={`mt-1.5 ${FIELD} font-mono`}
+          />
+        </label>
+        {!editing && (
+          <label className="flex items-center gap-2 text-[13px] text-ink">
+            <input
+              type="checkbox"
+              checked={activate}
+              onChange={(event) => setActivate(event.target.checked)}
+              disabled={busy}
+              className="h-4 w-4 accent-primary"
+            />
+            Langsung pakai untuk bot Claude
+          </label>
+        )}
+        {error && <p className={ERROR_NOTE}>{error}</p>}
       </div>
-    </div>
+    </AccountDialog>
   );
 }

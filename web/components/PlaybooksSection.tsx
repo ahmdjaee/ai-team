@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type PipelineStep, type Playbook, type RoleId, type RoleInfo } from "../api.ts";
+import { ERROR_NOTE, FIELD, FIELD_LABEL, LEAD, LINE_LIST, ROW_ACTIONS, SECTION_TITLE, TEXTAREA, TEXT_BUTTON } from "../lib/settings-ui.ts";
 import { formatPipelineChain } from "../lib/playbooks.ts";
 import { roleShortOf } from "../lib/role-presentation.ts";
 import { Button } from "./Button.tsx";
 import { Select } from "./Select.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 const FALLBACK_ROLE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "", label: "Ikuti bot aktif" },
@@ -40,6 +42,37 @@ const EMPTY_FORM: DraftForm = {
   prompt: "",
   pipeline: [],
 };
+
+/** Satu playbook: slug, judul, rantai operan (atau bot awalnya), dan aksi di kanan. */
+function PlaybookRow({ playbook, children }: { playbook: Playbook; children: ReactNode }) {
+  const chain =
+    playbook.pipeline && playbook.pipeline.length >= 2
+      ? formatPipelineChain(playbook.pipeline)
+      : playbook.role
+        ? roleShortOf(playbook.role)
+        : undefined;
+  const about = playbook.description || playbook.prompt;
+  return (
+    <div
+      data-playbook-row={playbook.scope === "builtin" ? undefined : playbook.slug}
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"
+    >
+      <span className="w-40 shrink-0 truncate font-mono text-[13px] text-ink" title={`/${playbook.slug}`}>
+        /{playbook.slug}
+      </span>
+      <div className="min-w-40 flex-1">
+        <span className="block truncate text-sm text-ink">{playbook.title}</span>
+        {about && (
+          <span className="mt-0.5 block truncate text-xs text-faint" title={about}>
+            {about}
+          </span>
+        )}
+      </div>
+      {chain && <span className="shrink-0 text-[13px] text-muted">{chain}</span>}
+      <div className={ROW_ACTIONS}>{children}</div>
+    </div>
+  );
+}
 
 /**
  * Manajemen Playbook (/slash template) & Pipeline handoff semi-otomatis.
@@ -145,95 +178,93 @@ export function PlaybooksSection({
   const builtins = scope === "global" ? effective.filter((item) => item.scope === "builtin") : [];
 
   return (
-    <section data-playbooks-section={scope} className="mt-8 border-t border-line pt-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section data-playbooks-section={scope} className={scope === "project" ? "mt-8 border-t border-line pt-6" : undefined}>
+      <div className="flex items-start justify-between gap-6">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
-            {scope === "global" ? "Playbook & pipeline global" : "Playbook khusus project"}
-          </h3>
-          <p className="mt-1 text-xs text-faint">
-            Ketik <span className="font-mono text-muted">/slug</span> di kotak chat untuk mengisi template prompt dan
-            (opsional) rantai tahapan handoff semi-otomatis.
+          {/* Di Pengaturan judulnya sudah ada di baris tab. */}
+          {scope === "project" && <h3 className={`mb-1 ${SECTION_TITLE}`}>Playbook khusus project</h3>}
+          <p className={LEAD}>
+            Ketik <span className="font-mono text-[13px]">/slug</span> di kotak chat untuk mengisi template prompt dan rantai operan antarbot.
           </p>
         </div>
         {!editing && (
-          <Button type="button" size="sm" variant="secondary" onClick={() => startEdit()}>
-            + Playbook baru
+          <Button size="sm" variant="secondary" onClick={() => startEdit()}>
+            Playbook baru
           </Button>
         )}
       </div>
 
       {error && (
-        <p className="mt-3 rounded-lg border border-line bg-tag-red px-3 py-2 text-xs text-tag-red-ink">{error}</p>
+        <p className={`mt-4 ${ERROR_NOTE}`}>{error}</p>
       )}
 
       {editing && (
-        <form onSubmit={(e) => void submit(e)} className="mt-3 space-y-3 rounded-lg border border-line-strong bg-panel p-4 text-xs">
+        <form onSubmit={(e) => void submit(e)} className="mt-4 space-y-4 border-t border-line pb-1 pt-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block">
-              <span className="text-muted">Pemicu slash</span>
+              <span className={FIELD_LABEL}>Pemicu slash</span>
               <input
                 value={editing.slug}
                 onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
                 placeholder="mis. smoke-api"
                 spellCheck={false}
                 maxLength={32}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                className={`mt-1.5 ${FIELD} font-mono`}
               />
             </label>
             <label className="block sm:col-span-2">
-              <span className="text-muted">Judul playbook</span>
+              <span className={FIELD_LABEL}>Judul playbook</span>
               <input
                 value={editing.title}
                 onChange={(e) => setEditing({ ...editing, title: e.target.value })}
                 placeholder="mis. Uji regresi checkout"
                 maxLength={80}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                className={`mt-1.5 ${FIELD}`}
               />
             </label>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <span className="block text-muted">Bot awal</span>
-              <div className="mt-1">
+              <span className={FIELD_LABEL}>Bot awal</span>
+              <div className="mt-1.5">
                 <Select
                   value={editing.role}
                   onChange={(value) => setEditing({ ...editing, role: value as RoleId | "" })}
                   ariaLabel="Bot awal playbook"
-                  size="sm"
+                  size="lg"
                   className="w-full"
                   options={roleOptions}
                 />
               </div>
             </div>
             <label className="block sm:col-span-2">
-              <span className="text-muted">Deskripsi singkat (opsional)</span>
+              <span className={FIELD_LABEL}>Deskripsi singkat (opsional)</span>
               <input
                 value={editing.description}
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
                 placeholder="Penjelasan singkat kapan playbook dipakai"
                 maxLength={200}
-                className="mt-1 w-full rounded-md border border-line bg-page px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                className={`mt-1.5 ${FIELD}`}
               />
             </label>
           </div>
 
           <label className="block">
-            <span className="text-muted">Template instruksi (prompt)</span>
+            <span className={FIELD_LABEL}>Template instruksi (prompt)</span>
             <textarea
               rows={3}
               value={editing.prompt}
               onChange={(e) => setEditing({ ...editing, prompt: e.target.value })}
               placeholder="Instruksi yang otomatis dimasukkan saat /slug dipilih…"
-              className="mt-1 w-full resize-y rounded-md border border-line bg-page px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
+              className={`mt-1.5 ${TEXTAREA}`}
             />
           </label>
 
           {/* Rantai tahapan pipeline opsional */}
-          <div className="rounded-md border border-line bg-sunken/50 p-3">
+          <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-ink">Rantai tahapan handoff (opsional)</span>
+              <span className={FIELD_LABEL}>Rantai tahapan handoff (opsional)</span>
               <button
                 type="button"
                 disabled={editing.pipeline.length >= 6}
@@ -249,20 +280,20 @@ export function PlaybooksSection({
                         : [...editing.pipeline, { role: "qa", note: "" }],
                   })
                 }
-                className="rounded border border-line bg-page px-2 py-0.5 text-[11px] text-ink hover:bg-hover disabled:opacity-40"
+                className={TEXT_BUTTON}
               >
                 + Tambah tahap
               </button>
             </div>
             {editing.pipeline.length === 0 ? (
-              <p className="mt-1 text-[11px] text-faint">
+              <p className="mt-1 text-[13px] leading-5 text-faint">
                 Kosongkan untuk template satu tahap, atau tambahkan minimal 2 tahap (mis. Engineer → Reviewer → QA).
               </p>
             ) : (
               <div className="mt-2 space-y-2">
                 {editing.pipeline.map((step, idx) => (
                   <div key={idx} className="flex flex-wrap items-center gap-2">
-                    <span className="w-5 shrink-0 font-mono text-[11px] text-faint">{idx + 1}.</span>
+                    <span className="w-5 shrink-0 text-[13px] tabular-nums text-faint">{idx + 1}.</span>
                     <Select
                       value={step.role}
                       onChange={(value) => {
@@ -270,7 +301,7 @@ export function PlaybooksSection({
                         setEditing({ ...editing, pipeline: next });
                       }}
                       ariaLabel={`Peran tahap ${idx + 1}`}
-                      size="sm"
+                      size="lg"
                       options={stepRoleOptions}
                     />
                     <input
@@ -280,21 +311,23 @@ export function PlaybooksSection({
                         setEditing({ ...editing, pipeline: next });
                       }}
                       placeholder="Catatan operan bawaan untuk tahap ini…"
-                      className="min-w-[10rem] flex-1 rounded-md border border-line bg-page px-2 py-1 text-xs text-ink outline-none focus:border-accent"
+                      aria-label={`Catatan tahap ${idx + 1}`}
+                      className={`min-w-40 flex-1 ${FIELD}`}
                     />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditing({
-                          ...editing,
-                          pipeline: editing.pipeline.filter((_, i) => i !== idx),
-                        })
-                      }
-                      aria-label={`Hapus tahap ${idx + 1}`}
-                      className="rounded px-1.5 py-0.5 text-faint hover:bg-hover hover:text-tag-red-ink"
-                    >
-                      ✕
-                    </button>
+                    <Tooltip label={`Hapus tahap ${idx + 1}`}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditing({
+                            ...editing,
+                            pipeline: editing.pipeline.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="grid h-7 w-7 place-items-center rounded-md text-xs text-faint hover:bg-hover hover:text-tag-red-ink"
+                      >
+                        ✕
+                      </button>
+                    </Tooltip>
                   </div>
                 ))}
               </div>
@@ -302,121 +335,64 @@ export function PlaybooksSection({
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" size="xs" onClick={() => setEditing(null)} disabled={saving}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(null)} disabled={saving}>
               Batal
             </Button>
-            <Button type="submit" size="xs" disabled={saving || !editing.slug.trim() || !editing.title.trim() || !editing.prompt.trim()}>
+            <Button type="submit" size="sm" disabled={saving || !editing.slug.trim() || !editing.title.trim() || !editing.prompt.trim()}>
               {saving ? "Menyimpan…" : "Simpan playbook"}
             </Button>
           </div>
         </form>
       )}
 
-      <div className="mt-3 space-y-3">
-        {items && items.length > 0 && (
-          <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-            {items.map((pb) => (
-              <div key={pb.id} data-playbook-row={pb.slug} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-xs">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-hover px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-ink">
-                      /{pb.slug}
-                    </span>
-                    <span className="font-medium text-ink">{pb.title}</span>
-                    {pb.role && (
-                      <span className="rounded bg-tag-blue px-1.5 py-0.5 text-[10.5px] text-tag-blue-ink">
-                        {roleShortOf(pb.role)}
-                      </span>
-                    )}
-                    {pb.pipeline && pb.pipeline.length >= 2 && (
-                      <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent-ink">
-                        {formatPipelineChain(pb.pipeline)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-faint">{pb.description || pb.prompt}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {confirmDelete === pb.id ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void remove(pb.id)}
-                        className="rounded-md bg-tag-red px-2 py-1 text-xs font-medium text-tag-red-ink"
-                      >
-                        Ya, hapus
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(undefined)}
-                        className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover"
-                      >
-                        Batal
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => startEdit(pb)}
-                        className="rounded-md border border-line bg-page px-2 py-1 text-xs text-ink hover:bg-hover"
-                      >
-                        Sunting
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(pb.id)}
-                        className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-tag-red-ink"
-                      >
-                        Hapus
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
+      {items && items.length > 0 && (
+        <div className={`mt-4 ${LINE_LIST}`}>
+          {items.map((pb) => (
+            <PlaybookRow key={pb.id} playbook={pb}>
+              {confirmDelete === pb.id ? (
+                <>
+                  <Button size="xs" variant="danger" onClick={() => void remove(pb.id)}>
+                    Ya, hapus
+                  </Button>
+                  <button type="button" onClick={() => setConfirmDelete(undefined)} className={TEXT_BUTTON}>
+                    Batal
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={() => startEdit(pb)} className={TEXT_BUTTON}>
+                    Sunting
+                  </button>
+                  <button type="button" onClick={() => setConfirmDelete(pb.id)} className={TEXT_BUTTON}>
+                    Hapus
+                  </button>
+                </>
+              )}
+            </PlaybookRow>
+          ))}
+        </div>
+      )}
+
+      {items && items.length === 0 && !editing && scope === "project" && (
+        <p className="mt-4 border-y border-line py-4 text-[13px] leading-5 text-muted">
+          Belum ada playbook khusus project ini. Playbook bawaan &amp; global tetap tersedia lewat <span className="font-mono">/</span> di chat.
+        </p>
+      )}
+
+      {builtins.length > 0 && (
+        <>
+          <h3 className="mt-8 text-[13px] font-medium text-muted">Playbook bawaan</h3>
+          <div className={`mt-2.5 ${LINE_LIST}`}>
+            {builtins.map((pb) => (
+              <PlaybookRow key={pb.id} playbook={pb}>
+                <button type="button" onClick={() => startEdit(pb)} className={TEXT_BUTTON}>
+                  Sesuaikan
+                </button>
+              </PlaybookRow>
             ))}
           </div>
-        )}
-
-        {items && items.length === 0 && !editing && scope === "project" && (
-          <p className="rounded-lg border border-dashed border-line bg-panel/60 px-4 py-4 text-xs text-muted">
-            Belum ada playbook khusus project ini. Playbook bawaan &amp; global tetap tersedia lewat <span className="font-mono">/</span> di chat.
-          </p>
-        )}
-
-        {builtins.length > 0 && (
-          <details className="rounded-lg border border-line bg-panel/60 text-xs">
-            <summary className="cursor-pointer select-none px-3.5 py-2 font-medium text-muted hover:text-ink">
-              Playbook bawaan ({builtins.length}) — klik untuk melihat atau sesuaikan
-            </summary>
-            <div className="divide-y divide-line border-t border-line">
-              {builtins.map((pb) => (
-                <div key={pb.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-semibold text-ink">/{pb.slug}</span>
-                      <span className="text-ink">{pb.title}</span>
-                      {pb.pipeline && (
-                        <span className="rounded bg-hover px-1.5 py-0.5 text-[10.5px] text-muted">
-                          {formatPipelineChain(pb.pipeline)}
-                        </span>
-                      )}
-                    </div>
-                    {pb.description && <p className="mt-0.5 truncate text-[11px] text-faint">{pb.description}</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => startEdit(pb)}
-                    className="shrink-0 rounded-md border border-line bg-page px-2 py-1 text-[11px] text-muted hover:bg-hover hover:text-ink"
-                  >
-                    Sesuaikan
-                  </button>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
-      </div>
+        </>
+      )}
     </section>
   );
 }

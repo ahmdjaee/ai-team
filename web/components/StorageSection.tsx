@@ -1,19 +1,59 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type CleanupTarget, type StorageSummary } from "../api.ts";
+import { ERROR_NOTE, LINE_LIST, SUCCESS_NOTE } from "../lib/settings-ui.ts";
+import { formatBytes, storageParts, type StoragePart } from "../lib/storage.ts";
 import { Button } from "./Button.tsx";
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1).replace(".", ",")} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1).replace(".", ",")} MB`;
-  return `${(mb / 1024).toFixed(2).replace(".", ",")} GB`;
+const PART_COLOR: Record<StoragePart["id"], string> = {
+  cliCache: "bg-accent",
+  taskData: "bg-muted",
+  dummyUploads: "bg-line-strong",
+};
+
+/** Keterangan tiap kategori, termasuk yang aman dibersihkan. */
+function describe(id: StoragePart["id"], storage: StorageSummary): { label: string; text: ReactNode; reclaimable?: number } {
+  const { reclaimable } = storage;
+  if (id === "cliCache") {
+    return {
+      label: "Cache sesi CLI (Claude & Gemini)",
+      text: (
+        <>
+          Claude {formatBytes(storage.claudeCliBytes)}, Gemini {formatBytes(storage.geminiCliBytes)}. Aman dibersihkan: transkrip
+          yatim (bekas kurator, Tanya, atau tugas dihapus) dan sesi tugas selesai &gt; 14 hari,{" "}
+          {reclaimable.cliCacheBytes > 0 ? `${formatBytes(reclaimable.cliCacheBytes)} (${reclaimable.cliCacheItems} item).` : "0 B."}
+        </>
+      ),
+      reclaimable: reclaimable.cliCacheBytes,
+    };
+  }
+  if (id === "taskData") {
+    return {
+      label: "Bukti, laporan & transkrip tugas",
+      text: (
+        <>
+          Screenshot {formatBytes(storage.tasksAssetsBytes)}, transkrip {formatBytes(storage.tasksThreadsBytes)}, unduhan{" "}
+          {formatBytes(storage.tasksDownloadsBytes)}. Tidak pernah dihapus otomatis.
+        </>
+      ),
+    };
+  }
+  return {
+    label: "Berkas uji dummy (uploads/)",
+    text: (
+      <>
+        Berkas buatan <code className="font-mono">make_file</code> di tugas selesai, dibatalkan, atau diam &gt; 7 hari.{" "}
+        {reclaimable.dummyUploadsBytes > 0
+          ? `Aman dibersihkan: ${formatBytes(reclaimable.dummyUploadsBytes)} (${reclaimable.dummyUploadsFiles} berkas).`
+          : "Tidak ada yang perlu dibersihkan."}
+      </>
+    ),
+    reclaimable: reclaimable.dummyUploadsBytes,
+  };
 }
 
 /**
- * Bagian "Penyimpanan & pemeliharaan" di Pengaturan: menampilkan rincian ruang disk dan
- * menyediakan pembersihan aman untuk berkas uji dummy (`uploads/`) dan cache sesi CLI lama.
+ * Pengaturan → Penyimpanan: menampilkan rincian ruang disk dan menyediakan pembersihan aman untuk
+ * berkas uji dummy (`uploads/`) dan cache sesi CLI lama.
  */
 export function StorageSection() {
   const [storage, setStorage] = useState<StorageSummary>();
@@ -57,107 +97,64 @@ export function StorageSection() {
     }
   };
 
-  const taskDataBytes = storage
-    ? storage.tasksAssetsBytes + storage.tasksThreadsBytes + storage.tasksDownloadsBytes
-    : 0;
-  const cliTotalBytes = storage ? storage.claudeCliBytes + storage.geminiCliBytes : 0;
+  const parts = storage ? storageParts(storage) : [];
 
   return (
-    <section className="mt-7 pb-6">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <h3 className="text-xs uppercase tracking-wide text-muted">Penyimpanan & pemeliharaan</h3>
-          {storage && (
-            <span className="rounded bg-hover px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted">
-              Total {formatBytes(storage.totalBytes)}
-            </span>
-          )}
+    <section>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xs text-faint">Total terpakai</h2>
+          <p className="mt-0.5 text-2xl font-semibold tabular-nums text-ink">{storage ? formatBytes(storage.totalBytes) : "—"}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="xs" variant="ghost" disabled={loading || busy !== null} onClick={() => void load()}>
+          <Button size="sm" variant="ghost" disabled={loading || busy !== null} onClick={() => void load()}>
             Segarkan
           </Button>
           {storage && storage.reclaimable.totalBytes > 0 && (
-            <Button size="xs" variant="secondary" disabled={busy !== null} onClick={() => void clean("all")}>
+            <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void clean("all")}>
               {busy === "all" ? "Membersihkan…" : `Bersihkan semua (${formatBytes(storage.reclaimable.totalBytes)})`}
             </Button>
           )}
         </div>
       </div>
 
-      {error && (
-        <p className="mt-2 rounded-lg bg-tag-red px-3 py-1.5 text-xs text-tag-red-ink">{error}</p>
-      )}
-      {notice && (
-        <p className="mt-2 rounded-lg bg-tag-green px-3 py-1.5 text-xs text-tag-green-ink">{notice}</p>
-      )}
-
-      <div data-storage-card className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-        {loading && !storage ? (
-          <p className="px-3.5 py-3 text-xs text-faint">Menghitung pemakaian disk…</p>
-        ) : storage ? (
-          <>
-            <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <div className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-ink">Bukti, laporan & transkrip tugas</span>
-                <span className="mt-0.5 block text-xs text-faint">
-                  Screenshot ({formatBytes(storage.tasksAssetsBytes)}), transkrip ({formatBytes(storage.tasksThreadsBytes)}),
-                  unduhan ({formatBytes(storage.tasksDownloadsBytes)}) — tidak pernah dihapus otomatis.
-                </span>
-              </div>
-              <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{formatBytes(taskDataBytes)}</span>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <div className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-ink">Berkas uji dummy (uploads/)</span>
-                <span className="mt-0.5 block text-xs text-faint">
-                  Berkas buatan <code className="font-mono">make_file</code> di tugas selesai/dibatalkan atau diam &gt; 7 hari.
-                  {storage.reclaimable.dummyUploadsBytes > 0
-                    ? ` Aman dibersihkan: ${formatBytes(storage.reclaimable.dummyUploadsBytes)} (${storage.reclaimable.dummyUploadsFiles} berkas).`
-                    : " Tidak ada yang perlu dibersihkan."}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2.5">
-                <span className="font-mono text-xs tabular-nums text-muted">{formatBytes(storage.tasksUploadsBytes)}</span>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  disabled={busy !== null || storage.reclaimable.dummyUploadsBytes === 0}
-                  onClick={() => void clean("dummyUploads")}
-                >
-                  {busy === "dummyUploads" ? "…" : "Bersihkan"}
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <div className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-ink">Cache sesi CLI (Claude & Gemini)</span>
-                <span className="mt-0.5 block text-xs text-faint">
-                  Claude {formatBytes(storage.claudeCliBytes)} · Gemini {formatBytes(storage.geminiCliBytes)}. Transkrip yatim
-                  (bekas kurator/Tanya/tugas dihapus) &amp; sesi tugas selesai &gt; 14 hari:{" "}
-                  {storage.reclaimable.cliCacheBytes > 0
-                    ? `${formatBytes(storage.reclaimable.cliCacheBytes)} (${storage.reclaimable.cliCacheItems} item).`
-                    : "0 B."}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2.5">
-                <span className="font-mono text-xs tabular-nums text-muted">{formatBytes(cliTotalBytes)}</span>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  disabled={busy !== null || storage.reclaimable.cliCacheBytes === 0}
-                  onClick={() => void clean("cliCache")}
-                >
-                  {busy === "cliCache" ? "…" : "Bersihkan"}
-                </Button>
-              </div>
-            </div>
-          </>
-        ) : null}
+      {/* Hiasan: angka tiap porsi sudah tertulis di baris kategori. */}
+      <div aria-hidden="true" className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full bg-hover">
+        {parts
+          .filter((part) => part.bytes > 0)
+          .map((part) => (
+            <div key={part.id} className={`min-w-1 ${PART_COLOR[part.id]}`} style={{ width: `${part.percent}%` }} />
+          ))}
       </div>
-      <p className="mt-2 text-xs text-faint">
+
+      {error && <p className={`mt-4 ${ERROR_NOTE}`}>{error}</p>}
+      {notice && <p className={`mt-4 ${SUCCESS_NOTE}`}>{notice}</p>}
+
+      <div data-storage-card className={`mt-5 ${LINE_LIST}`}>
+        {loading && !storage && <p className="py-3.5 text-[13px] text-faint">Menghitung pemakaian disk…</p>}
+        {storage &&
+          parts.map(({ id, bytes }) => {
+            const { label, text, reclaimable } = describe(id, storage);
+            return (
+              <div key={id} className="flex items-center gap-4 py-3.5">
+                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${PART_COLOR[id]}`} />
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-medium text-ink">{label}</h3>
+                  <p className="mt-0.5 text-[13px] leading-5 text-muted">{text}</p>
+                </div>
+                <span className="shrink-0 text-right text-[13px] tabular-nums text-ink">{formatBytes(bytes)}</span>
+                <div className="flex w-28 shrink-0 justify-end">
+                  {id !== "taskData" && (
+                    <Button size="sm" variant="secondary" disabled={busy !== null || !reclaimable} onClick={() => void clean(id)}>
+                      {busy === id ? "Membersihkan…" : "Bersihkan"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+      </div>
+      <p className="mt-4 text-[13px] leading-5 text-faint">
         Pembersihan tidak pernah menyentuh kredensial akun, profil sesi login, laporan tugas, maupun sesi tugas yang masih terbuka.
       </p>
     </section>
