@@ -42,7 +42,7 @@ try {
   await page.goto(`http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}/__refactor`);
   await page.getByRole("heading", { name: "Kotak Masuk" }).waitFor();
   assert.equal(await page.locator('#inbox [aria-label="Belum dibaca"]').count(), 2);
-  await page.getByRole("button", { name: "Belum dibaca · 2", exact: true }).click();
+  await page.getByRole("tab", { name: "Belum dibaca 2", exact: true }).click();
   await page.getByRole("button", { name: /Balasan baru/ }).click();
   await page.waitForFunction(() => document.querySelector("#route")?.textContent?.includes("/work"));
   await page.waitForFunction(() => document.querySelectorAll('#inbox [aria-label="Belum dibaca"]').length === 1);

@@ -7,6 +7,8 @@ export type AppContext = {
   /** Semua tugas lintas project (tidak tersaring) untuk Kotak Masuk & Sedang Berjalan. */
   allTasks: TaskListItem[];
   seenTasks: TaskSeenState;
+  /** Tandai satu tugas sudah dibaca (dipakai Kotak Masuk untuk "Tandai semua dibaca"). */
+  markRead: (id: string) => void;
   lastTaskId?: string;
   slots?: Slots;
   tasksLoaded: boolean;

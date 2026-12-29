@@ -90,10 +90,15 @@ export function ProjectRoute() {
 }
 
 export function InboxRoute() {
-  const { allTasks, projects, seenTasks } = useAppContext();
+  const { allTasks, projects, seenTasks, markRead } = useAppContext();
   return (
     <Suspense fallback={routeFallback}>
-      <InboxPage tasks={allTasks} projects={projects} seenTasks={seenTasks} />
+      <InboxPage
+        tasks={allTasks}
+        projects={projects}
+        seenTasks={seenTasks}
+        onMarkRead={(ids) => ids.forEach(markRead)}
+      />
     </Suspense>
   );
 }

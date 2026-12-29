@@ -270,6 +270,7 @@ export function App() {
       tasks,
       allTasks,
       seenTasks,
+      markRead,
       lastTaskId,
       slots,
       tasksLoaded,
@@ -281,7 +282,7 @@ export function App() {
       reloadRoles: loadRoles,
       onSettingsSaved,
     }),
-    [tasks, allTasks, seenTasks, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, loadRoles, onSettingsSaved],
+    [tasks, allTasks, seenTasks, markRead, lastTaskId, slots, tasksLoaded, roles, projects, targetUrl, refreshKey, refresh, loadRoles, onSettingsSaved],
   );
 
   // Mesin mengikuti akun: tanpa satu pun akun siap, tugas baru tidak bisa dibuat.

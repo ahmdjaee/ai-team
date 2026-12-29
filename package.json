@@ -33,6 +33,8 @@
     "check:tabs": "bun scripts/check-tabs.ts",
     "check:tooltip": "bun scripts/check-tooltip.ts",
     "check:inbox": "bun scripts/check-inbox.tsx",
+    "check:active": "bun scripts/check-active.tsx",
+    "check:analytics": "bun scripts/check-analytics.ts",
     "check:refactor": "bun run typecheck && bun run build && bun scripts/check-refactor.ts",
     "check:refactor-ui": "bun run build && bun scripts/check-refactor-ui.ts",
     "check:task-header": "bun scripts/check-task-header.ts",
