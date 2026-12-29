@@ -73,6 +73,14 @@ for (const text of ["*bukan miring*", "[bukan](tautan)", "nama_berkas dan _garis
   expect(`ketikan "${text}" tetap teks biasa`, textOf(serializeMarkdown(typed(text))), [{ type: "text", text }]);
 }
 
+const paragraph = (text?: string) => ({ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) });
+expect(
+  "paragraf kosong (Enter berkali-kali) tidak ditulis sebagai &nbsp;",
+  serializeMarkdown({ type: "doc", content: [paragraph("atas"), paragraph(), paragraph(), paragraph("bawah"), paragraph()] }),
+  "atas\n\nbawah\n",
+);
+expect("baris kosong berlebih di sumber tetap aman", [isRichSafe("a\n\n\n\nb\n"), isRichSafe("a\n\n\n\n\n\nb\n")], [true, true]);
+
 // 6. Pemetaan ?view= (nilai lama tetap dikenali).
 expect(
   "view dari alamat",

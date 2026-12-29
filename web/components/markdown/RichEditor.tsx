@@ -1,4 +1,4 @@
-import { Extension, type Editor, type JSONContent, type Range } from "@tiptap/core";
+import { Extension, InputRule, type Editor, type JSONContent, type Range } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, ReactRenderer, useEditor } from "@tiptap/react";
 import { Suggestion, type SuggestionKeyDownProps, type SuggestionProps } from "@tiptap/suggestion";
@@ -91,6 +91,31 @@ const SlashCommand = Extension.create({
   },
 });
 
+/**
+ * Mengetik `- [ ] ` seperti di Markdown menghasilkan butir centang. Bawaan TipTap hanya mengenali `[ ] ` di paragraf
+ * biasa; setelah `- ` paragrafnya sudah menjadi butir daftar, jadi `[ ]` tertinggal sebagai teks.
+ */
+const TaskShortcut = Extension.create({
+  name: "taskShortcut",
+
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /^\[( |x|X)\]\s$/,
+        handler: ({ state, range, match, chain }) => {
+          const from = state.doc.resolve(range.from);
+          const inBullet = from.depth >= 2 && from.node(-1).type.name === "listItem" && from.node(-2).type.name === "bulletList";
+          if (!inBullet) return null;
+          const steps = chain().deleteRange(range).toggleTaskList();
+          if (match[1] !== " ") steps.updateAttributes("taskItem", { checked: true });
+          steps.run();
+          return undefined;
+        },
+      }),
+    ];
+  },
+});
+
 /** Di bawah ini, penulisan ulang ke Markdown cukup cepat untuk dijalankan di setiap ketikan. */
 const SYNC_BUDGET_MS = 8;
 const SLOW_DELAY_MS = 200;
@@ -134,7 +159,7 @@ export function RichEditor({
   };
 
   const editor = useEditor({
-    extensions: [...documentExtensions(), Placeholder.configure({ placeholder, showOnlyCurrent: true }), SlashCommand],
+    extensions: [...documentExtensions(), Placeholder.configure({ placeholder, showOnlyCurrent: true }), SlashCommand, TaskShortcut],
     content: parseMarkdown(initial),
     autofocus: autoFocus ? "end" : false,
     editorProps: {

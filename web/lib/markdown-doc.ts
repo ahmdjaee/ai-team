@@ -103,18 +103,27 @@ function manager(): LeanMarkdownManager {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * Buang paragraf kosong di tingkat teratas. Markdown tidak bisa menyimpan baris kosong tambahan; TipTap menulisnya
+ * sebagai `&nbsp;`, yang lalu ikut terbaca bot.
+ */
+function withoutEmptyParagraphs(doc: JSONContent): JSONContent {
+  const content = (doc.content ?? []).filter((node) => node.type !== "paragraph" || Boolean(node.content?.length));
+  return content.length === (doc.content ?? []).length ? doc : { ...doc, content };
+}
+
 /** Markdown → dokumen editor. */
 export function parseMarkdown(markdown: string): JSONContent {
-  // Baris kosong di akhir berkas akan menjadi paragraf kosong di editor.
-  return manager().parse(markdown.replace(/\r\n?/g, "\n").replace(/^\n+/, "").replace(/\s+$/, ""));
+  return withoutEmptyParagraphs(manager().parse(markdown.replace(/\r\n?/g, "\n").trim()));
 }
 
 /**
  * Dokumen editor → Markdown, diakhiri satu baris baru. Hasil tanpa escape dipakai hanya kalau terbaca kembali sebagai
  * dokumen yang sama dengan hasil ber-escape penuh; kalau tidak, hasil ber-escape penuh yang dipakai.
  */
-export function serializeMarkdown(doc: JSONContent): string {
+export function serializeMarkdown(input: JSONContent): string {
   const md = manager();
+  const doc = withoutEmptyParagraphs(input);
   lean = false;
   let full: string;
   try {
