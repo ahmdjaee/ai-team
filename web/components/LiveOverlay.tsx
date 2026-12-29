@@ -21,7 +21,7 @@ function Cursor({ point }: { point: Point }) {
       className="live-cursor absolute top-0 left-0 drop-shadow"
       style={{ transform: `translate(${point.x - 3}px, ${point.y - 2}px)` }}
     >
-      <path d="M3 2 L3 18 L7.5 13.8 L10.6 20.4 L13.4 19.1 L10.4 12.6 L16.6 12.6 Z" fill="#111" stroke="#fff" strokeWidth="1.4" />
+      <path d="M3 2 L3 18 L7.5 13.8 L10.6 20.4 L13.4 19.1 L10.4 12.6 L16.6 12.6 Z" fill="black" stroke="white" strokeWidth="1.4" />
     </svg>
   );
 }

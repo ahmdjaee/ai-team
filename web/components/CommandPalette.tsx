@@ -1,22 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectInfo, type SearchHit, type SearchHitKind, type TaskListItem } from "../api.ts";
+import { groupPaletteRows, splitFindingTitle, type PaletteGroup } from "../lib/palette.ts";
+import { roleShortOf } from "../lib/role-presentation.ts";
 import { searchPalette, taskStatusSummary } from "../lib/sidebar.ts";
-import {
-  ActivityIcon,
-  BarChartIcon,
-  DoubleRightIcon,
-  FolderIcon,
-  InboxIcon,
-  PlusIcon,
-  SearchIcon,
-} from "./SidebarIcons.tsx";
-
-type PaletteGroup = "TUGAS" | "TEMUAN" | "ISI & DOKUMEN" | "GANTI PROJECT" | "AKSI CEPAT";
+import { SearchIcon } from "./SidebarIcons.tsx";
 
 type PaletteRow = {
   id: string;
   group: PaletteGroup;
-  icon: ReactNode;
+  /** ID di depan judul, tampil sebagai kode. */
+  code?: string;
   title: string;
   snippet?: string;
   badge?: { text: string; tone: "yellow" | "orange" | "red" | "blue" | "muted" };
@@ -172,18 +165,14 @@ export function CommandPalette({
       const summary = taskStatusSummary(task);
       items.push({
         id: `task:${task.id}`,
-        group: "TUGAS",
-        icon: task.live ? (
-          <ActivityIcon className="h-3.5 w-3.5 text-tag-red-ink" />
-        ) : (
-          <span className="inline-block h-1.5 w-1.5 rounded-full bg-muted" />
-        ),
-        title: `${task.id} · ${task.title}`,
+        group: "tasks",
+        code: task.id,
+        title: task.title,
         badge:
           task.status === "done" || task.status === "cancelled"
             ? undefined
             : { text: summary.text, tone: summary.tone },
-        meta: projectNames.get(task.projectId),
+        meta: [roleShortOf(task.role), projectNames.get(task.projectId)].filter(Boolean).join(" · "),
         onSelect: () => {
           onSelectTask(task.id);
           onClose();
@@ -198,9 +187,8 @@ export function CommandPalette({
     for (const hit of findingHits) {
       items.push({
         id: `hit:${hit.id}`,
-        group: "TEMUAN",
-        icon: <span className="font-mono text-[10px] font-semibold text-muted">F</span>,
-        title: hit.title,
+        group: "findings",
+        ...splitFindingTitle(hit.title),
         snippet: hit.snippet,
         badge: hit.severity ? { text: hit.severity, tone: severityTone(hit.severity) } : undefined,
         meta: hit.projectName,
@@ -214,8 +202,7 @@ export function CommandPalette({
     for (const hit of docHits) {
       items.push({
         id: `hit:${hit.id}`,
-        group: "ISI & DOKUMEN",
-        icon: <span className="inline-block h-1.5 w-1.5 rounded-sm bg-accent" />,
+        group: "docs",
         title: hit.title,
         snippet: hit.snippet,
         badge: { text: HIT_KIND_LABEL[hit.kind], tone: hit.kind === "report" ? "blue" : "muted" },
@@ -231,8 +218,7 @@ export function CommandPalette({
     for (const project of matched.projects) {
       items.push({
         id: `proj:${project.id}`,
-        group: "GANTI PROJECT",
-        icon: <FolderIcon className="h-3.5 w-3.5 text-muted" />,
+        group: "projects",
         title: `${project.name} — ${project.workspaceDir}`,
         badge:
           project.id === activeProjectId
@@ -250,8 +236,7 @@ export function CommandPalette({
     if (!needle || "semua project lintas repo".includes(needle)) {
       items.push({
         id: "proj:all",
-        group: "GANTI PROJECT",
-        icon: <FolderIcon className="h-3.5 w-3.5 text-faint" />,
+        group: "projects",
         title: "Semua project — tampilkan lintas repo",
         badge: !activeProjectId ? { text: "Aktif", tone: "blue" } : undefined,
         meta: `${tasks.length} tugas`,
@@ -267,8 +252,7 @@ export function CommandPalette({
         ? [
             {
               id: "act:new-task",
-              group: "AKSI CEPAT" as const,
-              icon: <PlusIcon className="h-3 w-3 text-ink" />,
+              group: "commands" as const,
               title: "Buat tugas baru",
               onSelect: () => {
                 onNewTask();
@@ -279,8 +263,7 @@ export function CommandPalette({
         : []),
       {
         id: "act:new-project",
-        group: "AKSI CEPAT",
-        icon: <FolderIcon className="h-3.5 w-3.5 text-muted" />,
+        group: "commands",
         title: "Buat project baru…",
         onSelect: () => {
           onCreateProject();
@@ -289,8 +272,7 @@ export function CommandPalette({
       },
       {
         id: "act:inbox",
-        group: "AKSI CEPAT",
-        icon: <InboxIcon className="h-3.5 w-3.5 text-muted" />,
+        group: "commands",
         title: inboxUnreadCount > 0 ? `Buka Kotak Masuk (${inboxUnreadCount} belum dibaca)` : "Buka Kotak Masuk",
         onSelect: () => {
           onOpenInbox();
@@ -299,8 +281,7 @@ export function CommandPalette({
       },
       {
         id: "act:active",
-        group: "AKSI CEPAT",
-        icon: <ActivityIcon className="h-3.5 w-3.5 text-muted" />,
+        group: "commands",
         title: activeCount > 0 ? `Buka Sedang Berjalan (${activeCount} aktif)` : "Buka Sedang Berjalan",
         onSelect: () => {
           onOpenActive();
@@ -309,8 +290,7 @@ export function CommandPalette({
       },
       {
         id: "act:analytics",
-        group: "AKSI CEPAT",
-        icon: <BarChartIcon className="h-3.5 w-3.5 text-muted" />,
+        group: "commands",
         title: "Buka Analitik & Biaya",
         onSelect: () => {
           onNavigatePath("/analytics");
@@ -319,8 +299,7 @@ export function CommandPalette({
       },
       {
         id: "act:sidebar",
-        group: "AKSI CEPAT",
-        icon: <DoubleRightIcon className="h-3 w-3 text-muted" />,
+        group: "commands",
         title: "Buka / Lipat Sidebar",
         meta: "Ctrl+B",
         onSelect: () => {
@@ -367,13 +346,7 @@ export function CommandPalette({
 
   if (!open) return null;
 
-  const grouped: { group: PaletteGroup; items: { row: PaletteRow; index: number }[] }[] = [];
-  rows.forEach((row, index) => {
-    const last = grouped[grouped.length - 1];
-    if (last && last.group === row.group) last.items.push({ row, index });
-    else grouped.push({ group: row.group, items: [{ row, index }] });
-  });
-
+  const grouped = groupPaletteRows(rows);
   const activeProjectName = activeProjectId ? projectNames.get(activeProjectId) : undefined;
 
   return (
@@ -386,10 +359,10 @@ export function CommandPalette({
     >
       <div
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-[640px] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl"
+        className="w-full max-w-[600px] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl"
       >
-        <div className="flex items-center gap-2.5 border-b border-line bg-panel px-4 py-3">
-          <SearchIcon className="h-4 w-4 text-muted" />
+        <div className="flex items-center h-[52px] gap-2.5 border-b border-line px-4">
+          <SearchIcon className="h-4 w-4 text-faint" />
           <input
             ref={inputRef}
             value={query}
@@ -413,7 +386,7 @@ export function CommandPalette({
               }
             }}
             placeholder="Cari tugas, temuan F-nnn, isi laporan, catatan, atau memori…"
-            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-faint"
           />
           {activeProjectName && (
             <button
@@ -429,20 +402,18 @@ export function CommandPalette({
               {onlyActiveProject ? activeProjectName : "Semua project"}
             </button>
           )}
-          <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-faint">ESC</kbd>
+          <kbd className="shrink-0 font-sans text-[11px] text-faint">Esc</kbd>
         </div>
 
         <div className="max-h-[440px] overflow-y-auto p-2">
           {rows.length === 0 && !searching && (
-            <p className="px-3 py-8 text-center text-xs text-faint">
+            <p className="px-3 py-8 text-center text-[13px] text-faint">
               Tidak ada tugas, temuan, dokumen, atau perintah yang cocok.
             </p>
           )}
           {grouped.map((section) => (
             <div key={section.group} className="mb-1.5 last:mb-0">
-              <div className="px-2.5 pt-1.5 pb-1 font-mono text-[9.5px] font-semibold tracking-wider text-faint">
-                {section.group}
-              </div>
+              <div className="px-2 pb-1.5 pt-2 text-xs font-medium text-faint">{section.label}</div>
               {section.items.map(({ row, index }) => {
                 const selected = index === activeIndex;
                 return (
@@ -454,29 +425,28 @@ export function CommandPalette({
                     type="button"
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={row.onSelect}
-                    className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                      selected ? "bg-hover text-ink" : "text-muted hover:bg-hover/60"
-                    }`}
+                    className={`block w-full rounded-lg px-2.5 py-2.5 text-left text-sm text-ink ${selected ? "bg-hover" : ""}`}
                   >
-                    <span className="mt-0.5 flex w-4 shrink-0 items-center justify-center">{row.icon}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className={`min-w-0 flex-1 truncate ${selected ? "font-medium text-ink" : ""}`}>
-                          {row.title}
+                    <span className="flex items-center gap-2.5">
+                      {row.code && <span className="shrink-0 font-mono text-xs text-faint">{row.code}</span>}
+                      <span className={`min-w-0 flex-1 truncate ${selected ? "font-medium" : ""}`}>{row.title}</span>
+                      {row.badge && (
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${BADGE_CLASS[row.badge.tone]}`}>
+                          {row.badge.text}
                         </span>
-                        {row.badge && (
-                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${BADGE_CLASS[row.badge.tone]}`}>
-                            {row.badge.text}
-                          </span>
-                        )}
-                        {row.meta && <span className="shrink-0 font-mono text-[10.5px] text-faint">{row.meta}</span>}
-                      </span>
-                      {row.snippet && (
-                        <span className="mt-0.5 block truncate text-[11px] text-faint">
-                          <HighlightedSnippet text={row.snippet} query={query} />
+                      )}
+                      {row.meta && <span className="max-w-48 shrink-0 truncate text-xs text-faint">{row.meta}</span>}
+                      {selected && (
+                        <span aria-hidden="true" className="shrink-0 text-[11px] text-faint">
+                          Enter
                         </span>
                       )}
                     </span>
+                    {row.snippet && (
+                      <span className="mt-0.5 block truncate text-xs text-faint">
+                        <HighlightedSnippet text={row.snippet} query={query} />
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -484,10 +454,8 @@ export function CommandPalette({
           ))}
         </div>
 
-        <div className="flex items-center gap-3.5 border-t border-line bg-panel px-4 py-2 font-mono text-[10.5px] text-faint">
-          <span>↑↓ pilih</span>
-          <span>↵ buka</span>
-          <span>Esc tutup</span>
+        <div className="flex h-9 items-center gap-3 border-t border-line bg-panel px-4 text-xs text-faint">
+          <span>Panah untuk memilih · Enter untuk membuka · Esc untuk menutup</span>
           {searching && <span className="ml-auto text-muted">Mencari di laporan, temuan &amp; memori…</span>}
         </div>
       </div>

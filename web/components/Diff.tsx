@@ -15,7 +15,10 @@ import { DiffFileCard } from "./diff/DiffFileCard.tsx";
 import { DiffFileList } from "./diff/DiffFileList.tsx";
 import { cardId, SOURCE_BADGE, splitPath } from "./diff/status.ts";
 import { FullscreenButton, useFullscreen } from "./FullscreenButton.tsx";
+import { Segmented } from "./report/Segmented.tsx";
 import { Select } from "./Select.tsx";
+import { TabTools } from "./TabTools.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 type Mode = "unified" | "split";
 const MODE_KEY = "ai-team-diff-mode";
@@ -33,32 +36,47 @@ function readMode(): Mode {
 }
 
 function ModeToggle({ mode, onChange, splitDisabled }: { mode: Mode; onChange: (m: Mode) => void; splitDisabled: boolean }) {
-  const option = (value: Mode, label: string) => {
-    const active = mode === value;
-    const disabled = value === "split" && splitDisabled;
-    return (
-      <button
-        type="button"
-        role="radio"
-        aria-checked={active}
-        disabled={disabled}
-        title={disabled ? "Split butuh panel yang lebih lebar" : undefined}
-        onClick={() => onChange(value)}
-        className={`rounded-md px-3 py-1 text-xs font-medium ${
-          active ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
-        } disabled:cursor-not-allowed disabled:opacity-50`}
-      >
-        {label}
-      </button>
-    );
-  };
   return (
-    <div role="radiogroup" aria-label="Mode tampilan diff" className="flex gap-0.5 rounded-lg bg-hover p-0.5">
-      {option("unified", "Unified")}
-      {option("split", "Split")}
-    </div>
+    <Segmented
+      kind="radio"
+      ariaLabel="Mode tampilan diff"
+      value={mode}
+      onChange={onChange}
+      options={[
+        { value: "unified", label: "Unified" },
+        {
+          value: "split",
+          label: "Split",
+          disabled: splitDisabled,
+          title: splitDisabled ? "Split butuh panel yang lebih lebar" : undefined,
+        },
+      ]}
+    />
   );
 }
+
+const TOOL_BUTTON =
+  "inline-flex h-7 shrink-0 items-center justify-center rounded-md text-xs font-medium text-muted outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40";
+
+function ReloadIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-3.5">
+      <path d="M13 8a5 5 0 1 1-1.5-3.6" />
+      <path d="M13 2.5v2.4h-2.4" />
+    </svg>
+  );
+}
+
+function CollapseAllIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-3.5">
+      <path d="m5 2.5 3 3 3-3M5 13.5l3-3 3 3" />
+    </svg>
+  );
+}
+
+/** Judul grup di daftar pemilih ref. */
+const refGroup = (group: string) => <span className="text-[11px] font-medium normal-case tracking-normal text-faint">{group}</span>;
 
 type SummaryData = Awaited<ReturnType<typeof api.diffSummary>>;
 type RefsData = Awaited<ReturnType<typeof api.workspaceRefs>>;
@@ -429,35 +447,118 @@ export const Diff = memo(function Diff({
       .catch(() => undefined);
   };
 
+  const activeKey = active ?? files[0]?.key;
+  const comparingBranch = scope.startsWith("base:");
+  // Selama ringkasan dimuat ulang, pemilih ref tetap terpasang supaya baris tab tidak berkedip.
+  const isRepo = summary ? summary.isRepo : Boolean(refs?.isRepo);
+
+  const tools = (
+    <div className="flex min-w-0 items-center gap-1.5">
+      {isRepo && !scope && summary?.branch && (
+        <span title={`${summary.branch} · ${summary.dir}`} className="max-w-40 truncate font-mono text-xs text-faint max-lg:hidden">
+          {summary.branch}
+        </span>
+      )}
+      {isRepo && (
+        <Combobox
+          variant="chip"
+          align="end"
+          value={scope}
+          options={scopeOptions}
+          onChange={(next) => {
+            setScope(next);
+            if (!next.startsWith("base:")) setHeadRef("");
+          }}
+          ariaLabel="Pilih lingkup perbandingan diff"
+          searchPlaceholder="Cari branch atau commit…"
+          placeholder="Working tree"
+          trigger={
+            <span className="truncate">
+              {scope ? (scopeOptions.find((option) => option.value === scope)?.label ?? scope) : "Belum di-commit"}
+            </span>
+          }
+          className="max-w-44"
+          renderGroup={refGroup}
+        />
+      )}
+      {isRepo && comparingBranch && (
+        <>
+          <span className="text-xs text-faint" aria-hidden="true">
+            →
+          </span>
+          <Combobox
+            variant="chip"
+            align="end"
+            value={headRef}
+            options={headOptions}
+            onChange={setHeadRef}
+            ariaLabel="Pilih branch target perbandingan"
+            searchPlaceholder="Cari branch target…"
+            placeholder="Working tree"
+            className="max-w-36"
+            renderGroup={refGroup}
+          />
+        </>
+      )}
+      {taskId && checkpoints && checkpoints.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setCpOpen((v) => !v)}
+          aria-expanded={cpOpen}
+          className={`${TOOL_BUTTON} px-2 ${cpOpen ? "bg-hover text-ink" : ""}`}
+        >
+          Checkpoint ({checkpoints.length})
+        </button>
+      )}
+      {isRepo && (!summary || allFiles.length > 0) && (
+        <ModeToggle mode={effectiveMode} onChange={changeMode} splitDisabled={narrow} />
+      )}
+      <Tooltip label="Muat ulang" side="bottom">
+        <button type="button" onClick={() => setTick((v) => v + 1)} className={`${TOOL_BUTTON} w-7`}>
+          <ReloadIcon />
+        </button>
+      </Tooltip>
+      <FullscreenButton active={fullscreen} onToggle={toggleFullscreen} />
+    </div>
+  );
+  // Layar penuh menutupi baris tab, jadi alatnya pindah ke baris sendiri di dalamnya.
+  const toolbar = fullscreen ? (
+    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-6">
+      <h2 className="text-sm font-semibold text-ink">Perubahan</h2>
+      {tools}
+    </div>
+  ) : (
+    <TabTools>{tools}</TabTools>
+  );
+  const rootProps = {
+    ref: rootRef,
+    "data-fullscreen": fullscreen ? "true" : undefined,
+    className: fullscreen ? "@container fixed inset-0 z-40 flex flex-col bg-page" : "@container flex h-full flex-col",
+  };
+
   if (summaryError) {
     return (
-      <div
-        data-fullscreen={fullscreen ? "true" : undefined}
-        className={fullscreen ? "fixed inset-0 z-40 flex flex-col bg-page p-6" : "p-6"}
-      >
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-line bg-panel px-4 py-7 text-center">
+      <div {...rootProps}>
+        {toolbar}
+        <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
           <p className="text-sm font-semibold text-ink">Gagal memuat perubahan workspace</p>
           <p className="max-w-md text-xs text-muted">{summaryError}</p>
           <div className="flex items-center gap-2">
             {scope && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setScope("");
                   setHeadRef("");
                 }}
-                className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
               >
                 Kembali ke Working tree
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              onClick={() => setTick((v) => v + 1)}
-              className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium text-ink hover:bg-hover"
-            >
+            <Button variant="secondary" size="xs" onClick={() => setTick((v) => v + 1)}>
               Coba lagi
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -466,118 +567,34 @@ export const Diff = memo(function Diff({
 
   if (!summary) {
     return (
-      <div
-        data-fullscreen={fullscreen ? "true" : undefined}
-        className={fullscreen ? "fixed inset-0 z-40 bg-page" : undefined}
-      >
+      <div {...rootProps}>
+        {toolbar}
         <p className="p-6 text-sm text-faint">Memuat…</p>
       </div>
     );
   }
 
-  const activeKey = active ?? files[0]?.key;
-  const comparingBranch = scope.startsWith("base:");
+  const collapseAll = allFiles.length > 1 && expanded.size > 0 && (
+    <Tooltip label="Ciutkan semua">
+      <button type="button" onClick={() => setExpanded(new Set())} className={`${TOOL_BUTTON} w-7`}>
+        <CollapseAllIcon />
+      </button>
+    </Tooltip>
+  );
+  const totals = (
+    <span className="shrink-0 font-mono text-xs">
+      <span className="text-tag-green-ink">+{total.additions}</span>{" "}
+      <span className="text-tag-red-ink">−{total.deletions}</span>
+    </span>
+  );
 
   return (
-    <div
-      ref={rootRef}
-      data-fullscreen={fullscreen ? "true" : undefined}
-      className={fullscreen ? "@container fixed inset-0 z-40 flex flex-col bg-page" : "@container flex h-full flex-col"}
-    >
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line px-5 py-2.5">
-        <h2 className="text-sm font-semibold text-ink">Perubahan</h2>
-        {summary.isRepo && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Combobox
-              value={scope}
-              options={scopeOptions}
-              onChange={(next) => {
-                setScope(next);
-                if (!next.startsWith("base:")) setHeadRef("");
-              }}
-              compact
-              ariaLabel="Pilih lingkup perbandingan diff"
-              searchPlaceholder="Cari branch atau commit…"
-              placeholder="Working tree"
-              className="max-w-[16rem]"
-              renderGroup={(group) => (
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">{group}</span>
-              )}
-            />
-            {comparingBranch && (
-              <>
-                <span className="text-xs text-faint" aria-hidden="true">
-                  →
-                </span>
-                <Combobox
-                  value={headRef}
-                  options={headOptions}
-                  onChange={setHeadRef}
-                  compact
-                  ariaLabel="Pilih branch target perbandingan"
-                  searchPlaceholder="Cari branch target…"
-                  placeholder="Working tree"
-                  className="max-w-[13rem]"
-                  renderGroup={(group) => (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">{group}</span>
-                  )}
-                />
-              </>
-            )}
-            {!scope && summary.branch && (
-              <span className="rounded bg-hover px-2 py-0.5 font-mono text-xs text-muted">{summary.branch}</span>
-            )}
-          </div>
-        )}
-        {summary.isRepo && allFiles.length > 0 && (
-          <span className="text-xs text-muted">
-            {total.files} file{" "}
-            <span className="font-mono text-tag-green-ink">+{total.additions}</span>{" "}
-            <span className="font-mono text-tag-red-ink">−{total.deletions}</span>
-          </span>
-        )}
-        <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-faint @5xl:block" title={summary.dir}>
-          {summary.dir}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
-          {taskId && checkpoints && checkpoints.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setCpOpen((v) => !v)}
-              aria-expanded={cpOpen}
-              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                cpOpen
-                  ? "border-accent bg-accent-soft text-accent-ink"
-                  : "border-line-strong text-muted hover:bg-hover hover:text-ink"
-              }`}
-            >
-              Checkpoint ({checkpoints.length})
-            </button>
-          )}
-          {summary.isRepo && allFiles.length > 1 && expanded.size > 0 && (
-            <button
-              type="button"
-              onClick={() => setExpanded(new Set())}
-              className="rounded-md border border-line-strong px-2.5 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
-            >
-              Ciutkan semua
-            </button>
-          )}
-          {summary.isRepo && allFiles.length > 0 && <ModeToggle mode={effectiveMode} onChange={changeMode} splitDisabled={narrow} />}
-          <button
-            type="button"
-            onClick={() => setTick((v) => v + 1)}
-            className="rounded-md border border-line-strong px-3 py-1 text-xs font-medium text-ink hover:bg-hover"
-          >
-            Muat ulang
-          </button>
-          <FullscreenButton active={fullscreen} onToggle={toggleFullscreen} />
-        </div>
-      </div>
+    <div {...rootProps}>
+      {toolbar}
 
       {/* Bilah Git Worktree (muncul bila tugas memakai worktree terisolasi) */}
       {taskId && worktree && (
-        <div data-worktree-bar className="border-b border-line bg-panel/70 px-5 py-2 text-xs">
+        <div data-worktree-bar className="border-b border-line px-6 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink">
               worktree: {worktree.branch}
@@ -589,12 +606,12 @@ export const Diff = memo(function Diff({
               </span>
             )}
             {worktree.mergedAt && (
-              <span className="rounded bg-tag-green px-1.5 py-0.5 text-[10.5px] font-medium text-tag-green-ink">
+              <span className="rounded bg-tag-green px-1.5 py-0.5 text-[11px] font-medium text-tag-green-ink">
                 sudah di-merge
               </span>
             )}
             {worktree.removedAt && (
-              <span className="rounded bg-hover px-1.5 py-0.5 text-[10.5px] text-muted">worktree dihapus</span>
+              <span className="rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted">worktree dihapus</span>
             )}
             {!worktree.removedAt && (
               <div className="ml-auto flex items-center gap-1.5">
@@ -633,7 +650,7 @@ export const Diff = memo(function Diff({
                 placeholder={`Pesan commit (jika masih ada file belum di-commit), mis. feat: ${taskId}`}
                 className="min-w-[14rem] flex-1 rounded-md border border-line bg-panel px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
               />
-              <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+              <label className="flex items-center gap-1.5 text-xs text-muted">
                 <input
                   type="checkbox"
                   checked={wtRemoveAfter}
@@ -732,7 +749,7 @@ export const Diff = memo(function Diff({
 
       {!worktree && wtNotice && (
         <p
-          className={`border-b border-line px-5 py-2 text-xs ${
+          className={`border-b border-line px-6 py-2 text-xs ${
             wtNotice.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
           }`}
         >
@@ -742,7 +759,7 @@ export const Diff = memo(function Diff({
 
       {/* Panel Auto-Checkpoint Rollback */}
       {cpOpen && taskId && checkpoints && checkpoints.length > 0 && (
-        <div data-checkpoints-panel className="border-b border-line bg-sunken/70 px-5 py-3 text-xs">
+        <div data-checkpoints-panel className="border-b border-line bg-panel px-6 py-3 text-xs">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-medium text-ink">
               Auto-Checkpoint sebelum giliran agen ({checkpoints.length})
@@ -808,18 +825,18 @@ export const Diff = memo(function Diff({
       )}
 
       {!summary.isRepo && (
-        <div className="m-5 flex flex-col items-center gap-1 rounded-lg border border-line bg-panel px-4 py-7 text-center">
+        <div className="flex flex-col items-center gap-1 px-6 py-16 text-center">
           <p className="text-sm font-semibold text-ink">Folder ini bukan repositori git</p>
           <p className="font-mono text-xs text-muted">{summary.dir}</p>
           <p className="mt-2 max-w-md text-xs text-muted">
-            Jalankan <code className="font-mono text-code-ink">git init</code> di folder itu kalau Anda ingin me-review
+            Jalankan <code className="font-mono text-ink">git init</code> di folder itu kalau Anda ingin me-review
             perubahan Engineer sebagai diff.
           </p>
         </div>
       )}
 
       {summary.isRepo && allFiles.length === 0 && (
-        <div className="m-5 flex flex-col items-center gap-1 rounded-lg border border-line bg-panel px-4 py-7 text-center">
+        <div className="flex flex-col items-center gap-1 px-6 py-16 text-center">
           <p className="text-sm font-semibold text-ink">Tidak ada perubahan</p>
           <p className="text-xs text-muted">
             {summary.compareLabel
@@ -831,49 +848,58 @@ export const Diff = memo(function Diff({
 
       {summary.isRepo && allFiles.length > 0 && (
         <div className="flex min-h-0 flex-1">
-          <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-panel @3xl:flex">
+          <aside className="hidden w-[280px] shrink-0 flex-col border-r border-line @3xl:flex">
+            <div className="flex h-11 shrink-0 items-center gap-2 pl-4 pr-2">
+              <span title={summary.dir} className="min-w-0 flex-1 truncate text-xs text-faint">
+                {total.files} berkas
+              </span>
+              {totals}
+              {collapseAll}
+            </div>
             {allFiles.length > 10 && (
-              <div className="border-b border-line p-2">
+              <div className="px-2 pb-2">
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={`Cari ${allFiles.length} file…`}
                   aria-label="Saring daftar file berubah"
-                  className="w-full rounded-md border border-line bg-page px-2.5 py-1 text-xs text-ink outline-none placeholder:text-faint focus:border-line-strong"
+                  className="h-8 w-full rounded-lg border border-line bg-page px-2.5 text-xs text-ink outline-none placeholder:text-faint focus:border-line-strong"
                 />
               </div>
             )}
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
               <DiffFileList files={files} active={activeKey} onSelect={selectFile} />
             </div>
           </aside>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
-            <div className="mb-3 @3xl:hidden">
+          <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-2">
+            <div className="mb-2 flex items-center gap-2 @3xl:hidden">
               <Select
                 value={activeKey ?? ""}
                 onChange={selectFile}
                 ariaLabel="Pilih file"
                 size="lg"
-                className="w-full"
+                className="min-w-0 flex-1"
                 options={files.map((file, index) => ({
                   value: file.key,
                   label: `${splitPath(file.path).name} (${SOURCE_BADGE[file.source].short}) · ${index + 1} dari ${files.length}`,
                   description: file.path,
                 }))}
               />
+              {totals}
+              {collapseAll}
             </div>
             {largeDiff && (
               <p
                 data-diff-budget-notice
-                className="mb-3 rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted"
+                className="py-2 text-xs text-muted"
               >
                 Menampilkan {expanded.size} dari {allFiles.length} file. Patch tiap file dimuat malas saat dibuka — klik header file atau pilih di daftar kiri.
                 {summary.truncatedUntracked ? ` (${summary.truncatedUntracked} file untracked lainnya tidak ditampilkan.)` : ""}
               </p>
             )}
             {files.length === 0 ? (
-              <p className="rounded-lg border border-line bg-panel p-4 text-center text-xs text-muted">
+              <p className="py-10 text-center text-xs text-muted">
                 Tidak ada file yang cocok dengan “{query}”.
               </p>
             ) : (
@@ -906,9 +932,9 @@ export const Diff = memo(function Diff({
 
       {/* Bilah review inline saat ada catatan baris yang dikumpulkan */}
       {comments.length > 0 && (
-        <div data-diff-review-bar className="border-t border-line-strong bg-panel px-5 py-2.5 text-xs">
+        <div data-diff-review-bar className="border-t border-line-strong bg-panel px-6 py-2.5 text-xs">
           {previewOpen && (
-            <pre className="mb-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-page p-3 font-mono text-[11.5px] text-ink">
+            <pre className="mb-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-page p-3 font-mono text-xs text-ink">
               {formattedPrompt}
             </pre>
           )}

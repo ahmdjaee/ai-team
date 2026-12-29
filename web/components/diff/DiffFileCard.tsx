@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject
 import { lineKey, type DiffComment } from "../../lib/diff-comments.ts";
 import type { DiffFileEntry, DiffFileMeta } from "../../lib/splitDiff.ts";
 import { Button } from "../Button.tsx";
+import { ChevronDownIcon, ChevronRightIcon } from "../SidebarIcons.tsx";
 import DiffBody, { type DiffLineTarget } from "./DiffBody.tsx";
 import { cardId, SOURCE_BADGE, STATUS_BADGE } from "./status.ts";
 
@@ -170,14 +171,17 @@ export const DiffFileCard = memo(function DiffFileCard({
     setDraftBody("");
   };
 
+  // Kartu tertutup tanpa catatan hanya berupa kepala berkas, tanpa bingkai kosong di bawahnya.
+  const hasContent = !collapsed || Boolean(activeDraftLine && onSaveComment) || Boolean(comments && comments.length > 0);
+
   return (
     <section
       ref={sectionRef}
       id={cardId(meta)}
       data-diff-card={meta.key}
-      className="scroll-mt-3 overflow-hidden rounded-lg border border-line bg-page"
+      className="min-w-0"
     >
-      <header className="sticky top-0 z-10 flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
+      <header className="sticky top-0 z-10 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 bg-page py-1.5">
         <button
           type="button"
           onClick={() => onToggle(meta.key)}
@@ -185,16 +189,14 @@ export const DiffFileCard = memo(function DiffFileCard({
           aria-label={collapsed ? `Buka ${activeMeta.path}` : `Ciutkan ${activeMeta.path}`}
           className="flex min-w-[8rem] flex-1 items-center gap-2 text-left hover:opacity-85"
         >
-          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded text-xs text-muted">
-            {collapsed ? "▸" : "▾"}
-          </span>
+          <span className="shrink-0 text-faint">{collapsed ? <ChevronRightIcon /> : <ChevronDownIcon />}</span>
           <span
             title={status.title}
             className={`flex size-[18px] shrink-0 items-center justify-center rounded font-mono text-[11px] font-semibold ${status.className}`}
           >
             {status.label}
           </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium text-ink" title={activeMeta.path}>
+          <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-ink" title={activeMeta.path}>
             {activeMeta.oldPath ? `${activeMeta.oldPath}  →  ${activeMeta.path}` : activeMeta.path}
           </span>
         </button>
@@ -203,91 +205,95 @@ export const DiffFileCard = memo(function DiffFileCard({
             {comments.length} catatan
           </span>
         )}
-        <span className={`shrink-0 rounded px-1.5 py-px text-[11px] font-medium ${source.className}`}>{source.label}</span>
+        <span className="shrink-0 text-xs text-faint">{source.label}</span>
         <button
           type="button"
           onClick={copyPath}
-          className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-hover hover:text-ink"
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink hover:bg-hover"
         >
           {copied ? "Tersalin" : "Salin path"}
         </button>
-        <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-xs font-medium">
+        <span className="flex shrink-0 items-center gap-2 font-mono text-xs font-medium">
           {activeMeta.additions > 0 && <span className="text-tag-green-ink">+{activeMeta.additions}</span>}
           {activeMeta.deletions > 0 && <span className="text-tag-red-ink">−{activeMeta.deletions}</span>}
           <ChangeBar additions={activeMeta.additions} deletions={activeMeta.deletions} />
         </span>
       </header>
-      {activeDraftLine && onSaveComment && (
-        <div data-diff-comment-editor className="border-b border-line bg-sunken/70 px-3.5 py-2.5 text-xs">
-          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <span className="font-mono font-semibold text-ink">
-              {activeMeta.path}:{activeDraftLine.line}
-            </span>
-            <span className="rounded bg-hover px-1.5 py-0.5 text-[10.5px] text-muted">
-              {activeDraftLine.side === "old" ? "baris lama" : "baris baru"}
-            </span>
-            {activeDraftLine.code.trim() && (
-              <code className="min-w-0 flex-1 truncate rounded bg-page px-1.5 py-0.5 font-mono text-[11px] text-muted">
-                {activeDraftLine.code.trim()}
-              </code>
-            )}
-          </div>
-          <textarea
-            autoFocus
-            rows={2}
-            value={draftBody}
-            onChange={(event) => setDraftBody(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                onCancelComment?.();
-              } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                submitComment();
-              }
-            }}
-            placeholder="Tulis catatan review untuk baris ini… (Ctrl+Enter untuk simpan)"
-            className="w-full resize-y rounded-md border border-line bg-page px-2.5 py-1.5 text-xs text-ink outline-none placeholder:text-faint focus:border-accent"
-          />
-          <div className="mt-2 flex items-center justify-end gap-1.5">
-            <Button type="button" variant="ghost" size="xs" onClick={onCancelComment}>
-              Batal
-            </Button>
-            <Button type="button" size="xs" disabled={!draftBody.trim()} onClick={submitComment}>
-              Simpan catatan
-            </Button>
-          </div>
-        </div>
-      )}
-      {comments && comments.length > 0 && (
-        <div data-diff-file-comments className="divide-y divide-line border-b border-line bg-panel/50 text-xs">
-          {comments.map((item) => (
-            <div key={item.id} className="flex items-start gap-2.5 px-3.5 py-2">
-              <span className="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-accent-ink">
-                {item.side === "old" ? `−L${item.line}` : `L${item.line}`}
-              </span>
-              <div className="min-w-0 flex-1">
-                {item.code.trim() && (
-                  <code className="mb-0.5 block truncate font-mono text-[11px] text-faint">{item.code.trim()}</code>
+      {hasContent && (
+        <div className="overflow-hidden rounded-lg border border-line bg-page">
+          {activeDraftLine && onSaveComment && (
+            <div data-diff-comment-editor className="border-b border-line bg-sunken/70 px-3.5 py-2.5 text-xs">
+              <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                <span className="font-mono font-semibold text-ink">
+                  {activeMeta.path}:{activeDraftLine.line}
+                </span>
+                <span className="rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted">
+                  {activeDraftLine.side === "old" ? "baris lama" : "baris baru"}
+                </span>
+                {activeDraftLine.code.trim() && (
+                  <code className="min-w-0 flex-1 truncate rounded bg-page px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                    {activeDraftLine.code.trim()}
+                  </code>
                 )}
-                <p className="whitespace-pre-wrap text-ink">{item.body}</p>
               </div>
-              {onDeleteComment && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteComment(item.id)}
-                  aria-label={`Hapus catatan baris ${item.line}`}
-                  title="Hapus catatan"
-                  className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-faint hover:bg-hover hover:text-tag-red-ink"
-                >
-                  ✕
-                </button>
-              )}
+              <textarea
+                autoFocus
+                rows={2}
+                value={draftBody}
+                onChange={(event) => setDraftBody(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    onCancelComment?.();
+                  } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    submitComment();
+                  }
+                }}
+                placeholder="Tulis catatan review untuk baris ini… (Ctrl+Enter untuk simpan)"
+                className="w-full resize-y rounded-md border border-line bg-page px-2.5 py-1.5 text-xs text-ink outline-none placeholder:text-faint focus:border-accent"
+              />
+              <div className="mt-2 flex items-center justify-end gap-1.5">
+                <Button type="button" variant="ghost" size="xs" onClick={onCancelComment}>
+                  Batal
+                </Button>
+                <Button type="button" size="xs" disabled={!draftBody.trim()} onClick={submitComment}>
+                  Simpan catatan
+                </Button>
+              </div>
             </div>
-          ))}
+          )}
+          {comments && comments.length > 0 && (
+            <div data-diff-file-comments className="divide-y divide-line border-b border-line bg-panel/50 text-xs">
+              {comments.map((item) => (
+                <div key={item.id} className="flex items-start gap-2.5 px-3.5 py-2">
+                  <span className="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink">
+                    {item.side === "old" ? `−L${item.line}` : `L${item.line}`}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    {item.code.trim() && (
+                      <code className="mb-0.5 block truncate font-mono text-[11px] text-faint">{item.code.trim()}</code>
+                    )}
+                    <p className="whitespace-pre-wrap text-ink">{item.body}</p>
+                  </div>
+                  {onDeleteComment && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteComment(item.id)}
+                      aria-label={`Hapus catatan baris ${item.line}`}
+                      title="Hapus catatan"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-faint hover:bg-hover hover:text-tag-red-ink"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {body}
         </div>
       )}
-      {body}
     </section>
   );
 });
