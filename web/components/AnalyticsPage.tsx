@@ -1,29 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ROLE_SHORT, STATUS_LABEL, STATUS_STYLE, api, type QuotaAlert, type UsageAnalytics } from "../api.ts";
+import { STATUS_LABEL, STATUS_STYLE, api, type QuotaAlert, type UsageAnalytics } from "../api.ts";
+import { PERIOD_TABS, barHeight, peakDay, periodDays, sharePercent, usd, type PeriodTab } from "../lib/analytics.ts";
+import { shortDate } from "../lib/day.ts";
+import { ENGINE_SHORT } from "../lib/engines.ts";
 import { projectPath, taskPath } from "../lib/paths.ts";
-import { ENGINE_SHORT } from "./EnginePicker.tsx";
-
-const WINDOWS = [
-  [7, "7 hari"],
-  [30, "30 hari"],
-  [90, "90 hari"],
-  [0, "Semua"],
-] as const;
-
-function usd(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "$0.00";
-  if (value >= 10) return `$${value.toFixed(2)}`;
-  if (value >= 0.1) return `$${value.toFixed(3)}`;
-  return `$${value.toFixed(4)}`;
-}
+import { roleShortOf, roleToneOf } from "../lib/role-presentation.ts";
+import { PageHeader } from "./PageHeader.tsx";
+import { TabBar } from "./TabBar.tsx";
 
 /**
- * Halaman Analitik Pemakaian & Biaya (`/analytics`) — tren harian, rincian per project,
- * per bot, per mesin, tugas termahal, serta status peringatan kuota langganan.
+ * Halaman Analitik (`/analytics`): biaya harian, rincian per project dan per bot, tugas termahal,
+ * serta peringatan kuota langganan.
  */
 export function AnalyticsPage() {
-  const [days, setDays] = useState<number>(30);
+  const [period, setPeriod] = useState<PeriodTab>("30");
+  const days = periodDays(period);
   const [data, setData] = useState<{ analytics: UsageAnalytics; quotaAlerts: QuotaAlert[] }>();
   const [error, setError] = useState<string>();
 
@@ -45,223 +37,201 @@ export function AnalyticsPage() {
 
   const analytics = data?.analytics;
   const quotaAlerts = data?.quotaAlerts ?? [];
-  const maxDaily = analytics ? Math.max(0.0001, ...analytics.daily.map((d) => d.costUsd)) : 1;
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-line px-8 pt-5 pb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold text-ink">Analitik &amp; Biaya</h2>
-          <div className="ml-auto flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-xs">
-            {WINDOWS.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={days === value}
-                onClick={() => setDays(value)}
-                className={`rounded-md px-2.5 py-1 transition-colors ${
-                  days === value ? "bg-hover font-medium text-ink" : "text-muted hover:text-ink"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="mt-1.5 text-xs text-muted">
-          Ringkasan pemakaian biaya bot, panel Tanya, kurator, serta distribusi per project &amp; peran.
-          Angka biaya berasal dari Claude; penugasan Gemini tercatat di jumlah tugas/penugasan.
-        </p>
-      </header>
+      <PageHeader
+        title="Analitik"
+        actions={
+          <span className="pr-2 text-xs text-faint">Biaya berasal dari Claude. Penugasan Gemini dihitung per tugas.</span>
+        }
+      />
+      <TabBar ariaLabel="Periode" tabs={PERIOD_TABS} value={period} onChange={setPeriod} />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-        <div className="mx-auto max-w-[1040px] space-y-6">
-          {error && <p className="rounded-lg border border-line bg-tag-red p-3 text-xs text-tag-red-ink">{error}</p>}
-          {!analytics && !error && <p className="text-xs text-faint">Memuat analitik…</p>}
+      <div className="@container min-h-0 flex-1 space-y-9 overflow-y-auto px-6 pt-7 pb-10">
+        {error && <p className="rounded-lg bg-tag-red px-3 py-2 text-[13px] text-tag-red-ink">{error}</p>}
+        {!analytics && !error && <p className="text-[13px] text-faint">Memuat analitik…</p>}
+        {analytics && (
+          <>
+            {quotaAlerts.length > 0 && <QuotaNotice alerts={quotaAlerts} />}
+            <Totals analytics={analytics} />
+            <DailyCost daily={analytics.daily} allTime={analytics.days === 0} />
 
-          {analytics && (
-            <>
-              {quotaAlerts.length > 0 && (
-                <section className="rounded-xl border border-line bg-tag-yellow px-4 py-3 text-xs text-tag-yellow-ink">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <strong>Peringatan kuota langganan:</strong>{" "}
-                      {quotaAlerts
-                        .map(
-                          (a) =>
-                            `${ENGINE_SHORT[a.engine]} ${a.percent}% (${a.label})${
-                              a.fallbackEngine ? ` — disarankan beralih sementara ke ${ENGINE_SHORT[a.fallbackEngine]}` : ""
-                            }`,
-                        )
-                        .join(" · ")}
-                    </div>
-                    <Link to="/settings" className="font-medium underline underline-offset-2">
-                      Atur di Pengaturan
+            <div className="grid grid-cols-1 gap-x-12 gap-y-9 @3xl:grid-cols-2">
+              <section>
+                <SectionTitle>Per project</SectionTitle>
+                {analytics.byProject.length === 0 && (
+                  <p className="py-2 text-[13px] text-faint">Belum ada pemakaian pada rentang ini.</p>
+                )}
+                {analytics.byProject.map((row) => (
+                  <Row key={row.projectId} cost={row.totalCostUsd}>
+                    <Link to={projectPath(row.projectId)} className="min-w-0 flex-1 truncate text-ink hover:underline">
+                      {row.projectName}
                     </Link>
-                  </div>
-                </section>
-              )}
-
-              {/* KPI Ringkasan */}
-              <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <div className="rounded-xl border border-line bg-panel p-4">
-                  <span className="text-[11px] font-medium text-muted">Total estimasi biaya</span>
-                  <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
-                    {usd(analytics.totals.totalCostUsd)}
-                  </p>
-                  <span className="mt-1 block text-[11px] text-faint">
-                    Bot {usd(analytics.totals.botCostUsd)} · Tanya {usd(analytics.totals.askCostUsd)}
-                  </span>
-                </div>
-
-                <div className="rounded-xl border border-line bg-panel p-4">
-                  <span className="text-[11px] font-medium text-muted">Kurator &amp; riwayat terhapus</span>
-                  <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
-                    {usd(analytics.totals.curatorCostUsd + analytics.totals.deletedCostUsd)}
-                  </p>
-                  <span className="mt-1 block text-[11px] text-faint">
-                    Kurator {usd(analytics.totals.curatorCostUsd)} · Dihapus {usd(analytics.totals.deletedCostUsd)}
-                  </span>
-                </div>
-
-                <div className="rounded-xl border border-line bg-panel p-4">
-                  <span className="text-[11px] font-medium text-muted">Jumlah tugas</span>
-                  <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
-                    {analytics.totals.totalTasks}
-                  </p>
-                  <span className="mt-1 block text-[11px] text-faint">
-                    {analytics.totals.doneTasks} selesai · {analytics.totals.activeTasks} aktif · {analytics.totals.failedTasks} gagal
-                  </span>
-                </div>
-
-                <div className="rounded-xl border border-line bg-panel p-4">
-                  <span className="text-[11px] font-medium text-muted">Penugasan per mesin</span>
-                  <div className="mt-1.5 space-y-1 text-xs">
-                    {analytics.byEngine.map((row) => (
-                      <div key={row.engine} className="flex items-center justify-between">
-                        <span className="text-ink">{ENGINE_SHORT[row.engine]}</span>
-                        <span className="font-mono text-muted">
-                          {row.assignments}× {row.costUsd > 0 ? `· ${usd(row.costUsd)}` : ""}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                    <span className="shrink-0 tabular-nums text-faint">{row.tasks} tugas</span>
+                  </Row>
+                ))}
               </section>
 
-              {/* Tren harian (bar chart CSS ringan) */}
-              <section className="rounded-xl border border-line bg-panel p-4">
-                <div className="mb-3 flex items-baseline justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
-                    Tren biaya harian ({analytics.daily.length} hari terakhir)
-                  </h3>
-                  <span className="font-mono text-[11px] text-faint">
-                    Puncak {usd(Math.max(0, ...analytics.daily.map((d) => d.costUsd)))}/hari
-                  </span>
-                </div>
-                <div className="flex h-32 items-end gap-1 pt-2">
-                  {analytics.daily.map((point) => {
-                    const heightPct = point.costUsd > 0 ? Math.max(6, Math.round((point.costUsd / maxDaily) * 100)) : 2;
-                    return (
-                      <div
-                        key={point.date}
-                        title={`${point.date}: ${usd(point.costUsd)} (${point.tasks} tugas)`}
-                        className="group relative flex h-full min-w-0 flex-1 items-end"
-                      >
-                        <div
-                          style={{ height: `${heightPct}%` }}
-                          className={`w-full rounded-t-sm transition-colors ${
-                            point.costUsd > 0 ? "bg-accent/80 group-hover:bg-accent" : "bg-line"
-                          }`}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-1.5 flex justify-between font-mono text-[10px] text-faint">
-                  <span>{analytics.daily[0]?.date}</span>
-                  <span>{analytics.daily[Math.floor(analytics.daily.length / 2)]?.date}</span>
-                  <span>{analytics.daily.at(-1)?.date}</span>
-                </div>
+              <section>
+                <SectionTitle>Per bot</SectionTitle>
+                {analytics.byRole.map((row) => (
+                  <Row key={row.role} cost={row.costUsd}>
+                    <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full bg-current ${roleToneOf(row.role).ink}`} />
+                    <span className="min-w-0 flex-1 truncate text-ink">{roleShortOf(row.role)}</span>
+                    <span className="shrink-0 tabular-nums text-faint">{row.tasks} tugas</span>
+                    <span className="w-10 shrink-0 text-right tabular-nums text-faint">{row.sharePercent}%</span>
+                  </Row>
+                ))}
               </section>
+            </div>
 
-              {/* Rincian per project & per bot */}
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <section className="rounded-xl border border-line bg-panel p-4">
-                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Per project</h3>
-                  {analytics.byProject.length === 0 ? (
-                    <p className="text-xs text-faint">Belum ada pemakaian pada rentang ini.</p>
-                  ) : (
-                    <div className="divide-y divide-line text-xs">
-                      {analytics.byProject.map((row) => (
-                        <div key={row.projectId} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
-                          <Link
-                            to={projectPath(row.projectId)}
-                            className="min-w-0 flex-1 truncate font-medium text-ink hover:underline"
-                          >
-                            {row.projectName}
-                          </Link>
-                          <span className="shrink-0 text-faint">{row.tasks} tugas</span>
-                          <span className="w-20 shrink-0 text-right font-mono font-medium tabular-nums text-ink">
-                            {usd(row.totalCostUsd)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section className="rounded-xl border border-line bg-panel p-4">
-                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Per bot</h3>
-                  <div className="space-y-2.5 text-xs">
-                    {analytics.byRole.map((row) => (
-                      <div key={row.role}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-ink">{ROLE_SHORT[row.role]}</span>
-                          <span className="font-mono text-muted">
-                            {row.tasks} tugas · {usd(row.costUsd)} ({row.sharePercent}%)
-                          </span>
-                        </div>
-                        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-hover">
-                          <div
-                            className="h-full rounded-full bg-accent/80"
-                            style={{ width: `${row.sharePercent}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              </div>
-
-              {/* Tugas dengan biaya terbesar */}
-              {analytics.topTasks.length > 0 && (
-                <section className="rounded-xl border border-line bg-panel p-4">
-                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Tugas dengan biaya terbesar</h3>
-                  <div className="divide-y divide-line text-xs">
-                    {analytics.topTasks.map((item) => (
-                      <div key={item.id} className="flex flex-wrap items-center gap-2.5 py-2 first:pt-0 last:pb-0">
-                        <Link to={taskPath(item.id)} className="min-w-0 flex-1 truncate font-medium text-ink hover:underline">
-                          <span className="mr-2 font-mono text-[11px] text-muted">{item.id}</span>
-                          {item.title}
-                        </Link>
-                        <span className="shrink-0 text-[11px] text-faint">{item.projectName}</span>
-                        <span className="shrink-0 text-[11px] text-muted">{ROLE_SHORT[item.role]}</span>
-                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10.5px] ${STATUS_STYLE[item.status]}`}>
-                          {STATUS_LABEL[item.status]}
-                        </span>
-                        <span className="w-20 shrink-0 text-right font-mono font-medium tabular-nums text-ink">
-                          {usd(item.totalCostUsd)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-            </>
-          )}
-        </div>
+            {analytics.topTasks.length > 0 && (
+              <section>
+                <SectionTitle>Tugas dengan biaya terbesar</SectionTitle>
+                {analytics.topTasks.map((item) => (
+                  <Row key={item.id} cost={item.totalCostUsd}>
+                    <Link to={taskPath(item.id)} className="min-w-0 flex-1 truncate text-ink hover:underline">
+                      <span className="mr-2 text-xs text-faint">{item.id}</span>
+                      {item.title}
+                    </Link>
+                    <span className="max-w-[30%] shrink-0 truncate text-xs text-faint">
+                      {roleShortOf(item.role)} · {item.projectName}
+                    </span>
+                    <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs ${STATUS_STYLE[item.status]}`}>
+                      {STATUS_LABEL[item.status]}
+                    </span>
+                  </Row>
+                ))}
+              </section>
+            )}
+          </>
+        )}
       </div>
     </div>
+  );
+}
+
+function SectionTitle({ children }: { children: ReactNode }) {
+  return <h2 className="text-sm font-semibold text-ink">{children}</h2>;
+}
+
+/** Baris tabel bergaris tipis; biaya selalu di kolom paling kanan. */
+function Row({ cost, children }: { cost: number; children: ReactNode }) {
+  return (
+    <div className="flex h-10 items-center gap-3 border-b border-line text-[13px]">
+      {children}
+      <span className="w-20 shrink-0 text-right font-medium tabular-nums text-ink">{usd(cost)}</span>
+    </div>
+  );
+}
+
+function QuotaNotice({ alerts }: { alerts: QuotaAlert[] }) {
+  const text = alerts
+    .map((alert) => {
+      const fallback = alert.fallbackEngine ? ` — disarankan beralih sementara ke ${ENGINE_SHORT[alert.fallbackEngine]}` : "";
+      return `${ENGINE_SHORT[alert.engine]} ${alert.percent}% (${alert.label})${fallback}`;
+    })
+    .join(" · ");
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tag-yellow px-3 py-2 text-[13px] text-tag-yellow-ink">
+      <div>
+        <strong>Peringatan kuota langganan:</strong> {text}
+      </div>
+      <Link to="/settings" className="font-medium underline underline-offset-2">
+        Atur di Pengaturan
+      </Link>
+    </section>
+  );
+}
+
+function Totals({ analytics }: { analytics: UsageAnalytics }) {
+  const { totals, byEngine } = analytics;
+  const cost = [`Bot ${usd(totals.botCostUsd)}`, `Tanya ${usd(totals.askCostUsd)}`];
+  if (totals.deletedCostUsd > 0) cost.push(`Terhapus ${usd(totals.deletedCostUsd)}`);
+  const figures = [
+    { label: "Total biaya", value: usd(totals.totalCostUsd), note: cost.join(" · ") },
+    {
+      label: "Kurator memori",
+      value: usd(totals.curatorCostUsd),
+      note: `${sharePercent(totals.curatorCostUsd, totals.totalCostUsd)}% dari total`,
+    },
+    {
+      label: "Tugas",
+      value: String(totals.totalTasks),
+      note: `${totals.doneTasks} selesai · ${totals.activeTasks} aktif · ${totals.failedTasks} gagal`,
+    },
+    {
+      label: "Penugasan",
+      value: String(byEngine.reduce((sum, row) => sum + row.assignments, 0)),
+      note: byEngine
+        .map((row) => `${ENGINE_SHORT[row.engine]} ${row.assignments}${row.costUsd > 0 ? ` (${usd(row.costUsd)})` : ""}`)
+        .join(" · "),
+    },
+  ];
+  return (
+    <section aria-label="Ringkasan" className="grid grid-cols-2 gap-y-6 @3xl:grid-cols-4">
+      {figures.map((figure, index) => (
+        <div
+          key={figure.label}
+          className={`min-w-0 pr-6 ${index % 2 === 1 ? "border-l border-line pl-6" : ""} ${
+            index === 2 ? "@3xl:border-l @3xl:border-line @3xl:pl-6" : ""
+          }`}
+        >
+          <p className="text-xs text-muted">{figure.label}</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{figure.value}</p>
+          <p className="mt-1 text-xs text-faint">{figure.note}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Sampai sekian hari, tiap batang punya label tanggalnya sendiri. */
+const LABEL_EACH_MAX = 10;
+
+function DailyCost({ daily, allTime }: { daily: UsageAnalytics["daily"]; allTime: boolean }) {
+  const peak = peakDay(daily);
+  const each = daily.length <= LABEL_EACH_MAX;
+  const labels = each ? daily : [daily[0], daily[Math.floor(daily.length / 2)], daily.at(-1)].filter((point) => point !== undefined);
+  const gap = daily.length > 45 ? "gap-0.5" : "gap-2";
+  return (
+    <section>
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="flex items-baseline gap-2">
+          <SectionTitle>Biaya harian</SectionTitle>
+          {/* Server hanya mengirim tren 30 hari untuk seluruh riwayat. */}
+          {allTime && <span className="text-xs text-faint">{daily.length} hari terakhir</span>}
+        </div>
+        {peak && (
+          <span className="text-xs tabular-nums text-faint">
+            Puncak {usd(peak.costUsd)} pada {shortDate(peak.date)}
+          </span>
+        )}
+      </div>
+      <div className={`mt-4 flex h-36 items-end ${gap}`}>
+        {daily.map((point) => (
+          <div
+            key={point.date}
+            title={`${shortDate(point.date)}: ${usd(point.costUsd)} (${point.tasks} tugas)`}
+            className="group flex h-full min-w-0 flex-1 items-end justify-center"
+          >
+            <div
+              style={{ height: `${barHeight(point.costUsd, peak?.costUsd ?? 0)}%` }}
+              className={`w-full max-w-14 rounded-t-[3px] transition-colors ${
+                point.costUsd > 0 ? "bg-accent group-hover:bg-accent-hover" : "bg-line"
+              }`}
+            />
+          </div>
+        ))}
+      </div>
+      <div className={`mt-2 flex text-xs tabular-nums text-faint ${each ? gap : "justify-between"}`}>
+        {labels.map((point) => (
+          <span key={point.date} className={each ? "min-w-0 flex-1 text-center" : ""}>
+            {shortDate(point.date)}
+          </span>
+        ))}
+      </div>
+    </section>
   );
 }

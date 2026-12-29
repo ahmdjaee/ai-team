@@ -1,15 +1,28 @@
-import { RoleLabel } from "./RoleLabel.tsx";
-import { useMemo } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ROLE_SHORT, api, type ProjectInfo, type Slots, type TaskListItem } from "../api.ts";
-import { formatRelativeAge } from "../lib/sidebar.ts";
+import { useEngines } from "../accounts.ts";
+import { deriveActivity, formatElapsed } from "../activity.ts";
+import { STATUS_LABEL, STATUS_STYLE, api, type EngineInfo, type ProjectInfo, type Slots, type TaskListItem } from "../api.ts";
+import { activeTabContent, groupActiveTasks, slotIndicator, type ActiveTab } from "../lib/active.ts";
+import { useNow } from "../lib/clock.ts";
+import { ENGINE_SHORT, modelName } from "../lib/engines.ts";
 import { taskPath } from "../lib/paths.ts";
+import { roleCodeOf, roleShortOf, roleToneOf } from "../lib/role-presentation.ts";
+import { useTaskThread } from "../useTaskThread.ts";
 import { Button } from "./Button.tsx";
-import { ActivityIcon, ArrowUpRightIcon, LockIcon } from "./SidebarIcons.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { RelativeTime } from "./RelativeTime.tsx";
+import { TabBar } from "./TabBar.tsx";
+
+const EMPTY: Record<ActiveTab, string> = {
+  running: "Tidak ada agen yang sedang berjalan saat ini.",
+  attention: "Tidak ada agen yang menunggu Anda.",
+  queued: "Antrean kosong.",
+};
 
 /**
- * Halaman Sedang Berjalan (`/active`) — memantau semua agen aktif & antrean lintas project,
- * lengkap dengan kapasitas slot agen dan pintasan ke Live / Chat.
+ * Halaman Sedang berjalan (`/active`): semua agen aktif, yang menunggu pemilik, dan antrean lintas project,
+ * lengkap dengan kapasitas slot agen dan pintasan ke Live / Kerja.
  */
 export function ActivePage({
   tasks,
@@ -22,163 +35,196 @@ export function ActivePage({
   slots?: Slots;
   onChanged: () => void;
 }) {
-  const navigate = useNavigate();
-  const [search] = useSearchParams();
-  const projectsMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const [tab, setTab] = useState<ActiveTab>("running");
+  const { engines } = useEngines();
+  const projectsMap = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
+  const groups = useMemo(() => groupActiveTasks(tasks), [tasks]);
+  const { main, next } = activeTabContent(groups, tab);
+  const indicator = slots && slotIndicator(slots);
 
-  const running = useMemo(() => tasks.filter((t) => t.status === "running"), [tasks]);
-  const queued = useMemo(() => tasks.filter((t) => t.status === "queued"), [tasks]);
-  const inUse = slots?.inUse ?? running.length;
-  const maxSlots = slots?.max ?? 2;
+  const row = (task: TaskListItem) => (
+    <AgentRow key={task.id} task={task} project={projectsMap.get(task.projectId)} engines={engines} onChanged={onChanged} />
+  );
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-line px-8 pt-5 pb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <ActivityIcon className="h-4 w-4 text-tag-red-ink" />
-          <h2 className="text-lg font-semibold text-ink">Sedang Berjalan</h2>
-          <span className="rounded-full bg-tag-red px-2 py-0.5 font-mono text-[10.5px] font-semibold text-tag-red-ink">
-            {running.length} agen aktif
-          </span>
-
-          <div className="ml-auto flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs">
-            <span className="text-muted">Slot agen</span>
-            <span className="inline-flex items-center gap-1" aria-hidden="true">
-              {Array.from({ length: Math.max(1, maxSlots) }, (_, i) => (
-                <span
-                  key={i}
-                  className={`h-1.5 w-3 rounded-sm ${i < inUse ? "bg-accent" : "bg-line-strong"}`}
-                />
-              ))}
-            </span>
-            <span className="font-mono font-semibold text-ink">
-              {inUse} / {maxSlots}
-            </span>
-          </div>
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          Pantau seluruh bot yang sedang berjalan lintas project beserta status slot dan antrean workspace.
-        </p>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-        <div className="mx-auto max-w-[1040px] space-y-6">
-          {running.length === 0 ? (
-            <div className="rounded-xl border border-line bg-panel px-6 py-10 text-center text-sm text-faint">
-              Tidak ada agen yang sedang berjalan saat ini.
+      <PageHeader
+        title="Sedang berjalan"
+        actions={
+          indicator && (
+            <div className="flex items-center gap-3 pr-2 text-xs text-muted">
+              <span className="flex items-center gap-1" aria-hidden="true">
+                {indicator.bars.map((used, index) => (
+                  <span key={index} className={`h-1 w-3.5 rounded-full ${used ? "bg-accent" : "bg-line-strong"}`} />
+                ))}
+              </span>
+              <span className="tabular-nums">{indicator.label}</span>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {running.map((task) => {
-                const project = projectsMap.get(task.projectId);
-                const latest = task.assignments.at(-1);
-                return (
-                  <div
-                    key={task.id}
-                    className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4"
-                  >
-                    <div className="flex items-center gap-2 text-xs">
-                      {project && <span className="font-medium text-accent-ink">{project.name}</span>}
-                      {project && <span className="text-faint">·</span>}
-                      <span className="font-mono text-muted">{task.id}</span>
-                      <RoleLabel role={task.role} badge className="font-mono text-[10px]" />
-                      {task.live && (
-                        <span className="inline-flex items-center gap-1 rounded bg-tag-red px-1.5 py-0.5 text-[10px] font-semibold text-tag-red-ink">
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-tag-red-ink" />
-                          live browser
-                        </span>
-                      )}
-                      <span className="ml-auto font-mono text-[11px] text-faint">
-                        {formatRelativeAge(task.startedAt ?? task.updatedAt)}
-                      </span>
-                    </div>
+          )
+        }
+      />
+      <TabBar
+        ariaLabel="Saringan agen"
+        tabs={[
+          { id: "running", label: "Berjalan", count: groups.running.length },
+          { id: "attention", label: "Butuh Anda", count: groups.attention.length },
+          { id: "queued", label: "Antre", count: groups.queued.length },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
-                    <h3 className="text-sm font-semibold text-ink">{task.title}</h3>
-
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
-                      <span>{ROLE_SHORT[task.role]}</span>
-                      {latest?.engine === "antigravity" && <span>· Gemini</span>}
-                      {latest?.context && <span>· Konteks {Math.round(latest.context.percentage)}%</span>}
-                      {task.assetCount > 0 && <span>· {task.assetCount} bukti</span>}
-                      {task.costUsd > 0 && <span className="font-mono">· ${task.costUsd.toFixed(4)}</span>}
-                      {project && (
-                        <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-faint">
-                          <LockIcon className="h-2.5 w-2.5 text-tag-yellow-ink" />
-                          {project.workspaceDir}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-auto flex items-center gap-2 pt-1">
-                      {task.live ? (
-                        <>
-                          <Button size="sm" onClick={() => navigate(taskPath(task.id, "live", search))}>
-                            <span>Pantau Live</span>
-                            <ArrowUpRightIcon className="h-2.5 w-2.5" />
-                          </Button>
-                          <button
-                            type="button"
-                            onClick={() => navigate(taskPath(task.id, "work", search))}
-                            className="rounded-lg border border-line bg-raised px-3 py-1.5 text-xs text-ink transition-colors hover:bg-hover"
-                          >
-                            Buka Chat
-                          </button>
-                        </>
-                      ) : (
-                        <Button size="sm" onClick={() => navigate(taskPath(task.id, "work", search))}>
-                          <span>Buka Chat</span>
-                          <ArrowUpRightIcon className="h-2.5 w-2.5" />
-                        </Button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void api.interrupt(task.id).then(onChanged)}
-                        className="ml-auto rounded-lg bg-tag-red px-3 py-1.5 text-xs font-medium text-tag-red-ink transition-opacity hover:opacity-90"
-                      >
-                        Stop
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {queued.length > 0 && (
-            <section className="rounded-xl border border-line bg-panel p-4">
-              <div className="mb-3 flex items-center gap-2">
-                <span className="font-mono text-[10px] font-semibold tracking-wider text-muted">ANTREAN WORKSPACE</span>
-                <span className="rounded-full bg-tag-gray px-2 py-0.5 text-[10px] text-tag-gray-ink">
-                  {queued.length} mengantre
-                </span>
-              </div>
-              <div className="space-y-2">
-                {queued.map((task) => {
-                  const project = projectsMap.get(task.projectId);
-                  return (
-                    <div
-                      key={task.id}
-                      className="flex flex-wrap items-center gap-2.5 rounded-lg border border-line bg-sunken px-3 py-2 text-xs"
-                    >
-                      <span className="font-mono text-muted">{task.id}</span>
-                      <RoleLabel role={task.role} badge className="font-mono text-[10px]" />
-                      <button
-                        type="button"
-                        onClick={() => navigate(taskPath(task.id, undefined, search))}
-                        className="min-w-0 flex-1 truncate text-left font-medium text-ink hover:underline"
-                      >
-                        {project ? `${project.name} · ` : ""}
-                        {task.title}
-                      </button>
-                      <span className="text-[11px] text-faint">Menunggu giliran slot / kunci workspace</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-        </div>
+      <div className="@container min-h-0 flex-1 overflow-y-auto px-6 pt-2 pb-8">
+        {main.length === 0 ? <p className="py-16 text-center text-[13px] text-faint">{EMPTY[tab]}</p> : main.map(row)}
+        {next.length > 0 && (
+          <section className="pt-8">
+            <h2 className="pb-1 text-xs font-medium text-muted">Berikutnya</h2>
+            {next.map(row)}
+          </section>
+        )}
       </div>
     </div>
   );
+}
+
+function AgentRow({ task, project, engines, onChanged }: {
+  task: TaskListItem;
+  project?: ProjectInfo;
+  engines?: EngineInfo[];
+  onChanged: () => void;
+}) {
+  const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const tone = roleToneOf(task.role);
+  const latest = task.assignments.at(-1);
+  const engine = latest?.engine ?? "claude";
+  const model = modelName(engines?.find((item) => item.id === engine)?.models, latest?.model) ?? ENGINE_SHORT[engine];
+  const running = task.status === "running";
+  const open = () => navigate(taskPath(task.id, "work", search));
+  const stop = () => void api.interrupt(task.id).then(onChanged);
+
+  const details: ReactNode[] = [task.id, roleShortOf(task.role)];
+  if (project) details.push(<span title={project.workspaceDir}>{project.name}</span>);
+  if (running) {
+    details.push(model);
+    if (task.assetCount > 0) details.push(`${task.assetCount} bukti`);
+    if (task.costUsd > 0) details.push(`$${task.costUsd.toFixed(4)}`);
+  } else if (task.status === "waiting") {
+    details.push(<>menunggu keputusan Anda · <RelativeTime value={task.updatedAt} /></>);
+  } else {
+    details.push("menunggu giliran slot / kunci workspace");
+  }
+
+  return (
+    <div className="flex min-h-[72px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-3.5">
+      <span
+        aria-hidden="true"
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${tone.surface} ${tone.ink}`}
+      >
+        {roleCodeOf(task.role)}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={open}
+            title={task.title}
+            className={`min-w-0 truncate rounded-sm text-left text-sm text-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 ${running ? "font-semibold" : ""}`}
+          >
+            {task.title}
+          </button>
+          {running && task.live && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-tag-red-ink">
+              <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-live-dot" />
+              live browser
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 truncate text-xs text-faint">
+          {details.map((detail, index) => (
+            <span key={index}>
+              {index > 0 && " · "}
+              {detail}
+            </span>
+          ))}
+        </p>
+      </div>
+
+      {running && <RunningStep taskId={task.id} savedPercent={latest?.context?.percentage} />}
+
+      <div className="flex shrink-0 items-center gap-2">
+        {running && (
+          <>
+            {task.live ? (
+              <Button variant="secondary" size="xs" className="min-w-16" onClick={() => navigate(taskPath(task.id, "live", search))}>
+                Tonton
+              </Button>
+            ) : (
+              <Button variant="secondary" size="xs" className="min-w-16" onClick={open}>
+                Buka
+              </Button>
+            )}
+            <Button variant="ghost" size="xs" onClick={stop}>
+              Hentikan
+            </Button>
+          </>
+        )}
+        {task.status === "waiting" && (
+          <>
+            <StatusTag task={task} />
+            <Button size="xs" onClick={open}>
+              Tinjau persetujuan
+            </Button>
+          </>
+        )}
+        {task.status === "queued" && (
+          <>
+            <StatusTag task={task} />
+            <Button variant="ghost" size="xs" onClick={stop}>
+              Batalkan
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StatusTag({ task }: { task: TaskListItem }) {
+  return (
+    <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[task.status]}`}>
+      {STATUS_LABEL[task.status]}
+    </span>
+  );
+}
+
+/**
+ * Langkah yang sedang dilakukan, lama giliran, dan pemakaian konteks satu agen. Daftar tugas tidak memuat langkahnya,
+ * jadi baris yang berjalan menyimak event tugasnya sendiri; jumlahnya dibatasi slot agen. Dipisah dari barisnya supaya
+ * teks yang mengalir hanya merender ulang bagian ini.
+ */
+function RunningStep({ taskId, savedPercent }: { taskId: string; savedPercent?: number }) {
+  const { events, status, streaming, context } = useTaskThread(taskId, 0);
+  const activity = deriveActivity({ status, streaming: streaming.text.length > 0, events });
+  const percent = context?.percentage ?? savedPercent;
+  return (
+    // Di wadah sempit bagian ini turun ke baris kedua, di bawah judul.
+    <div className="order-last flex min-w-0 basis-full items-center gap-4 pl-12 @4xl:order-none @4xl:flex-1 @4xl:basis-0 @4xl:pl-0">
+      <span className="flex min-w-0 flex-1 items-center gap-2 text-[13px] text-muted">
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border-2 border-accent" />
+        <span className="truncate" title={activity?.label}>
+          {activity?.label ?? "Agen sedang bekerja"}
+        </span>
+      </span>
+      {activity?.since && <Elapsed since={activity.since} />}
+      {percent !== undefined && (
+        <span className="w-20 shrink-0 text-right text-xs tabular-nums text-faint">{Math.round(percent)}% konteks</span>
+      )}
+    </div>
+  );
+}
+
+function Elapsed({ since }: { since: string }) {
+  const now = useNow(true);
+  return <span className="shrink-0 text-[13px] tabular-nums text-ink">{formatElapsed(now - Date.parse(since))}</span>;
 }

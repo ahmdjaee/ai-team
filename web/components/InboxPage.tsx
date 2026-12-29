@@ -1,75 +1,107 @@
-import { ConversationRow } from "./ConversationRow.tsx";
-
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { type ProjectInfo, type TaskListItem } from "../api.ts";
+import { startOfDay } from "../lib/day.ts";
+import { groupInboxByDay, inboxTabs, type InboxTab } from "../lib/inbox.ts";
 import { isTaskUnread, sortSidebarTasks, type TaskSeenState } from "../lib/sidebar.ts";
 import { taskPath } from "../lib/paths.ts";
-import { InboxIcon } from "./SidebarIcons.tsx";
+import { Button } from "./Button.tsx";
+import { ConversationRow } from "./ConversationRow.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { Select } from "./Select.tsx";
+import { CheckIcon } from "./SidebarIcons.tsx";
+import { TabBar } from "./TabBar.tsx";
+
+const EMPTY: Record<InboxTab, string> = {
+  all: "Belum ada percakapan.",
+  unread: "Semua percakapan sudah dibaca.",
+  attention: "Tidak ada yang menunggu Anda.",
+};
+
+/** Hari ini (tengah malam setempat). Daftar baru dirender ulang saat harinya berganti, bukan tiap menit. */
+function useToday(): number {
+  const [today, setToday] = useState(() => startOfDay(Date.now()));
+  useEffect(() => {
+    const timer = setInterval(() => setToday(startOfDay(Date.now())), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return today;
+}
 
 /** Daftar percakapan lintas project, memakai status baca yang sama dengan sidebar. */
 export function InboxPage({
   tasks,
   projects,
   seenTasks,
+  onMarkRead,
 }: {
   tasks: TaskListItem[];
   projects: ProjectInfo[];
   seenTasks: TaskSeenState;
+  /** Tandai tugas-tugas ini sudah dibaca. Tanpa ini tombol "Tandai semua dibaca" tidak ditampilkan. */
+  onMarkRead?: (ids: string[]) => void;
 }) {
-  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [tab, setTab] = useState<InboxTab>("all");
+  const [project, setProject] = useState("");
   const navigate = useNavigate();
   const [search] = useSearchParams();
+  const today = useToday();
 
-  const names = useMemo(() => new Map(projects.map(project => [project.id, project.name])), [projects]);
+  const names = useMemo(() => new Map(projects.map((item) => [item.id, item.name])), [projects]);
+  // Project yang dihapus selagi disaring kembali ke semua project.
+  const scope = names.has(project) ? project : "";
   const conversations = useMemo(() => sortSidebarTasks(tasks), [tasks]);
-  const unread = conversations.filter(task => isTaskUnread(task, seenTasks));
-  const visible = filter === "unread" ? unread : conversations;
+  const lists = useMemo(() => inboxTabs(conversations, seenTasks, scope), [conversations, seenTasks, scope]);
+  const days = useMemo(() => groupInboxByDay(lists[tab], today), [lists, tab, today]);
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-line px-8 pt-5 pb-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <InboxIcon className="h-4 w-4 text-muted" />
-          <h2 className="text-lg font-semibold text-ink">Kotak Masuk</h2>
-          {unread.length > 0 && (
-            <span className="rounded-full bg-hover px-2 py-0.5 text-[10.5px] font-medium text-muted">
-              {unread.length} belum dibaca
-            </span>
-          )}
-        </div>
-        <p className="mt-2 text-xs text-muted">Percakapan dari semua project, aktivitas terbaru di atas.</p>
-        <div className="mt-3 flex items-center gap-1.5">
-          {([
-            ["all", `Semua · ${conversations.length}`],
-            ["unread", `Belum dibaca · ${unread.length}`],
-          ] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={filter === id}
-              onClick={() => setFilter(id)}
-              className={`rounded-md border px-2.5 py-1 text-[11.5px] transition-colors ${
-                filter === id
-                  ? "border-line-strong bg-hover font-medium text-ink"
-                  : "border-line bg-panel text-muted hover:text-ink"
-              }`}
+      <PageHeader
+        title="Kotak Masuk"
+        actions={
+          onMarkRead && (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={lists.unread.length === 0}
+              onClick={() => onMarkRead(lists.unread.map((task) => task.id))}
             >
-              {label}
-            </button>
-          ))}
-        </div>
-      </header>
+              <CheckIcon />
+              Tandai semua dibaca
+            </Button>
+          )
+        }
+      />
+      <TabBar
+        ariaLabel="Saringan Kotak Masuk"
+        tabs={[
+          { id: "all", label: "Semua", count: lists.all.length },
+          { id: "unread", label: "Belum dibaca", count: lists.unread.length },
+          { id: "attention", label: "Butuh Anda", count: lists.attention.length },
+        ]}
+        value={tab}
+        onChange={setTab}
+        right={
+          <Select
+            value={scope}
+            onChange={setProject}
+            ariaLabel="Saring menurut project"
+            options={[{ value: "", label: "Semua project" }, ...projects.map((item) => ({ value: item.id, label: item.name }))]}
+            size="sm"
+            muted
+            className="max-w-48"
+          />
+        }
+      />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-        <div className="mx-auto max-w-[880px]">
-          {visible.length === 0 ? (
-            <p className="rounded-xl border border-line bg-panel px-4 py-6 text-center text-xs text-faint">
-              {filter === "unread" ? "Semua percakapan sudah dibaca." : "Belum ada percakapan."}
-            </p>
-          ) : (
-            <div className="overflow-hidden rounded-xl border border-line bg-panel">
-              {visible.map(task => (
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8">
+        {days.length === 0 ? (
+          <p className="py-16 text-center text-[13px] text-faint">{EMPTY[tab]}</p>
+        ) : (
+          days.map((day) => (
+            <section key={day.label} className="pt-6">
+              <h2 className="pb-1 text-xs font-medium text-muted">{day.label}</h2>
+              {day.tasks.map((task) => (
                 <ConversationRow
                   key={task.id}
                   task={task}
@@ -78,9 +110,9 @@ export function InboxPage({
                   onOpen={() => navigate(taskPath(task.id, "work", search))}
                 />
               ))}
-            </div>
-          )}
-        </div>
+            </section>
+          ))
+        )}
       </div>
     </div>
   );
