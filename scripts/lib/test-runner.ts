@@ -60,6 +60,7 @@ export const ALL_SUITES: readonly TestSuite[] = [
   { name: "delete", script: "scripts/check-delete.ts", category: "unit" },
   { name: "chat-tasks", script: "scripts/check-chat-tasks.ts", category: "unit" },
   { name: "acp", script: "scripts/check-acp.ts", category: "unit", timeoutMs: 90_000 },
+  { name: "opencode", script: "scripts/check-opencode.ts", category: "unit", timeoutMs: 90_000 },
   { name: "accounts", script: "scripts/check-accounts.ts", category: "unit" },
   { name: "usage", script: "scripts/check-usage.ts", category: "unit" },
   { name: "mjpeg", script: "scripts/check-mjpeg.ts", category: "unit" },

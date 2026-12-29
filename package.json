@@ -65,6 +65,7 @@
     "check:delete": "bun scripts/check-delete.ts",
     "check:chat-tasks": "bun scripts/check-chat-tasks.ts",
     "check:acp": "bun scripts/check-acp.ts",
+    "check:opencode": "bun scripts/check-opencode.ts",
     "check:accounts": "bun scripts/check-accounts.ts",
     "check:usage": "bun scripts/check-usage.ts",
     "check:mjpeg": "bun scripts/check-mjpeg.ts",

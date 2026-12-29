@@ -8,6 +8,10 @@ import type { AskQuestion } from "../../types.ts";
 export type ToolClass =
   | { kind: "read"; path: string }
   | { kind: "write"; path: string }
+  /** Mencari isi atau nama berkas di seluruh folder ini dan turunannya (grep, glob, list). */
+  | { kind: "search"; path: string }
+  /** Satu tool yang menulis beberapa berkas sekaligus (patch). */
+  | { kind: "writes"; paths: string[] }
   | { kind: "exec"; command: string }
   | { kind: "ours" }
   | { kind: "foreign_mcp"; server: string }

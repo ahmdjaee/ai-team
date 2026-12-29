@@ -7,7 +7,7 @@ import { ROLES, ROLE_IDS, permissionsFor, roleOrFallback } from "../../roles.ts"
 import { isReadOnlySshAllowed } from "../../ssh-readonly.ts";
 import type { AutonomyMode, RoleId } from "../../types.ts";
 import { hasHiddenEffects, matchBashRules, matchPathRules, splitCommand } from "./rules.ts";
-import { classifyTool } from "./tools.ts";
+import { classifyTool, type ToolClass } from "./tools.ts";
 
 /**
  * Keputusan izin satu tool call agy, dibuat oleh hook PreToolUse sebelum tool berjalan.
@@ -35,6 +35,8 @@ export type DecideInput = {
   conversationId?: string;
   /** Pagar keras perintah shell (`commandVerdict` di guard.ts), disuntikkan supaya modul ini bisa diuji. */
   commandVerdict: (command: string) => { decision: "deny" | "ask" | "pass"; message: string };
+  /** Pengenal tool mesin ini; bawaannya tool `agy`. */
+  classify?: (name: string, args: Record<string, unknown>) => ToolClass;
 };
 
 /**
@@ -119,6 +121,23 @@ function decideRead(input: DecideInput, path: string): Verdict {
   if (hit) return { decision: "deny", reason: `folder ${hit} terlindung — berisi data dan pagar mesin agen` };
   const rule = matchPathRules(permissionsFor(input.role, input.workspaceDir).deny, ["Read"], real);
   if (rule) return { decision: "deny", reason: `dilarang aturan role (${rule})` };
+  return { decision: "allow" };
+}
+
+/**
+ * Pencarian rekursif (grep, glob, list) membaca semua turunan folder, jadi folder yang memuat folder terlindung
+ * ikut ditolak: hasilnya tidak bisa disaring per berkas.
+ */
+function decideSearch(input: DecideInput, path: string): Verdict {
+  const verdict = decideRead(input, path || ".");
+  if (verdict.decision !== "allow") return verdict;
+  const real = realPath(path || ".", input.workspaceDir);
+  const inside = protectedDirs()
+    .map((dir) => realPath(dir, "/"))
+    .find((dir) => within(dir, real));
+  if (inside) {
+    return { decision: "deny", reason: `folder ini memuat folder terlindung ${inside} — cari di subfolder yang lebih sempit` };
+  }
   return { decision: "allow" };
 }
 
@@ -210,13 +229,26 @@ function decideCommand(input: DecideInput, raw: string): Verdict {
   return { decision: "ask" };
 }
 
+/** Gabungan beberapa keputusan: satu tolakan menolak semuanya, lalu satu pertanyaan membuat semuanya ditanyakan. */
+function strictest(verdicts: Verdict[]): Verdict {
+  return (
+    verdicts.find((verdict) => verdict.decision === "deny") ??
+    verdicts.find((verdict) => verdict.decision === "ask") ??
+    verdicts[0] ?? { decision: "deny", reason: "tidak ada berkas yang dinilai" }
+  );
+}
+
 export function decideTool(input: DecideInput): Verdict {
-  const tool = classifyTool(input.name, input.args);
+  const tool = (input.classify ?? classifyTool)(input.name, input.args);
   switch (tool.kind) {
     case "read":
       return decideRead(input, tool.path);
     case "write":
       return decideWrite(input, tool.path);
+    case "writes":
+      return strictest(tool.paths.map((path) => decideWrite(input, path)));
+    case "search":
+      return decideSearch(input, tool.path);
     case "exec":
       return decideCommand(input, tool.command);
     case "ours":

@@ -1,5 +1,5 @@
 import type { ContextUsage, UiEvent } from "../../types.ts";
-import { uiTool } from "./tools.ts";
+import { uiTool as agyUiTool } from "./tools.ts";
 
 /** Field `tool_call` agy di luar skema ACP: nama asli tool (argumennya juga ada di `rawInput`). */
 export type AgyToolFields = { toolCallId: string; name?: string; args?: Record<string, unknown>; status?: string };
@@ -56,8 +56,17 @@ export class AcpEventMapper {
       onQuestion?: (toolCallId: string, args: Record<string, unknown>) => void;
       /** agy tidak menyertakan pesan pada tool yang gagal; alasan penolakan hook diambil dari sini. */
       failureReason?: (toolCallId: string) => string | undefined;
+      /** Alasan pagar AI Team menolak tool ini. Kalau ada, ditampilkan menggantikan pesan gagal dari mesin. */
+      denyText?: (toolCallId: string) => string | undefined;
+      /** Nama dan input tool versi UI untuk mesin ini; bawaannya tool `agy`. */
+      uiTool?: (name: string, args: Record<string, unknown>) => { name: string; input: Record<string, unknown> };
+      /** Tunda pengumuman tool sampai argumennya ada (lihat `AcpDialect.deferEmptyToolCalls`). */
+      deferEmptyToolCalls?: boolean;
     } = {},
   ) {}
+
+  /** Nama tool per id: update lanjutan tidak selalu mengulang namanya. */
+  private readonly names = new Map<string, string>();
 
   /** Tutup teks yang sedang mengalir menjadi event utuh. */
   flush(): void {
@@ -123,15 +132,18 @@ export class AcpEventMapper {
   private toolUpdate(update: Record<string, unknown> & AgyToolFields): void {
     const id = update.toolCallId;
     if (!id) return;
-    const name = typeof update.name === "string" ? update.name : undefined;
+    if (typeof update.name === "string" && update.name) this.names.set(id, update.name);
+    const name = this.names.get(id);
     // Parser SDK ACP membuang `args` (bukan bagian skema); agy mengirim isi yang sama di `rawInput`.
     const raw = update.rawInput ?? update.args;
     const args = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-    if (!this.announced.has(id) && name) {
+    const settled = update.status === "completed" || update.status === "failed";
+    const waitForArgs = this.hooks.deferEmptyToolCalls === true && Object.keys(args).length === 0 && !settled;
+    if (!this.announced.has(id) && name && !waitForArgs) {
       this.announced.add(id);
       this.running.add(id);
       this.flush();
-      const tool = uiTool(name, args);
+      const tool = (this.hooks.uiTool ?? agyUiTool)(name, args);
       this.emit({ type: "tool", toolUseId: id, name: tool.name, input: tool.input });
       if (name === "ask_question") this.hooks.onQuestion?.(id, args);
     }
@@ -139,7 +151,9 @@ export class AcpEventMapper {
       this.finished.add(id);
       this.running.delete(id);
       const failed = update.status === "failed";
-      const text = resultPreview(update) || (failed ? (this.hooks.failureReason?.(id) ?? "") : "");
+      const denied = failed ? this.hooks.denyText?.(id) : undefined;
+      const text = denied ?? (resultPreview(update) || (failed ? (this.hooks.failureReason?.(id) ?? "") : ""));
+      this.names.delete(id);
       this.emit({ type: "tool_result", toolUseId: id, isError: failed, preview: text });
     }
   }
