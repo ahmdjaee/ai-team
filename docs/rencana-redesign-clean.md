@@ -7,10 +7,11 @@ Dokumen ini menjelaskan apa yang dikerjakan, urutannya, berkas yang disentuh, da
 
 ## Status (30 Des 2026)
 
-- **Selesai di `feat/redesign-clean`:** Fase 1–5 (token, sidebar, kepala halaman dan tab, layar tugas, halaman lain, Pengaturan tujuh tab) dan bagian Fase 8 yang tidak bergantung pada Fase 6 (uji browser, gate, README, `docs/frontend-structure.md`).
-- **Belum dikerjakan:** Fase 6 (editor Markdown, menunggu keputusan pustaka) dan Fase 7 (mesin OpenCode dan Codex, branch sendiri).
+- **Selesai di `feat/redesign-clean`:** Fase 1–6 (token, sidebar, kepala halaman dan tab, layar tugas, halaman lain, Pengaturan tujuh tab, editor Markdown) dan Fase 8 (uji browser, gate, README, `docs/frontend-structure.md`).
+- **Belum dikerjakan di branch ini:** Fase 7 (mesin OpenCode dan Codex), yang punya branch sendiri.
 - **Belum dirilis:** layanan live masih memakai `dist/` lama. Rilis: pastikan tidak ada tugas aktif, hentikan layanan, `bun run build`, lalu jalankan lagi.
-- **Hasil uji:** typecheck lulus; 43 suite unit lulus; 8 dari 9 suite browser lulus. `mcp-http` butir M8d sudah gagal sejak `main` (skema `suggest_handoff` tidak lagi memakai enum). Gate `suggest`, `report`, dan `task-report` lulus. Gate `project-recap` dan `project-register` lulus di semua butir tampilan; butir yang gagal membandingkan panenan server dengan isi data, dan kode itu tidak disentuh branch ini.
+- **Hasil uji:** typecheck lulus; 44 suite unit lulus; 8 dari 9 suite browser lulus. `mcp-http` butir M8d sudah gagal sejak `main` (skema `suggest_handoff` tidak lagi memakai enum). Gate `suggest`, `report`, dan `task-report` lulus. Gate `project-recap` dan `project-register` lulus di semua butir tampilan; butir yang gagal membandingkan panenan server dengan isi data, dan kode itu tidak disentuh branch ini.
+- **Editor Markdown:** TipTap 3.35.3 (versi dikunci). 35 berkas memori, konteks, dan catatan yang ada saat itu semuanya lolos pengaman isi. Diuji di Chromium (28 butir, alur mengetik sampai simpan) dan di WebKitGTK sistem (muat, mengetik, menu `/`, nomor baris Raw).
 - **Cara uji tampilan:** gate `gate:*` bawaannya menembak layanan live (port 4320). Untuk menguji branch, jalankan server sandbox dari worktree di luar folder bertitik, lalu set `GATE_BASE`, `PORT`, dan `DATA_DIR`.
 
 ## Cakupan

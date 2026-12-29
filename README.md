@@ -264,7 +264,7 @@ Posisi Anda tersimpan di alamat, jadi refresh — termasuk setelah `systemctl --
 /tasks/T-015/report               tab: work · live · report · docs · notes · diff · settings
 /tasks/T-015/report?section=findings   bagian laporan: findings · resolved (bawaan: Ringkasan)
 /tasks/T-015/docs?doc=audit.md    lampiran yang sedang dibaca
-/tasks/T-015/notes?view=preview   catatan pribadi Anda untuk tugas itu
+/tasks/T-015/notes?view=raw       catatan pribadi Anda untuk tugas itu; view: editor (bawaan) · raw
 /projects/ews-local               halaman project; ?tab=context|memory|tasks|recap|settings
 /memory, /settings                memori global & pengaturan
 /settings?tab=bots                tab pengaturan: accounts · bots · roles · guardrails · playbooks · notifications · storage
@@ -373,9 +373,22 @@ Yang ia **lihat**: instruksi tugas, status, ringkasan serah terima, 40 kejadian 
 Tab **Catatan** di tiap tugas berisi satu berkas Markdown (`data/tasks/<id>/notes.md`) yang **hanya milik Anda**: kesimpulan sementara, daftar yang perlu dicek ulang, dugaan penyebab, pertanyaan yang belum terjawab.
 
 - **Tidak pernah dikirim ke bot.** Isinya tidak ikut ke konteks agen, dan karena folder tugas memang boleh dibaca agen, ada deny eksplisit `Read(//<DATA_DIR>/tasks/**/notes.md)` untuk ketiga role.
-- Punya tab **Tulis** dan **Pratinjau** seperti konteks project, dan alamat sendiri (`/tasks/T-015/notes`).
-- **Tersimpan sendiri** saat Anda berpindah tab atau menutup halaman, jadi catatan setengah jadi tidak hilang; tombol **Simpan** tetap ada.
+- Memakai editor Markdown yang sama dengan konteks project (lihat **Editor Markdown** di bawah), dan punya alamat sendiri (`/tasks/T-015/notes`).
+- **Tersimpan sendiri** sekitar satu detik setelah Anda berhenti mengetik, dan juga saat Anda berpindah tab atau menutup halaman. Tidak ada tombol Simpan.
 - Tidak ikut tampil di tab Lampiran, dan titik kecil di tab menandakan tugas itu sudah punya catatan.
+
+## Editor Markdown
+
+Memori global, Konteks dan Memori project, Catatan tugas, dan kotak **Aturan tambahan per bot** di Pengaturan memakai editor yang sama, dengan dua mode di saklar **Editor | Raw**:
+
+- **Editor**: isi langsung tampil jadi. Ketik `/` untuk menyisipkan blok (paragraf, daftar butir, bernomor, centang, kutipan, judul, blok kode, tabel, garis pemisah). Penulisan Markdown juga langsung jadi, mis. `## `, `- `, `- [ ] `, dan `` ``` ``.
+- **Raw**: sumber Markdown apa adanya, dengan nomor baris.
+
+Berkas-berkas ini dibaca bot sebagai teks mentah, jadi editor menjaga isinya:
+
+- Membuka dokumen di Editor tidak mengubah teksnya. Teks baru ditulis ulang setelah Anda menyunting, dan yang dirapikan hanya spasi, baris kosong, tanda butir (`*` menjadi `-`), dan lebar kolom tabel.
+- Teks biasa tidak diberi escape: `nama_berkas`, alamat URL, alamat email, dan baris `- [tanggal] (T-xxx)` milik kurator tetap seperti aslinya.
+- Dokumen yang isinya akan berubah kalau ditulis ulang (mis. memuat gambar, HTML yang dikenali browser, atau entitas seperti `&lt;`) hanya dibuka di Raw, dengan keterangan di atasnya.
 
 ## Project (induk tugas)
 
