@@ -39,8 +39,8 @@ export type AcpDialect = {
   /** Alasan sesi tidak boleh dimulai di folder ini; undefined = boleh. */
   workspaceBlocker?: (cwd: string) => string | undefined;
   /**
-   * `true`: tool diumumkan ke UI baru setelah argumennya ada. OpenCode mengirim `tool_call` pertama dengan
-   * `rawInput` kosong.
+   * `true`: tool diumumkan ke UI baru setelah argumennya lengkap. OpenCode mengirim `tool_call` pertama berstatus
+   * `pending` dengan `rawInput` kosong atau baru sebagian (mis. hanya `cwd`).
    */
   deferEmptyToolCalls?: boolean;
 };

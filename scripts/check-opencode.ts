@@ -188,7 +188,8 @@ function fakeOpencode(): { launcher: Launcher; calls: Calls } {
     async function tool(client: acp.AgentContext, sessionId: string, name: string, args: Record<string, unknown>): Promise<"allow" | "reject"> {
       const id = `oc_${(sequence += 1)}`;
       const kind = name === "shell" ? "execute" : name === "read" ? "read" : "edit";
-      await update(client, sessionId, { sessionUpdate: "tool_call", toolCallId: id, name, title: name, kind, status: "pending", rawInput: {} });
+      // Seperti CLI aslinya: argumen pertama baru sebagian (shell hanya membawa `cwd`).
+      await update(client, sessionId, { sessionUpdate: "tool_call", toolCallId: id, name, title: name, kind, status: "pending", rawInput: name === "shell" ? { cwd: args.cwd } : {} });
       await update(client, sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress", kind, title: name, rawInput: args });
       const response = await client.request(acp.methods.client.session.requestPermission, {
         sessionId,
@@ -366,6 +367,8 @@ async function harness(options: { role?: RoleId; mode?: AutonomyMode } = {}) {
   const denied = h.of("tool_result").at(-1);
   check("P7 hasil tool memuat alasan pagar, bukan teks mesin", denied?.isError === true && (denied.preview ?? "").includes("Ditolak pagar AI Team") && !(denied.preview ?? "").includes("declined"), denied);
   check("P8 'selalu izinkan' tidak pernah dipilih", h.calls.permissions.every((item) => item.optionId !== "always"));
+  const bash = h.of("tool").find((event) => event.name === "Bash");
+  check("P9 perintah shell tampil lengkap, bukan argumen awal yang baru sebagian", (bash?.input as { command?: string } | undefined)?.command === "rm -rf /", bash);
   await h.close();
 }
 

@@ -138,7 +138,8 @@ export class AcpEventMapper {
     const raw = update.rawInput ?? update.args;
     const args = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const settled = update.status === "completed" || update.status === "failed";
-    const waitForArgs = this.hooks.deferEmptyToolCalls === true && Object.keys(args).length === 0 && !settled;
+    // OpenCode mengirim `tool_call` berstatus `pending` lebih dulu, dengan argumen kosong atau baru sebagian.
+    const waitForArgs = this.hooks.deferEmptyToolCalls === true && !settled && (update.status === "pending" || Object.keys(args).length === 0);
     if (!this.announced.has(id) && name && !waitForArgs) {
       this.announced.add(id);
       this.running.add(id);
