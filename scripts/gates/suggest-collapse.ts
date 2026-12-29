@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     // 3. Header tetap ringkas; usulnya sekarang di atas kotak chat.
     const headerHeight = await height(page.locator("header").first());
     check("header tetap ringkas (< 200px)", headerHeight > 0 && headerHeight < 200, `${headerHeight.toFixed(1)}px`);
-    const tabBox = await page.getByRole("button", { name: "Kerja", exact: true }).boundingBox();
+    const tabBox = await page.getByRole("tab", { name: "Kerja", exact: true }).boundingBox();
     check("tab Kerja masih terlihat tanpa scroll", (tabBox?.y ?? 1e9) < 400, `y=${tabBox?.y?.toFixed(0) ?? "?"}`);
 
     // 4. Diklik → membentang, isinya utuh, tapi tingginya tetap berpagar.
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
 
     // 9. Tugas tanpa usul tidak menumbuhkan kotak apa pun.
     await page.goto(`${BASE}/tasks/${WITHOUT_SUGGESTION}/work`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Kerja", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    await page.getByRole("tab", { name: "Kerja", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     check(`${WITHOUT_SUGGESTION} tanpa usul: tidak ada kotak`, (await trigger(page).count()) === 0);
   } finally {
     await browser.close();
