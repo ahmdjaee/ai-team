@@ -48,7 +48,7 @@ export function FindingPanel({ title, close, children, busy }: { title: string; 
         className="h-full w-full max-w-xl overflow-y-auto border-l border-line bg-panel text-ink shadow-2xl outline-none"
       >
         <header className="mb-5 flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="text-base font-semibold">{title}</h2>
           <Button variant="ghost" disabled={busy} aria-label="Tutup panel" onClick={close}>
             ✕
           </Button>
@@ -140,7 +140,7 @@ export function FindingTask({
     <FindingPanel title="Tugas baru" close={close} busy={busy}>
       <div className="space-y-5 px-6 pb-6">
         <div>
-          <h3 className="text-xl font-semibold">
+          <h3 className="text-base font-semibold">
             {retest ? "Uji ulang" : "Perbaiki"} {items.length} temuan
           </h3>
           <p className="mt-1 text-sm text-muted">

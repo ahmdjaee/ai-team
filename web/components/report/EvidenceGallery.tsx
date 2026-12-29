@@ -53,8 +53,8 @@ function runLabel(run: EvidenceRun): string {
 export function EvidenceHeader({ title, view }: { title: string; view: EvidenceMode }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <h3 className="text-xs uppercase tracking-wide text-muted">{title}</h3>
-      <div role="group" aria-label="Tampilan bukti" className="flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5">
+      <h3 className="text-base font-semibold text-ink">{title}</h3>
+      <div role="group" aria-label="Tampilan bukti" className="flex items-center gap-0.5 rounded-lg bg-sunken p-0.5">
         {EVIDENCE_VIEWS.map(({ value, label, icon }) => (
           <button
             key={value}
@@ -64,8 +64,8 @@ export function EvidenceHeader({ title, view }: { title: string; view: EvidenceM
             aria-pressed={view.mode === value}
             title={label}
             onClick={() => view.setMode(value)}
-            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-              view.mode === value ? "bg-hover text-ink" : "text-muted hover:text-ink"
+            className={`flex h-6 w-7 items-center justify-center rounded-md transition-colors ${
+              view.mode === value ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
             }`}
           >
             <svg
@@ -115,12 +115,12 @@ export function EvidenceGallery({ items, taskId, mode }: { items: EvidenceItem[]
   const url = (name: string): string => `/api/tasks/${encodeURIComponent(taskId)}/assets/${encodeURIComponent(name)}`;
   if (mode === "grid") {
     return (
-      <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
         {items.map((item) => (
-          <div key={item.name} className="group relative overflow-hidden rounded-lg border border-line">
+          <div key={item.name} className="group relative min-w-0">
             <a href={url(item.name)} target="_blank" rel="noreferrer" data-evidence-item={item.name} className="block">
-              <img src={url(item.name)} alt={item.name} loading="lazy" className="h-32 w-full object-cover object-top" />
-              <EvidenceCaption item={item} className="px-2 py-1" />
+              <img src={url(item.name)} alt={item.name} loading="lazy" className="h-32 w-full rounded-lg border border-line object-cover object-top" />
+              <EvidenceCaption item={item} className="pt-1.5" />
             </a>
             <CopyImageButton src={url(item.name)} />
           </div>
@@ -168,7 +168,7 @@ export function UntracedEvidence({ items, taskId, view }: { items: EvidenceItem[
   }
   const ordered = [...groups.entries()].sort(([a], [b]) => (a && b ? b.localeCompare(a) : a ? -1 : 1)).map(([, group]) => group);
   return (
-    <section data-evidence-untraced className="pt-3">
+    <section data-evidence-untraced className="mt-10">
       <EvidenceHeader title={`Bukti belum disebut di laporan (${items.length})`} view={view} />
       <p className="mt-1 text-xs text-faint">Nama berkasnya tidak muncul di putaran mana pun. Dikelompokkan menurut run bot yang mengambilnya.</p>
       {ordered.map((group) => (

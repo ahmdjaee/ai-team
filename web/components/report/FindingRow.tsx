@@ -79,7 +79,7 @@ export const FindingRow = memo(function FindingRow({
             <span className="text-faint" aria-hidden="true">·</span>
             <span className="text-muted">{finding.area || "Tanpa area"}</span>
           </div>
-          <h3 className="break-words text-lg font-semibold leading-snug text-ink">{finding.title}</h3>
+          <h3 className="break-words text-base font-semibold leading-snug text-ink">{finding.title}</h3>
         </div>
       ) : <button
         type="button"

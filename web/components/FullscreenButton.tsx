@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CollapseIcon, ExpandIcon } from "./SidebarIcons.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 const HIGHER_OVERLAY_SELECTOR = '[aria-modal="true"], [role="listbox"]';
 
@@ -24,22 +25,31 @@ export function useFullscreen(): [boolean, () => void] {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [fullscreen]);
 
+  // Tombolnya berpindah antara baris tab dan lapisan layar penuh, jadi fokus papan ketik diantar ke tombol yang baru.
+  const previous = useRef(fullscreen);
+  useEffect(() => {
+    if (previous.current === fullscreen) return;
+    previous.current = fullscreen;
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-fullscreen-toggle]")?.focus();
+  }, [fullscreen]);
+
   return [fullscreen, toggle];
 }
 
 export function FullscreenButton({ active, onToggle }: { active: boolean; onToggle: () => void }) {
   const label = active ? "Keluar dari layar penuh" : "Layar penuh";
   return (
-    <button
-      type="button"
-      data-fullscreen-toggle
-      onClick={onToggle}
-      aria-label={label}
-      aria-pressed={active}
-      title={active ? `${label} (Esc)` : label}
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line-strong text-muted transition-colors hover:bg-hover hover:text-ink"
-    >
-      {active ? <CollapseIcon /> : <ExpandIcon />}
-    </button>
+    <Tooltip label={active ? `${label} (Esc)` : label} side="bottom">
+      <button
+        type="button"
+        data-fullscreen-toggle
+        onClick={onToggle}
+        aria-label={label}
+        aria-pressed={active}
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+      >
+        {active ? <CollapseIcon /> : <ExpandIcon />}
+      </button>
+    </Tooltip>
   );
 }

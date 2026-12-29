@@ -128,8 +128,8 @@ function UnifiedLine({
 }) {
   if (row.kind === "hunk") {
     return (
-      <div className="diff-row-hunk flex h-[22px] items-center leading-[22px]">
-        <span className="diff-num-hunk inline-block w-[92px] shrink-0 select-none px-2 text-right">…</span>
+      <div className="diff-row-hunk flex bg-sunken! text-faint! h-[22px] items-center leading-[22px]">
+        <span className="diff-num-hunk inline-block bg-sunken! text-faint! w-[92px] shrink-0 select-none px-2 text-right">…</span>
         <span className="whitespace-pre px-3">{row.header}</span>
       </div>
     );
@@ -152,7 +152,7 @@ function UnifiedLine({
             onClick={() => onSelectLine({ side, line: lineNum, code: row.text })}
             title={`Tambah komentar pada baris ${lineNum}`}
             aria-label={`Tambah komentar pada baris ${lineNum}`}
-            className="absolute left-0.5 top-[3px] grid size-4 place-items-center rounded bg-accent text-[11px] font-bold leading-none text-white opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
+            className="absolute left-0.5 top-[3px] grid size-4 place-items-center rounded bg-ink text-[11px] font-bold leading-none text-page opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
           >
             +
           </button>
@@ -212,7 +212,7 @@ function SplitCellLine({
             onClick={() => onSelectLine?.({ side, line: lineNum, code: cell.text })}
             title={`Tambah komentar pada baris ${lineNum}`}
             aria-label={`Tambah komentar pada baris ${lineNum}`}
-            className="absolute left-0.5 top-[3px] grid size-4 place-items-center rounded bg-accent text-[11px] font-bold leading-none text-white opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
+            className="absolute left-0.5 top-[3px] grid size-4 place-items-center rounded bg-ink text-[11px] font-bold leading-none text-page opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
           >
             +
           </button>
@@ -275,8 +275,8 @@ const DiffBody = memo(function DiffBody({
             {topHeight > 0 && <div style={{ height: topHeight }} aria-hidden />}
             {visible.map((row, i) =>
               row.kind === "hunk" ? (
-                <div key={start + i} className="diff-row-hunk flex h-[22px] items-center leading-[22px]">
-                  <span className="diff-num-hunk inline-block w-[46px] shrink-0 select-none px-2 text-right">…</span>
+                <div key={start + i} className="diff-row-hunk flex bg-sunken! text-faint! h-[22px] items-center leading-[22px]">
+                  <span className="diff-num-hunk inline-block bg-sunken! text-faint! w-[46px] shrink-0 select-none px-2 text-right">…</span>
                   <span className="whitespace-pre px-2">{row.header}</span>
                 </div>
               ) : (
@@ -298,9 +298,9 @@ const DiffBody = memo(function DiffBody({
             {topHeight > 0 && <div style={{ height: topHeight }} aria-hidden />}
             {visible.map((row, i) =>
               row.kind === "hunk" ? (
-                <div key={start + i} className="diff-row-hunk flex h-[22px] items-center leading-[22px]">
-                  <span className="diff-num-hunk inline-block w-[46px] shrink-0 select-none px-2 text-right">…</span>
-                  <span className="whitespace-pre px-2 text-transparent select-none">{row.header}</span>
+                <div key={start + i} className="diff-row-hunk flex bg-sunken! text-faint! h-[22px] items-center leading-[22px]">
+                  <span className="diff-num-hunk inline-block bg-sunken! text-faint! w-[46px] shrink-0 select-none px-2 text-right">…</span>
+                  <span className="whitespace-pre px-2 text-transparent! select-none">{row.header}</span>
                 </div>
               ) : (
                 <SplitCellLine
