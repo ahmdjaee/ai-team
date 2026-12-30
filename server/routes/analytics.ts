@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { engineUsable } from "../accounts/index.ts";
 import { cachedAgentUsages } from "../accounts/usage.ts";
-import { buildUsageAnalytics, computeQuotaAlerts } from "../analytics.ts";
+import { buildUsageAnalytics, computeQuotaAlerts, curatorCostWithin } from "../analytics.ts";
 import { listDeletedTasks } from "../deleted-tasks.ts";
 import { readCuration } from "../findings.ts";
 import { listProjects } from "../projects.ts";
@@ -26,7 +26,7 @@ analyticsRouter.get("/analytics/usage", (req, res) => {
   const curatorCosts: Record<string, number> = {};
   for (const project of projects) {
     try {
-      curatorCosts[project.id] = readCuration(project.id).costUsd || 0;
+      curatorCosts[project.id] = curatorCostWithin(readCuration(project.id), Math.min(365, days));
     } catch {
       curatorCosts[project.id] = 0;
     }

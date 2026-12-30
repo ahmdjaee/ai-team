@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSdkMcpServer, query, tool, type CanUseTool, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { addCuratorCost } from "../analytics.ts";
 import { notifyProject } from "../changes.ts";
 import { claudeEnv, claudeSettings, pickServiceEngine } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
@@ -612,6 +613,7 @@ export class Curator {
       ...state,
       curatedAt,
       costUsd: Number((state.costUsd + costUsd).toFixed(6)),
+      costByDay: addCuratorCost(state.costByDay, costUsd),
       runs: state.runs + 1,
       lastRunAt: new Date().toISOString(),
       lastError: failure,

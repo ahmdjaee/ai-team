@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import express, { Router, type Response } from "express";
 import { curator } from "../agent/curator.ts";
 import { bus } from "../agent/bus.ts";
 import { resolveEngine, scheduler } from "../agent/scheduler.ts";
 import { titler } from "../agent/titler.ts";
 import { sanitizePipelineSteps } from "../playbooks.ts";
-import { createTaskWorktree, inspectWorktree, mergeTaskWorktree, removeTaskWorktree, restoreCheckpoint } from "../worktree.ts";
+import { createTaskWorktree, inspectWorktree, mergeTaskWorktree, removeTaskWorktree, restoreCheckpoint, unsavedWork } from "../worktree.ts";
 import { ENGINE_LABEL, engineUsable } from "../engines/index.ts";
 import { BOUNDARY, live } from "../browser/live.ts";
 import { saveBrowserSessionFor } from "../browser/mcp.ts";
@@ -26,6 +26,7 @@ import { threads } from "../store.ts";
 import { DeleteTaskError, deleteTask } from "../task-delete.ts";
 import { buildTaskFindings } from "../task-report.ts";
 import {
+  removeTask,
   ACTIVE_STATUSES,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENTS_PER_MESSAGE,
@@ -205,10 +206,12 @@ tasksRouter.post("/tasks", async (req, res) => {
         text: `Mode worktree aktif: branch ${wt.branch} dari ${wt.baseBranch} (${wt.path}).`,
       });
     } catch (error) {
-      // Kalau diminta eksplisit lewat form, kembalikan error? Tidak: beri catatan jelas dan lanjut di workspace utama
-      // jika berasal dari bawaan project, atau tolak kalau eksplisit diminta oleh pengguna.
+      // Diminta eksplisit di form: tolak. Berasal dari bawaan project: beri catatan dan lanjut di workspace utama.
       if (req.body?.useWorktree === true) {
-        await deleteTask(task.id).catch(() => undefined);
+        // `deleteTask` menolak tugas yang masih antre, dan tugas yang tersisa akan jalan sendiri di workspace utama
+        // setelah server dimulai ulang. Tugas ini belum pernah jalan, jadi foldernya langsung dibuang.
+        removeTask(task.id, () => undefined);
+        threads.forget(task.id);
         res.status(400).json({ error: (error as Error).message });
         return;
       }
@@ -570,7 +573,8 @@ tasksRouter.post("/tasks/:id/cancel", async (req, res) => {
 
 /**
  * Hapus tugas beserta seluruh isi foldernya. Body `{ confirm }` harus sama persis dengan ID
- * tugas — pagar kedua di belakang dialog "ketik ID untuk mengonfirmasi" di tab Setelan.
+ * tugas — pagar kedua di belakang dialog "ketik ID untuk mengonfirmasi" di tab Setelan. `discardWork: true` wajib kalau
+ * worktree tugas masih memuat perubahan yang belum di-merge.
  */
 tasksRouter.delete("/tasks/:id", async (req, res) => {
   const task = getTask(req.params.id);
@@ -584,7 +588,7 @@ tasksRouter.delete("/tasks/:id", async (req, res) => {
     return;
   }
   try {
-    res.json({ ok: true, ...(await deleteTask(task.id)) });
+    res.json({ ok: true, ...(await deleteTask(task.id, { discardWork: req.body?.discardWork === true })) });
   } catch (error) {
     if (error instanceof DeleteTaskError) res.status(error.status).json({ error: error.message });
     else res.status(500).json({ error: (error as Error).message });
@@ -861,8 +865,8 @@ tasksRouter.get("/tasks/:id/worktree", async (req, res) => {
     res.json({ worktree: null, status: null });
     return;
   }
-  const status = await inspectWorktree(task.worktree);
-  res.json({ worktree: task.worktree, status });
+  const [status, unsaved] = await Promise.all([inspectWorktree(task.worktree), unsavedWork(task.worktree)]);
+  res.json({ worktree: task.worktree, status, unsaved });
 });
 
 tasksRouter.post("/tasks/:id/worktree/merge", async (req, res) => {
@@ -949,9 +953,14 @@ tasksRouter.post("/tasks/:id/checkpoints/:cid/restore", async (req, res) => {
     res.status(404).json({ error: "checkpoint tidak ditemukan" });
     return;
   }
-  const targetDir = task.worktree && !task.worktree.removedAt ? task.worktree.path : workspaceForProject(task.projectId);
+  // Selalu ke folder tempat snapshot diambil. Snapshot worktree yang ditulis ke repo utama akan menimpa pekerjaan owner.
+  const current = [workspaceForProject(task.projectId), ...(task.worktree && !task.worktree.removedAt ? [task.worktree.path] : [])];
+  if (!current.some((dir) => resolve(dir) === resolve(cp.dir)) || !existsSync(cp.dir)) {
+    res.status(409).json({ error: `Checkpoint ini diambil di ${cp.dir}, yang sudah tidak dipakai tugas ini, jadi tidak bisa dikembalikan.` });
+    return;
+  }
   try {
-    const result = await restoreCheckpoint(targetDir, cp);
+    const result = await restoreCheckpoint(cp.dir, cp);
     if (result.backup) recordCheckpoint(task.id, result.backup);
     bus.emit(task.id, task.role, {
       type: "notice",
@@ -1000,6 +1009,10 @@ tasksRouter.post("/tasks/:id/pipeline/advance", async (req, res) => {
     return;
   }
   const nextStep = pipeline.steps[pipeline.current + 1]!;
+  if (!isRoleId(nextStep.role)) {
+    res.status(400).json({ error: `peran “${nextStep.role}” di tahap berikutnya sudah dihapus — ubah dulu pipeline tugas ini` });
+    return;
+  }
   const choice = engineChoice(req.body);
   if (choice.error) {
     res.status(400).json({ error: choice.error });

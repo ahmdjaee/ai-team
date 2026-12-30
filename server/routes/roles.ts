@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   CUSTOM_ROLE_PRESETS,
   deleteCustomRole,
+  getCustomRole,
   listCustomRoles,
   saveCustomRole,
   type RoleCapability,
@@ -9,6 +10,8 @@ import {
 } from "../custom-roles.ts";
 import { readGlobalPromptOverrides, writeGlobalPromptOverride } from "../prompt-overrides.ts";
 import { isRoleId } from "../roles.ts";
+import { forgetRoleSettings } from "../settings.ts";
+import { ACTIVE_STATUSES, listTasks } from "../tasks.ts";
 import type { Effort } from "../types.ts";
 
 export const rolesRouter = Router();
@@ -43,11 +46,22 @@ rolesRouter.post("/custom-roles", (req, res) => {
 });
 
 rolesRouter.delete("/custom-roles/:id", (req, res) => {
-  const deleted = deleteCustomRole(req.params.id);
-  if (!deleted) {
+  const id = req.params.id;
+  if (!getCustomRole(id)) {
     res.status(404).json({ error: "custom role tidak ditemukan" });
     return;
   }
+  // Tugas yang sedang jalan akan kehilangan persona dan izinnya di tengah pekerjaan.
+  const busy = listTasks().filter(
+    (task) => ACTIVE_STATUSES.includes(task.status) && (task.role === id || task.pipeline?.steps.slice(task.pipeline.current).some((step) => step.role === id)),
+  );
+  if (busy.length > 0) {
+    res.status(409).json({ error: `Role ini masih dipakai tugas yang belum selesai: ${busy.map((task) => task.id).join(", ")}. Selesaikan atau batalkan dulu.` });
+    return;
+  }
+  deleteCustomRole(id);
+  forgetRoleSettings(id);
+  writeGlobalPromptOverride(id, "");
   res.json({ ok: true });
 });
 

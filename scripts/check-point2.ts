@@ -18,12 +18,14 @@ const repo = join(sandbox, "repo");
 mkdirSync(repo, { recursive: true });
 process.env.DATA_DIR = join(sandbox, "data");
 process.env.WORKSPACE_DIR = repo;
+process.env.CURATOR = "0";
+process.env.TITLES = "0";
 
 const { ensureDirs } = await import("../server/config.ts");
 ensureDirs();
 
 const { createProject } = await import("../server/projects.ts");
-const { createTask, getTask, recordCheckpoint, updateTask } = await import("../server/tasks.ts");
+const { createTask, getTask, listTasks, loadTasks, patchAssignment, recordCheckpoint, updateTask } = await import("../server/tasks.ts");
 const { workspaceForTask } = await import("../server/context.ts");
 const {
   captureCheckpoint,
@@ -32,6 +34,7 @@ const {
   mergeTaskWorktree,
   removeTaskWorktree,
   restoreCheckpoint,
+  unsavedWork,
 } = await import("../server/worktree.ts");
 const {
   BUILTIN_PLAYBOOKS,
@@ -42,11 +45,20 @@ const {
   savePlaybook,
 } = await import("../server/playbooks.ts");
 const {
+  addCuratorCost,
   buildUsageAnalytics,
   computeQuotaAlerts,
+  curatorCostWithin,
   effectiveCostCap,
   evaluateCostGuardrail,
 } = await import("../server/analytics.ts");
+const { auth } = await import("../server/accounts/index.ts");
+const { scheduler } = await import("../server/agent/scheduler.ts");
+const { writeCuration } = await import("../server/findings.ts");
+type AgentRunner = import("../server/agent/runner-api.ts").AgentRunner;
+type RunnerHooks = import("../server/agent/runner.ts").RunnerHooks;
+type TurnOutcome = import("../server/agent/runner.ts").TurnOutcome;
+type WorkerStatus = import("../server/types.ts").WorkerStatus;
 const { getSettings, updateSettings } = await import("../server/settings.ts");
 const { projectsRouter } = await import("../server/routes/projects.ts");
 const { tasksRouter } = await import("../server/routes/tasks.ts");
@@ -203,6 +215,128 @@ try {
     // Pastikan restoreCheckpoint murni juga bekerja langsung
     const directRestore = await restoreCheckpoint(repo, cp1!);
     check("restoreCheckpoint tidak error pada state bersih", directRestore.removedFiles === 0);
+
+    // Checkpoint worktree tidak boleh ditulis ke repo utama setelah worktree-nya dihapus
+    const wtTask = createTask({ title: "Checkpoint worktree", description: "uji", role: "engineer", projectId: proj.id, pendingStart: true });
+    const wtCp = await createTaskWorktree(wtTask.id, repo);
+    writeFileSync(join(wtCp.path, "src/index.ts"), "export const version = 'isi worktree';\n");
+    const cpInWorktree = (await captureCheckpoint(wtCp.path, { role: "engineer", label: "Di worktree" }))!;
+    recordCheckpoint(wtTask.id, cpInWorktree);
+    updateTask(wtTask.id, { worktree: wtCp, status: "needs_review" });
+    const restore = (taskId: string, cpId: string) => fetch(`${baseUrl}/api/tasks/${taskId}/checkpoints/${cpId}/restore`, { method: "POST" });
+    writeFileSync(join(wtCp.path, "src/index.ts"), "export const version = 'rusak';\n");
+    const inPlace = await restore(wtTask.id, cpInWorktree.id);
+    check(
+      "checkpoint worktree dikembalikan ke worktree-nya",
+      inPlace.status === 200 && readFileSync(join(wtCp.path, "src/index.ts"), "utf8").includes("isi worktree") && !readFileSync(join(repo, "src/index.ts"), "utf8").includes("isi worktree"),
+    );
+    await removeTaskWorktree(wtCp, { deleteBranch: true, force: true });
+    updateTask(wtTask.id, { worktree: { ...wtCp, removedAt: new Date().toISOString() } });
+    writeFileSync(join(repo, "owner-notes.md"), "catatan owner\n");
+    const afterRemoval = await restore(wtTask.id, cpInWorktree.id);
+    check(
+      "sesudah worktree dihapus checkpoint-nya ditolak dan berkas owner di repo utama utuh",
+      afterRemoval.status === 409 && existsSync(join(repo, "owner-notes.md")) && !readFileSync(join(repo, "src/index.ts"), "utf8").includes("isi worktree"),
+      await afterRemoval.text(),
+    );
+    rmSync(join(repo, "owner-notes.md"));
+
+    // Hapus tugas yang worktree-nya masih memuat pekerjaan
+    const delTask = createTask({ title: "Hapus", description: "uji", role: "engineer", projectId: proj.id, pendingStart: true });
+    const wtDel = await createTaskWorktree(delTask.id, repo);
+    updateTask(delTask.id, { worktree: wtDel, status: "needs_review" });
+    check("worktree baru tidak memuat pekerjaan yang bisa hilang", JSON.stringify(await unsavedWork(wtDel)) === '{"files":0,"commits":0}');
+    writeFileSync(join(wtDel.path, "baru.ts"), "1\n");
+    gitExec(wtDel.path, ["add", "."]);
+    gitExec(wtDel.path, ["commit", "-m", "belum di-merge"]);
+    writeFileSync(join(wtDel.path, "draf.ts"), "2\n");
+    const del = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/tasks/${delTask.id}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: delTask.id, ...body }) });
+    const refusedDelete = await del({});
+    const refusedText = await refusedDelete.text();
+    const info = (await (await fetch(`${baseUrl}/api/tasks/${delTask.id}/worktree`)).json()) as { unsaved: { files: number; commits: number } };
+    check(
+      "hapus tugas ditolak selama worktree memuat commit dan berkas yang belum di-merge",
+      refusedDelete.status === 409 && refusedText.includes("1 commit") && refusedText.includes("1 berkas") && existsSync(wtDel.path) && Boolean(getTask(delTask.id)) && info.unsaved.commits === 1 && info.unsaved.files === 1,
+      refusedText,
+    );
+    gitExec(repo, ["branch", "simpanan", wtDel.branch]);
+    check("commit yang juga ada di branch lain tidak dihitung hilang", (await unsavedWork(wtDel)).commits === 0);
+    const discarded = await del({ discardWork: true });
+    check("dengan persetujuan eksplisit tugas dan worktree-nya terhapus", discarded.status === 200 && !existsSync(wtDel.path) && !getTask(delTask.id), String(discarded.status));
+
+    // Worktree yang diminta eksplisit tetapi gagal dibuat tidak boleh meninggalkan tugas antre
+    const plain = join(sandbox, "bukan-repo");
+    mkdirSync(plain, { recursive: true });
+    const plainProject = createProject({ name: "Tanpa Git", workspaceDir: plain });
+    auth.store.save("claude", { addedAt: new Date().toISOString(), status: "ok" });
+    const runs: string[] = [];
+    const interrupts: string[] = [];
+    let hooks: RunnerHooks | undefined;
+    const fake: { status: WorkerStatus } = { status: "idle" };
+    scheduler.registerEngine("claude", (input): AgentRunner => {
+      hooks = input.hooks;
+      return {
+        taskId: input.taskId,
+        role: input.role,
+        engine: "claude",
+        get status() {
+          return fake.status;
+        },
+        autonomyMode: input.mode,
+        setMode: async () => undefined,
+        send: (text) => void runs.push(text),
+        interrupt: async () => void interrupts.push(input.taskId),
+        close: async () => undefined,
+        openRequests: () => [],
+        resolveRequest: () => false,
+        hasRequest: () => false,
+      };
+    });
+    const post = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/tasks`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role: "engineer", projectId: plainProject.id, title: "Isolasi", description: "uji", ...body }) });
+    const before = listTasks().length;
+    const failedTree = await post({ useWorktree: true });
+    loadTasks();
+    check("useWorktree yang gagal: ditolak tanpa meninggalkan tugas, juga setelah dimuat ulang", failedTree.status === 400 && listTasks().length === before && runs.length === 0, `${failedTree.status} ${listTasks().length - before}`);
+    const worked = await post({ projectId: proj.id, useWorktree: true });
+    const workedTask = ((await worked.json()) as { task: { id: string; worktree?: { path: string } } }).task;
+    check("useWorktree yang berhasil: tugas jalan di worktree-nya", worked.status === 200 && runs.length === 1 && existsSync(workedTask.worktree?.path ?? ""));
+
+    // Guardrail biaya dan langkah di scheduler
+    updateSettings({ guardrails: { maxTaskCostUsd: 1, maxTurnsPerRun: 5 } });
+    const id = workedTask.id;
+    const turnEnd = (outcome: Partial<TurnOutcome>) => hooks!.onTurnEnd(id, { subtype: "success", isError: false, lastText: "", ...outcome });
+    const cost = (total: number) => hooks!.onCost!(id, "sesi-1", total);
+    const pause = () => getTask(id)?.guardrailPause;
+    patchAssignment(id, { sessionId: "sesi-1" });
+    fake.status = "working";
+    cost(1.5);
+    check("biaya di atas batas menjeda tugas dan menghentikan giliran", pause()?.kind === "cost" && interrupts.length === 1);
+    cost(1.5);
+    check("laporan biaya yang sama tidak menghentikan dua kali", interrupts.length === 1);
+    cost(1.8);
+    check("biaya yang tetap naik selama dijeda dihentikan lagi", interrupts.length === 2 && pause()?.actual === 1.8, JSON.stringify(pause()));
+    turnEnd({ subtype: "error_during_execution", isError: true, interrupted: true });
+    check("giliran yang dijeda berakhir perlu review, bukan gagal", getTask(id)?.status === "needs_review");
+    scheduler.send(id, "lanjut dulu");
+    check("pesan biasa mengakhiri jeda lama", pause() === undefined && getTask(id)?.status === "queued");
+    cost(2.4);
+    check("batasnya tetap berlaku sesudah pesan biasa", pause()?.kind === "cost" && interrupts.length === 3);
+    scheduler.send(id, "sekali lagi");
+    turnEnd({ subtype: "error_during_execution", isError: true });
+    check("kegagalan sungguhan sesudah jeda tetap tercatat gagal", getTask(id)?.status === "failed", getTask(id)?.status);
+    scheduler.continueAfterGuardrail(id, { extraCostUsd: 2 });
+    check("tambah batas: jeda hilang dan batas baru dihitung dari biaya sekarang", pause() === undefined && getTask(id)?.costCapOverrideUsd === 4.4, String(getTask(id)?.costCapOverrideUsd));
+    cost(4);
+    check("di bawah batas baru tidak dijeda", pause() === undefined && interrupts.length === 3);
+    turnEnd({ subtype: "error_max_turns", isError: true });
+    check("batas langkah menjeda tugas sebagai perlu review", pause()?.kind === "turns" && getTask(id)?.status === "needs_review");
+    scheduler.continueAfterGuardrail(id);
+    check("lanjut setelah batas langkah tidak menaikkan batas biaya", pause() === undefined && getTask(id)?.costCapOverrideUsd === 4.4);
+    turnEnd({ subtype: "error_max_turns", isError: true, followUp: true });
+    check("batas langkah dengan pesan yang sudah antre tidak menjeda", pause() === undefined);
+    updateTask(id, { status: "needs_review" });
   }
 
   // ============================================================
@@ -363,6 +497,25 @@ try {
     check("buildUsageAnalytics menjumlahkan bot + Tanya + kurator dengan tepat", analytics.totals.totalCostUsd === 2.25 && analytics.totals.botCostUsd === 2 && analytics.totals.askCostUsd === 0.1 && analytics.totals.curatorCostUsd === 0.15);
     check("buildUsageAnalytics menghitung persentase peran & mesin", analytics.byRole[0]?.role === "engineer" && analytics.byRole[0].sharePercent === 75 && analytics.byEngine.find((e) => e.engine === "antigravity")?.assignments === 1);
     check("buildUsageAnalytics membuat 30 titik tren harian", analytics.daily.length === 30 && analytics.daily.at(-2)?.costUsd === 1.6);
+
+    const opencode = buildUsageAnalytics({
+      now: nowMs,
+      projects: [proj],
+      curatorCosts: {},
+      tasks: [{ id: "T-103", title: "x", projectId: proj.id, role: "qa", status: "done", createdAt: "2026-12-28T08:00:00Z", updatedAt: "2026-12-28T09:00:00Z", costUsd: 0, assignments: [{ role: "qa", engine: "opencode", startedAt: "2026-12-28T08:00:00Z", costUsd: 0 }] }],
+    });
+    check("penugasan OpenCode ikut terhitung per mesin", opencode.byEngine.find((row) => row.engine === "opencode")?.assignments === 1);
+
+    const byDay = addCuratorCost(addCuratorCost({ "2025-01-01": 9, "2026-12-01": 2 }, 0.5, nowMs), 0.25, nowMs);
+    const curation = { costUsd: 50, costByDay: byDay };
+    check("biaya kurator dicatat per hari dan yang lebih tua dari setahun dibuang", JSON.stringify(byDay) === '{"2026-12-01":2,"2026-12-28":0.75}', JSON.stringify(byDay));
+    check(
+      "biaya kurator dihitung per periode, dan seluruhnya hanya di seluruh riwayat",
+      curatorCostWithin(curation, 7, nowMs) === 0.75 && curatorCostWithin(curation, 30, nowMs) === 2.75 && curatorCostWithin(curation, 0, nowMs) === 50 && curatorCostWithin({ costUsd: 50 }, 7, nowMs) === 0,
+    );
+    writeCuration(proj.id, { curatedAt: {}, costUsd: 50, runs: 3 });
+    const curatorCostOf = async (days: number) => ((await (await fetch(`${baseUrl}/api/analytics/usage?days=${days}`)).json()) as { analytics: { totals: { curatorCostUsd: number } } }).analytics.totals.curatorCostUsd;
+    check("GET /api/analytics/usage tidak menambahkan biaya kurator lama ke 7 hari", (await curatorCostOf(7)) === 0 && (await curatorCostOf(0)) === 50);
 
     const aRes = await fetch(`${baseUrl}/api/analytics/usage?days=7`);
     const aJson = (await aRes.json()) as { analytics: { days: number; daily: unknown[] }; quotaAlerts: unknown[] };

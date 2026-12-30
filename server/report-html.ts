@@ -4,6 +4,7 @@
  *
  * Fungsi murni: pembacaan berkas gambar disuntikkan lewat `readAsset`, sehingga mudah diuji tanpa disk.
  */
+import { createHash } from "node:crypto";
 import MarkdownIt from "markdown-it";
 import type { DeletedRef } from "./deleted-tasks.ts";
 import type { EvidenceItem } from "./evidence.ts";
@@ -68,7 +69,7 @@ function slugAnchor(text: string): string {
   return text.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-class ImageEmbedder {
+export class ImageEmbedder {
   private totalBytes = 0;
   private skipped = 0;
   private readonly cache = new Map<string, string | null>();
@@ -103,14 +104,23 @@ class ImageEmbedder {
 
 const MD_ASSET_IMG_RE = /!\[([^\]]*)\]\((?:(?:\.{1,2}\/)*|\/api\/tasks\/[^/\s)]+\/)assets\/([^/\s)]+\.(?:png|jpe?g|webp|gif))\)/gi;
 
+/** `%20` jadi spasi; nama yang memuat `%` biasa (mis. `diskon%.png`) dipakai apa adanya. */
+function decodeName(file: string): string {
+  try {
+    return decodeURIComponent(file);
+  } catch {
+    return file;
+  }
+}
+
 /** Render Markdown ke HTML aman (`html: false`) sekaligus menyematkan gambar bukti lokal sebagai data URI. */
-function renderMarkdownEmbedded(text: string, embedder: ImageEmbedder, readAsset?: ReadTaskAsset, keyPrefix = ""): string {
+export function renderMarkdownEmbedded(text: string, embedder: ImageEmbedder, readAsset?: ReadTaskAsset, keyPrefix = ""): string {
   if (!text.trim()) return "";
   const placeholders = new Map<string, { alt: string; file: string; uri?: string }>();
   let idx = 0;
   const prepared = readAsset
     ? text.replace(MD_ASSET_IMG_RE, (_full, alt: string, file: string) => {
-        const cleanFile = decodeURIComponent(file);
+        const cleanFile = decodeName(file);
         const token = `AITEAMIMGTOKEN${idx++}END`;
         const uri = embedder.embed(`${keyPrefix}${cleanFile}`, () => readAsset(cleanFile));
         placeholders.set(token, { alt: alt || cleanFile, file: cleanFile, uri });
@@ -123,7 +133,8 @@ function renderMarkdownEmbedded(text: string, embedder: ImageEmbedder, readAsset
     const figure = info.uri
       ? `<figure class="ev-inline"><img src="${info.uri}" alt="${esc(info.alt)}" loading="lazy" /><figcaption>${esc(info.alt)}</figcaption></figure>`
       : `<span class="muted">(bukti: ${esc(info.file)})</span>`;
-    html = html.replace(token, figure);
+    // Fungsi, bukan string: `$&` dan sejenisnya di teks alt tidak boleh ditafsirkan sebagai pola pengganti.
+    html = html.replace(token, () => figure);
   }
   return html;
 }
@@ -271,11 +282,19 @@ a { color: #1a6fc4; }
 }
 `;
 
+const PRINT = "window.print()";
+/**
+ * Dokumen ekspor berdiri sendiri: gambarnya data URI, gayanya di dalam, dan satu-satunya skrip adalah tombol cetak. Selain
+ * itu tidak ada yang boleh dimuat, termasuk berkas lokal, kalau suatu saat ada isi laporan yang lolos dari escaping.
+ */
+const EXPORT_CSP = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-hashes' 'sha256-${createHash("sha256").update(PRINT).digest("base64")}'; base-uri 'none'; form-action 'none'`;
+
 function wrapHtml(title: string, body: string, footerNote: string): string {
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title)}</title>
 <style>${BASE_CSS}</style>
@@ -419,7 +438,7 @@ export function renderTaskReportHtml(input: TaskReportHtmlInput): string {
   </div>
   <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
     ${input.verdict ? `<span class="pill ${toneClass(input.verdict.tone)}">${esc(input.verdict.text)}</span>` : ""}
-    <button type="button" class="print-btn" onclick="window.print()">Cetak / Simpan PDF</button>
+    <button type="button" class="print-btn" onclick="${PRINT}">Cetak / Simpan PDF</button>
   </div>
 </header>`;
 
@@ -573,7 +592,7 @@ export function renderProjectReportHtml(input: ProjectReportHtmlInput): string {
   </div>
   <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
     ${verdict ? `<span class="pill ${verdictClass(verdict)}">${esc(verdict)}</span>` : ""}
-    <button type="button" class="print-btn" onclick="window.print()">Cetak / Simpan PDF</button>
+    <button type="button" class="print-btn" onclick="${PRINT}">Cetak / Simpan PDF</button>
   </div>
 </header>`;
 

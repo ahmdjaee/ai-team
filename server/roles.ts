@@ -395,7 +395,7 @@ export function customRoleToDef(custom: CustomRole): RoleDef {
 }
 
 export function getRole(id: string): RoleDef | undefined {
-  if (id in ROLES) return ROLES[id as BuiltInRoleId];
+  if (Object.hasOwn(ROLES, id)) return ROLES[id as BuiltInRoleId];
   const custom = getCustomRole(id);
   return custom ? customRoleToDef(custom) : undefined;
 }
@@ -466,5 +466,5 @@ export const BUILTIN_ROLE_IDS = Object.keys(ROLES) as BuiltInRoleId[];
 export const ROLE_IDS: BuiltInRoleId[] = BUILTIN_ROLE_IDS;
 
 export function isRoleId(value: string): boolean {
-  return value in ROLES || Boolean(getCustomRole(value));
+  return Object.hasOwn(ROLES, value) || Boolean(getCustomRole(value));
 }

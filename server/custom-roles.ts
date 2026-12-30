@@ -203,7 +203,8 @@ export function saveCustomRole(input: SaveCustomRoleInput): CustomRole {
   if (!SLUG_RE.test(id)) {
     throw new Error("ID role harus 2–24 karakter huruf kecil, angka, atau tanda hubung (mis. sec-auditor)");
   }
-  if (RESERVED_IDS.has(id)) {
+  // Nama bawaan objek (`constructor`) bisa bertabrakan dengan peta lain yang berkunci id role.
+  if (RESERVED_IDS.has(id) || id in {}) {
     throw new Error(`ID “${id}” sudah dipakai role bawaan atau sistem — pilih nama lain`);
   }
   const title = input.title.trim().slice(0, 60);

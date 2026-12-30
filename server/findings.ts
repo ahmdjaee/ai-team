@@ -107,6 +107,8 @@ export type CurationState = {
   lastRunAt?: string;
   lastError?: string;
   costUsd: number;
+  /** Biaya per hari (`2026-12-30`), supaya analitik bisa menghitung per periode. */
+  costByDay?: Record<string, number>;
   runs: number;
 };
 

@@ -363,11 +363,11 @@ export const api = {
     request<{ ok: true }>(`/api/tasks/${id}/message`, { method: "POST", body: JSON.stringify({ text, attachments, targetUrl }) }),
   interrupt: (id: string) => request<{ ok: true }>(`/api/tasks/${id}/interrupt`, { method: "POST" }),
   cancel: (id: string) => request<{ ok: true }>(`/api/tasks/${id}/cancel`, { method: "POST" }),
-  /** `confirm` harus sama persis dengan ID tugas — server menolak kalau tidak. */
-  deleteTask: (id: string, confirm: string) =>
+  /** `confirm` harus sama persis dengan ID tugas — server menolak kalau tidak. `discardWork`: buang juga isi worktree yang belum di-merge. */
+  deleteTask: (id: string, confirm: string, discardWork = false) =>
     request<{ ok: true; projectId: string }>(`/api/tasks/${encodeURIComponent(id)}`, {
       method: "DELETE",
-      body: JSON.stringify({ confirm }),
+      body: JSON.stringify({ confirm, ...(discardWork ? { discardWork } : {}) }),
     }),
   handoff: (
     id: string,
@@ -390,7 +390,7 @@ export const api = {
   setMode: (id: string, mode: AutonomyMode) =>
     request<{ ok: true; task: Task }>(`/api/tasks/${id}/mode`, { method: "POST", body: JSON.stringify({ mode }) }),
   taskWorktree: (id: string) =>
-    request<{ worktree: TaskWorktree | null; status: import("../server/worktree.ts").WorktreeStatus | null }>(
+    request<{ worktree: TaskWorktree | null; status: import("../server/worktree.ts").WorktreeStatus | null; unsaved?: { files: number; commits: number } }>(
       `/api/tasks/${encodeURIComponent(id)}/worktree`,
     ),
   mergeTaskWorktree: (id: string, body?: { commitMessage?: string; removeAfter?: boolean }) =>

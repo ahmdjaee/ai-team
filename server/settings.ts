@@ -237,6 +237,22 @@ export function updateSettings(patch: SettingsPatch): Settings {
   return next;
 }
 
+/** Buang semua setelan sebuah custom role yang dihapus, supaya role baru ber-id sama mulai dari bawaan. */
+export function forgetRoleSettings(role: RoleId): void {
+  const current = getSettings();
+  const without = <T,>(map: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(map).filter(([key]) => key !== role));
+  cache = {
+    ...current,
+    modes: without(current.modes),
+    engines: without(current.engines),
+    geminiModels: without(current.geminiModels as Record<string, string>),
+    claudeModels: without(current.claudeModels as Record<string, string>),
+    opencodeModels: without(current.opencodeModels as Record<string, string>),
+    efforts: without(current.efforts as Record<string, Effort>),
+  };
+  updateSettings({});
+}
+
 export function defaultModeFor(role: RoleId): AutonomyMode {
   return getSettings().modes[role] ?? "ask";
 }

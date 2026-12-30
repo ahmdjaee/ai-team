@@ -221,6 +221,22 @@ export async function mergeTaskWorktree(
   return { targetBranch, autoCommitted, mergeCommit, removed };
 }
 
+/**
+ * Pekerjaan yang hilang kalau worktree dan branch-nya dihapus: berkas yang belum di-commit, dan commit yang tidak ada di
+ * branch atau remote lain (jadi yang sudah di-merge atau di-push tidak dihitung).
+ */
+export async function unsavedWork(wt: TaskWorktree): Promise<{ files: number; commits: number }> {
+  if (wt.removedAt) return { files: 0, commits: 0 };
+  const [statusRes, commitsRes] = await Promise.all([
+    existsSync(wt.path) ? runGit(wt.path, ["status", "--porcelain=v1"]) : Promise.resolve({ ok: false, stdout: "", stderr: "" }),
+    runGit(wt.repoDir, ["rev-list", "--count", `refs/heads/${wt.branch}`, "--not", `--exclude=${wt.branch}`, "--branches", "--remotes"]),
+  ]);
+  return {
+    files: statusRes.ok ? statusRes.stdout.split("\n").filter((line) => line.trim() !== "").length : 0,
+    commits: commitsRes.ok ? Number.parseInt(commitsRes.stdout.trim(), 10) || 0 : 0,
+  };
+}
+
 /** Hapus folder worktree dan (opsional) branch `ai-team/<id>`-nya. */
 export async function removeTaskWorktree(
   wt: TaskWorktree,

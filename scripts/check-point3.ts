@@ -24,8 +24,8 @@ const { CONFIG, ensureDirs } = await import("../server/config.ts");
 ensureDirs();
 
 const { protectedDirs } = await import("../server/protected.ts");
-const { createProject } = await import("../server/projects.ts");
-const { createTask, assetsDir, fallbackTitle, reportPath } = await import("../server/tasks.ts");
+const { createProject, deleteProject } = await import("../server/projects.ts");
+const { createTask, assetsDir, fallbackTitle, reportPath, updateTask } = await import("../server/tasks.ts");
 const { getFinding, upsertFinding } = await import("../server/findings.ts");
 const { validateReadOnlySql, redactSensitiveRows, formatRowsMarkdown } = await import("../server/db/sql-guard.ts");
 const { maskDsn, projectDbEnabledFor } = await import("../server/db/config.ts");
@@ -49,6 +49,7 @@ const { buildPromptOverrideBlock, promptOverrideBlock } = await import("../serve
 const { commandVerdict } = await import("../server/agent/guard.ts");
 const { classifyTool } = await import("../server/engines/antigravity/tools.ts");
 const { isAgyRuntimeRead } = await import("../server/engines/antigravity/permissions.ts");
+const { getSettings, updateSettings } = await import("../server/settings.ts");
 const { buildUsageAnalytics } = await import("../server/analytics.ts");
 const { parseGitHubRemoteUrl } = await import("../server/tracker/config.ts");
 const {
@@ -509,13 +510,49 @@ try {
       putGlobal.ok && putProjPrompt.ok && combined.includes("referensi CWE") && combined.includes("/api/payments"),
     );
 
+    // Nama bawaan objek bukan peran
+    let protoRejected = false;
+    try {
+      saveCustomRole({ id: "constructor", title: "Aneh", capability: "readonly_code", persona: "x" });
+    } catch {
+      protoRejected = true;
+    }
+    check(
+      "nama bawaan objek JavaScript tidak dikenali sebagai peran",
+      protoRejected && !isRoleId("toString") && !isRoleId("constructor") && roleOrFallback("constructor").title === "constructor",
+    );
+
+    // Role yang masih dipakai tidak bisa dihapus
+    updateSettings({ modes: { ...getSettings().modes, "sec-auditor": "auto" }, efforts: { "sec-auditor": "low" }, claudeModels: { "sec-auditor": "claude-uji" } });
+    const busyRole = await fetch(`${baseUrl}/api/custom-roles/sec-auditor`, { method: "DELETE" });
+    check("DELETE /custom-roles/:id ditolak selama ada tugas aktif yang memakainya", busyRole.status === 409 && (await busyRole.text()).includes(secTask.id) && isRoleId("sec-auditor"));
+    updateTask(secTask.id, { status: "done" });
+
     // Hapus custom role — roleOrFallback tetap aman untuk tugas lama!
     const delRole = await fetch(`${baseUrl}/api/custom-roles/sec-auditor`, { method: "DELETE" });
     check(
       "DELETE /custom-roles/:id menghapus role, dan roleOrFallback tetap aman untuk riwayat tugas",
       delRole.ok && !isRoleId("sec-auditor") && roleOrFallback("sec-auditor").id === "sec-auditor",
     );
+    const left = getSettings();
+    check(
+      "setelan dan aturan tambahan role yang dihapus ikut hilang, milik role lain tetap",
+      ![left.modes, left.efforts, left.claudeModels].some((map) => "sec-auditor" in map) && Boolean(left.modes.qa) && !promptOverrideBlock("sec-auditor", undefined).includes("CWE"),
+      JSON.stringify(left),
+    );
     deleteCustomRole("tech-writer");
+  }
+
+  // Project yang dihapus tidak mewariskan koneksi database dan token ke project baru bernama sama
+  {
+    const old = createProject({ name: "Toko Warisan", workspaceDir: repo });
+    await fetch(`${baseUrl}/api/projects/${old.id}/db`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ engine: "postgres", dsn: "postgres://u:rahasia@db/toko", allowedRoles: ["qa"] }) });
+    await fetch(`${baseUrl}/api/projects/${old.id}/tracker`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ github: { enabled: true, repo: "acme/toko", token: "ghp_uji" } }) });
+    const files = [CONFIG.dbConfigsDir, CONFIG.trackerConfigsDir].map((dir) => join(dir, `${old.id}.json`));
+    const existed = projectDbEnabledFor(old.id, "qa") && files.every((file) => existsSync(file));
+    deleteProject(old.id);
+    const fresh = createProject({ name: "Toko Warisan", workspaceDir: repo });
+    check("deleteProject ikut menghapus DSN database dan token tracker", existed && fresh.id === old.id && files.every((file) => !existsSync(file)) && !projectDbEnabledFor(fresh.id, "qa"), JSON.stringify({ existed, id: fresh.id }));
   }
 
   // ============================================================

@@ -192,17 +192,21 @@ class Scheduler {
     void runner.close();
   }
 
-  /** Periksa batas biaya tugas: jika melampaui guardrail, jeda tugas & minta konfirmasi owner. */
+  /**
+   * Periksa batas biaya tugas: jika melampaui guardrail, jeda tugas & minta konfirmasi owner. Selama masih dijeda, biaya
+   * yang tetap naik berarti pesan antrean sudah jalan lagi: dihentikan lagi, tanpa mengulang catatannya.
+   */
   private checkCostGuardrail(taskId: string): void {
     const task = getTask(taskId);
-    if (!task || task.guardrailPause?.kind === "cost") return;
+    if (!task) return;
+    const paused = task.guardrailPause?.kind === "cost" ? task.guardrailPause : undefined;
     const verdict = evaluateCostGuardrail(task, guardrailsSettings());
-    if (!verdict.triggered) return;
+    if (!verdict.triggered || (paused && verdict.actual <= paused.actual)) return;
     const at = new Date().toISOString();
     updateTask(taskId, {
       guardrailPause: { kind: "cost", limit: verdict.limit, actual: verdict.actual, at },
     });
-    bus.emit(taskId, task.role, {
+    if (!paused) bus.emit(taskId, task.role, {
       type: "notice",
       text: `Guardrail biaya tercapai ($${verdict.actual.toFixed(2)} / batas $${verdict.limit.toFixed(2)}) — giliran dijeda agar biaya tetap terkendali. Klik “Lanjutkan” jika ingin menambah batas biaya.`,
     });
@@ -246,7 +250,8 @@ class Scheduler {
     // Ringkasan dan status ditulis sekali; turn yang terpotong bukan ringkasan serah terima. Turn yang
     // dimulai CLI ("Build selesai.") baru menggantikannya kalau ia menulis bagian serah terima sendiri.
     const patch: Partial<Task> = {};
-    if (hitMaxTurns) {
+    // Pesan berikutnya sudah antre: tugas tidak dijeda, jadi tidak ada yang perlu dilanjutkan.
+    if (hitMaxTurns && !outcome.followUp) {
       patch.guardrailPause = {
         kind: "turns",
         limit: maxTurnsLimit,
@@ -301,7 +306,13 @@ class Scheduler {
     const task = getTask(taskId);
     if (!task) return false;
     // Tugas yang sedang jalan atau menunggu keputusan tetap di statusnya; pesannya masuk antrean runner.
-    if (!ACTIVE_STATUSES.includes(task.status)) updateTask(taskId, { status: "queued", finishedAt: undefined });
+    // Pesan baru mengakhiri jeda guardrail. Batas biayanya tidak ikut naik: begitu biaya dilaporkan dan masih di atas batas,
+    // tugas dijeda lagi. Tanpa ini jeda lama menutupi pemeriksaan berikutnya dan kegagalan sesudahnya.
+    const patch: Partial<Task> = {
+      ...(task.guardrailPause ? { guardrailPause: undefined } : {}),
+      ...(ACTIVE_STATUSES.includes(task.status) ? {} : { status: "queued" as const, finishedAt: undefined }),
+    };
+    if (Object.keys(patch).length > 0) updateTask(taskId, patch);
     this.runnerFor(task).send(text, options);
     return true;
   }

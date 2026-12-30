@@ -535,6 +535,7 @@ Semua data OpenCode milik app (login, sesi, config) ada di `data/accounts/openco
 - Mesin ini tidak dijalankan di workspace yang punya `opencode.json`, `opencode.jsonc`, atau `.opencode/`. Config OpenCode di dalam project lebih kuat daripada config app dan bisa mengizinkan tool tanpa ditanya. Agen juga tidak boleh membuat berkas itu.
 - Persona bot dikirim sebagai pembuka pesan pertama setiap proses mulai, karena OpenCode tidak punya system prompt per sesi lewat ACP.
 - Biaya dan kuota OpenCode tidak terbaca, jadi tidak ada di Analitik maupun di kartu pemakaian akun.
+- **Sebelum kembali ke versi tanpa OpenCode**, selesaikan atau batalkan dulu semua tugas OpenCode yang masih aktif. Versi lama tidak mengenal mesinnya dan bisa gagal menyala saat mencoba melanjutkan tugas itu.
 - `OPENCODE_TRACE=<berkas>` mencatat JSON-RPC mentah untuk diagnosis. Isinya memuat percakapan, jadi jangan dinyalakan permanen.
 
 Uji: `bun run check:opencode` (pengenal tool, keputusan izin, akun, dan runner melawan agen tiruan, tanpa model).

@@ -4,11 +4,12 @@
  */
 import type { AgentUsage } from "./accounts/usage.ts";
 import type { DeletedTask } from "./deleted-tasks.ts";
+import type { CurationState } from "./findings.ts";
 import type { Project } from "./projects.ts";
 import { allRoleIds } from "./roles.ts";
 import type { GuardrailSettings } from "./settings.ts";
 import { ACTIVE_STATUSES, engineOf, type Task } from "./tasks.ts";
-import { PROVIDER_ENGINE, type EngineId, type ProviderId, type RoleId } from "./types.ts";
+import { ENGINE_IDS, PROVIDER_ENGINE, type EngineId, type ProviderId, type RoleId } from "./types.ts";
 
 export type QuotaAlert = {
   provider: ProviderId;
@@ -76,6 +77,25 @@ export function evaluateCostGuardrail(
   const limit = effectiveCostCap(task, guardrails);
   const actual = Number(task.costUsd.toFixed(6));
   return { triggered: limit > 0 && actual >= limit, limit, actual };
+}
+
+/**
+ * Biaya kurator satu project dalam N hari terakhir (0 = seluruh riwayat). Biaya dari sebelum catatan harian ada hanya
+ * masuk ke seluruh riwayat, karena tanggalnya tidak diketahui.
+ */
+export function curatorCostWithin(state: Pick<CurationState, "costUsd" | "costByDay">, days: number, now = Date.now()): number {
+  if (days <= 0) return state.costUsd || 0;
+  const from = isoDay(now - days * DAY_MS);
+  return roundUsd(Object.entries(state.costByDay ?? {}).reduce((sum, [day, cost]) => (day > from ? sum + cost : sum), 0));
+}
+
+/** Tambahkan biaya satu putaran kurator ke catatan harian; yang lebih tua dari setahun dibuang. */
+export function addCuratorCost(costByDay: Record<string, number> | undefined, costUsd: number, now = Date.now()): Record<string, number> {
+  const oldest = isoDay(now - 366 * DAY_MS);
+  const next = Object.fromEntries(Object.entries(costByDay ?? {}).filter(([day]) => day >= oldest));
+  const today = isoDay(now);
+  if (costUsd > 0) next[today] = roundUsd((next[today] ?? 0) + costUsd);
+  return next;
 }
 
 export type ProjectUsageRow = {
@@ -159,6 +179,7 @@ export type AnalyticsTaskInput = Pick<
 export function buildUsageAnalytics(input: {
   tasks: AnalyticsTaskInput[];
   projects: Project[];
+  /** Biaya kurator tiap project di periode yang sama (`curatorCostWithin`). */
   curatorCosts: Record<string, number>;
   deletedTasks?: DeletedTask[];
   days?: number;
@@ -213,10 +234,7 @@ export function buildUsageAnalytics(input: {
   const roleMap = new Map<RoleId, { tasks: number; costUsd: number }>(
     knownRoles.map((role) => [role, { tasks: 0, costUsd: 0 }]),
   );
-  const engineMap = new Map<EngineId, { assignments: number; costUsd: number }>([
-    ["claude", { assignments: 0, costUsd: 0 }],
-    ["antigravity", { assignments: 0, costUsd: 0 }],
-  ]);
+  const engineMap = new Map<EngineId, { assignments: number; costUsd: number }>(ENGINE_IDS.map((engine) => [engine, { assignments: 0, costUsd: 0 }]));
 
   const trendDays = days > 0 ? Math.min(days, 90) : 30;
   const dailyMap = new Map<string, DailyTrendPoint>();
@@ -295,7 +313,7 @@ export function buildUsageAnalytics(input: {
     })
     .sort((a, b) => b.costUsd - a.costUsd || b.tasks - a.tasks);
 
-  const byEngine: EngineUsageRow[] = (["claude", "antigravity"] as const).map((engine) => ({
+  const byEngine: EngineUsageRow[] = ENGINE_IDS.map((engine) => ({
     engine,
     ...engineMap.get(engine)!,
   }));

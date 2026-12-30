@@ -25,6 +25,7 @@ const { ensureAgyConfig, agyConfigDir } = await import("../server/engines/antigr
 const { createTeamServer } = await import("../server/team/mcp.ts");
 const { BrowserSession, createBrowserServer } = await import("../server/browser/mcp.ts");
 const { createTask } = await import("../server/tasks.ts");
+const { saveCustomRole } = await import("../server/custom-roles.ts");
 import type { HookPayload } from "../server/engines/antigravity/hooks.ts";
 
 let failed = 0;
@@ -108,6 +109,7 @@ const image = (view.content as Array<{ type: string; mimeType?: string; data?: s
 check("M12 view mengembalikan konten gambar", Boolean(image?.data && image.mimeType?.startsWith("image/")), (view.content as unknown[]).map((item) => (item as { type: string }).type));
 
 // Reviewer (dipakai Gemini lewat jalur yang sama): me-review ulang temuan kode, tidak pernah melapor "sudah diperbaiki".
+saveCustomRole({ id: "sec-auditor", title: "Security Auditor", capability: "readonly_code", persona: "uji" });
 const reviewerTask = createTask({ title: "uji reviewer", description: "uji", role: "reviewer", projectId: "P-uji" });
 const reviewerEndpoint = registerMcpEndpoint({ team: () => createTeamServer(reviewerTask.id, "reviewer").instance });
 check("M8b Reviewer hanya mendapat server team", reviewerEndpoint.servers.map((s) => new URL(s.url).pathname).join(",") === `${MCP_PATH}/team`, reviewerEndpoint.servers);
@@ -115,8 +117,13 @@ const reviewerTeam = await connect("team", reviewerEndpoint.token);
 const reviewerTools = (await reviewerTeam.listTools()).tools;
 const reviewerNames = reviewerTools.map((tool) => tool.name);
 check("M8c Reviewer punya finding_retest, tanpa finding_report_fixed", reviewerNames.includes("finding_retest") && !reviewerNames.includes("finding_report_fixed"), reviewerNames);
-const handoffRoles = (reviewerTools.find((tool) => tool.name === "suggest_handoff")?.inputSchema.properties?.role as { enum?: string[] } | undefined)?.enum;
-check("M8d suggest_handoff bisa mengusulkan Reviewer", JSON.stringify(handoffRoles) === JSON.stringify(["qa", "engineer", "devops", "uiux", "reviewer"]), handoffRoles);
+// Peran khusus bisa ditambah kapan saja, jadi pilihannya disebut di deskripsi dan diperiksa saat dipanggil, bukan enum.
+const handoffRole = (reviewerTools.find((tool) => tool.name === "suggest_handoff")?.inputSchema.properties?.role as { description?: string } | undefined)?.description ?? "";
+check("M8d suggest_handoff menyebut semua peran, termasuk peran khusus", ["qa", "engineer", "devops", "uiux", "reviewer", "sec-auditor"].every((id) => handoffRole.includes(id)), handoffRole);
+for (const role of ["bukan-peran", "toString"]) {
+  const unknown = await team.callTool({ name: "suggest_handoff", arguments: { role, note: "x" } });
+  check(`M8d2 peran tidak dikenal ditolak (${role})`, unknown.isError === true && JSON.stringify(unknown.content).includes("tidak dikenal"), unknown.content);
+}
 const handoff = await team.callTool({ name: "suggest_handoff", arguments: { role: "reviewer", note: "review diff kupon" } });
 check("M8e usulan operan ke Reviewer tercatat", JSON.stringify(handoff.content).includes("Code Reviewer") && !handoff.isError, handoff.content);
 await reviewerTeam.close();

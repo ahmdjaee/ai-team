@@ -1,6 +1,6 @@
 /**
  * Menghapus satu tugas beserta seluruh isi foldernya: transcript, report.md, screenshot,
- * lampiran, unggahan/unduhan uji, dan catatan owner.
+ * lampiran, unggahan/unduhan uji, dan catatan owner. Worktree dan branch `ai-team/<id>` ikut dihapus.
  *
  * Yang TIDAK ikut dihapus: data project (register temuan, cakupan, log kurasi, memori).
  * Rujukan ke tugas ini di sana tetap ada dan ditandai "dihapus" lewat tombstone
@@ -15,7 +15,7 @@ import { purgeTaskCliSessions } from "./maintenance.ts";
 import { buildProjectRecap, forgetProjectRecap } from "./recap.ts";
 import { threads } from "./store.ts";
 import { ACTIVE_STATUSES, getTask, removeTask } from "./tasks.ts";
-import { removeTaskWorktree } from "./worktree.ts";
+import { removeTaskWorktree, unsavedWork } from "./worktree.ts";
 
 export class DeleteTaskError extends Error {
   constructor(
@@ -26,12 +26,21 @@ export class DeleteTaskError extends Error {
   }
 }
 
-export async function deleteTask(id: string): Promise<{ projectId: string }> {
+/** `discardWork`: owner sudah tahu worktree tugas ini masih memuat perubahan yang belum di-merge. */
+export async function deleteTask(id: string, options: { discardWork?: boolean } = {}): Promise<{ projectId: string }> {
   const task = getTask(id);
   if (!task) throw new DeleteTaskError("tugas tidak ditemukan", 404);
   // Agen yang masih bekerja bisa menulis berkas di tengah penghapusan — owner membatalkannya dulu.
   if (ACTIVE_STATUSES.includes(task.status)) {
     throw new DeleteTaskError("tugas masih berjalan — batalkan dulu sebelum menghapus", 409);
+  }
+
+  if (task.worktree && !options.discardWork) {
+    const { commits, files } = await unsavedWork(task.worktree);
+    const parts = [commits > 0 ? `${commits} commit yang belum di-merge` : "", files > 0 ? `${files} berkas yang belum di-commit` : ""].filter(Boolean);
+    if (parts.length > 0) {
+      throw new DeleteTaskError(`Branch ${task.worktree.branch} masih memuat ${parts.join(" dan ")}. Merge dulu, atau setujui pembuangannya di dialog hapus.`, 409);
+    }
   }
 
   // Snapshot diambil sebelum apa pun ditutup: setelah folder hilang, report.md tidak bisa dipanen lagi.

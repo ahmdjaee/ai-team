@@ -31,6 +31,16 @@ export function pdfErrorMessage(error: unknown): string {
   return `PDF gagal dibuat: ${text.split("\n")[0]}`;
 }
 
+/**
+ * `route` tidak melihat permintaan `file://`. Chromium menolaknya sendiri untuk halaman `about:blank`; larangan di dokumen ini
+ * lapis kedua, supaya tidak bergantung pada perilaku itu saja.
+ */
+const SEAL = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
+
+function sealed(html: string): string {
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + SEAL) : SEAL + html;
+}
+
 async function render(html: string, footer: string): Promise<Buffer> {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -38,7 +48,7 @@ async function render(html: string, footer: string): Promise<Buffer> {
     const page = await context.newPage();
     page.setDefaultTimeout(RENDER_TIMEOUT_MS);
     await page.route("**/*", (route) => route.abort());
-    await page.setContent(html, { waitUntil: "load", timeout: RENDER_TIMEOUT_MS });
+    await page.setContent(sealed(html), { waitUntil: "load", timeout: RENDER_TIMEOUT_MS });
     return await page.pdf({
       format: "A4",
       printBackground: true,

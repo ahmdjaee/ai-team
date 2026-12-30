@@ -156,6 +156,8 @@ export function deleteProject(id: string): boolean {
   if (!index.has(id)) return false;
   rmSync(projectDir(id), { recursive: true, force: true });
   rmSync(join(CONFIG.browserSessionsDir, id), { recursive: true, force: true });
+  // Id project adalah slug namanya: project baru bernama sama tidak boleh mewarisi DSN dan token yang lama.
+  for (const dir of [CONFIG.dbConfigsDir, CONFIG.trackerConfigsDir]) rmSync(join(dir, `${id}.json`), { force: true });
   return index.delete(id);
 }
 
