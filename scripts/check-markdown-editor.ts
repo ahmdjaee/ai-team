@@ -133,6 +133,27 @@ expect("tidak menumpuk kalau sudah ada", withTrailingLine(lined) === lined, true
 expect("baris kosong di ujung tidak ikut tertulis", [serializeMarkdown(lined), serializeMarkdown(withTrailingLine(parseMarkdown("")))], ["# Judul\n\nisi\n", ""]);
 expect("dokumen asal tidak diubah di tempat", parseMarkdown("isi\n").content?.length, 1);
 
+// 10. Tag HTML di dalam tulisan bot tetap teks, juga di browser. TipTap hanya mengurai HTML kalau ada
+// `window.DOMParser`, jadi keadaan itu ditiru di sini; tanpa ini uji di Bun lolos padahal di browser tagnya hilang.
+const tagged: Record<string, string> = {
+  "tag di tengah kalimat": "Teks ambigu karena heading <h1> juga memuatnya. Pakai #email.\n",
+  "pasangan tag": "Tombol <b>Simpan</b> ada di kanan.\n",
+  "tag di butir daftar": "- isi <input type=\"file\"> tidak terlihat\n- butir dua\n",
+  "ganti baris di tabel": "| a | b |\n| --- | --- |\n| satu<br>dua | tiga |\n",
+};
+const host = globalThis as { window?: unknown };
+const before = host.window;
+host.window = { DOMParser: class { parseFromString(): never { throw new Error("HTML tidak boleh diurai"); } } };
+for (const [name, markdown] of Object.entries(tagged)) {
+  let kept = "";
+  try { kept = rewrite(markdown).replace(/\s+/g, ""); } catch (error) { kept = (error as Error).message; }
+  expect(`HTML di browser: ${name} tidak hilang`, kept.replace(/-+/g, "-"), markdown.replace(/\s+/g, "").replace(/-+/g, "-"));
+  expect(`HTML di browser: ${name} bisa disunting`, isRichSafe(markdown), true);
+}
+// Blok HTML beberapa baris belum bisa ditulis ulang persis, jadi pengaman menahannya di Raw; isinya tidak tersentuh.
+expect("HTML di browser: blok beberapa baris ditahan di Raw", isRichSafe("<details>\nisi\n</details>\n"), false);
+if (before === undefined) delete host.window; else host.window = before;
+
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);
   process.exit(1);

@@ -53,6 +53,8 @@ export function documentExtensions(): AnyExtension[] {
 }
 
 type TextEncoder = (text: string, node: JSONContent, parent?: JSONContent) => string;
+type HtmlLiteral = (html: string, isBlock: boolean) => JSONContent | JSONContent[] | null;
+type HtmlTokenParser = (token: { text?: string; raw?: string; block?: boolean }) => ReturnType<HtmlLiteral>;
 
 /** `MarkdownManager` yang membiarkan teks apa adanya selama teks itu terbaca sama tanpa escape. */
 class LeanMarkdownManager extends MarkdownManager {
@@ -62,7 +64,10 @@ class LeanMarkdownManager extends MarkdownManager {
     super({ extensions, indentation: { style: "space", size: 2 } });
     // `encodeTextForMarkdown` privat di tipe TipTap tetapi metode biasa saat jalan. `check:markdown-editor` menjaga
     // supaya kenaikan versi yang mengganti namanya langsung ketahuan.
-    const self = this as unknown as { encodeTextForMarkdown: TextEncoder };
+    const self = this as unknown as { encodeTextForMarkdown: TextEncoder; parseHTMLToken: HtmlTokenParser; htmlAsLiteralText: HtmlLiteral };
+    // Bot sering menulis tag sebagai teks biasa ("heading <h1> juga memuatnya"). Bawaan TipTap mengurainya jadi elemen,
+    // tetapi hanya kalau ada `window.DOMParser`: di browser tag itu hilang, di Bun tidak. Di sini tag selalu jadi teks.
+    self.parseHTMLToken = (token) => self.htmlAsLiteralText(token.text || token.raw || "", Boolean(token.block));
     const escaped = self.encodeTextForMarkdown.bind(this);
     self.encodeTextForMarkdown = (text, node, parent) => {
       const full = escaped(text, node, parent);
