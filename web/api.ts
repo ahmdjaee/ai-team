@@ -295,8 +295,11 @@ export const api = {
   /** Hanya teks report.md — jauh lebih ringan daripada api.task() untuk menampilkan laporan. */
   taskReport: (id: string) => request<{ text: string | null }>(`/api/tasks/${id}/report`),
   taskReportView: (id: string) => request<TaskReportView>(`/api/tasks/${encodeURIComponent(id)}/report-view`),
-  taskFindingsMarkdownUrl: (id: string) => `/api/tasks/${encodeURIComponent(id)}/findings.md`,
-  taskReportHtmlUrl: (id: string) => `/api/tasks/${encodeURIComponent(id)}/report.html`,
+  /** Alamat ekspor tanpa akhiran; formatnya (`.pdf`, `.html`, `.md`) ditambahkan `web/lib/report-export.ts`. */
+  taskExportUrls: (id: string) => ({
+    report: `/api/tasks/${encodeURIComponent(id)}/report`,
+    findings: `/api/tasks/${encodeURIComponent(id)}/findings`,
+  }),
   taskDoc: (id: string, path: string) => request<DocContent>(docUrl(id, path)),
   taskNotes: (id: string) => request<{ text: string }>(`/api/tasks/${id}/notes`),
   askHistory: (id: string) =>
@@ -505,9 +508,10 @@ export const api = {
   project: (id: string) => request<ProjectDetail>(`/api/projects/${encodeURIComponent(id)}`),
   projectRecap: (id: string) => request<ProjectRecap>(`/api/projects/${encodeURIComponent(id)}/recap`),
   projectReport: (id: string) => request<ProjectReport>(`/api/projects/${encodeURIComponent(id)}/report`),
-  projectReportMarkdownUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/report.md`,
-  projectReportHtmlUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/report.html`,
-  projectFindingsMarkdownUrl: (id: string) => `/api/projects/${encodeURIComponent(id)}/findings.md`,
+  projectExportUrls: (id: string) => ({
+    report: `/api/projects/${encodeURIComponent(id)}/report`,
+    findings: `/api/projects/${encodeURIComponent(id)}/findings`,
+  }),
   curate: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/curate`, { method: "POST" }),
   patchFinding: (id: string, fid: string, body: { status?: string; note?: string; verified?: boolean; mergeInto?: string }) =>
     request<{ ok: true; finding: import("../server/findings.ts").Finding; logAt?: string }>(`/api/projects/${encodeURIComponent(id)}/findings/${encodeURIComponent(fid)}`, {

@@ -202,11 +202,7 @@ export function ProjectReport({
   const setSection = (next: ReportSection): void => setSearch(withReportSection(search, next), { replace: true });
   const { blocking, retest } = summaryFindings(active);
   const perArea = areaRows(active);
-  const exports = projectExportItems({
-    report: api.projectReportMarkdownUrl(projectId),
-    findings: api.projectFindingsMarkdownUrl(projectId),
-    html: api.projectReportHtmlUrl(projectId),
-  });
+  const exports = projectExportItems(api.projectExportUrls(projectId));
   const sync = (): void => {
     void api
       .curate(projectId)

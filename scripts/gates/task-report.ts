@@ -121,7 +121,7 @@ try {
   await page.getByRole("combobox", { name: "Ekspor laporan" }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("option", { name: /Download temuan/ }).click(),
+    page.getByRole("option", { name: /Temuan Markdown/ }).click(),
   ]);
   const markdown = readFileSync(await download.path(), "utf8");
   check("nama berkas unduhan", download.suggestedFilename().startsWith(`temuan-${TASK}-`), download.suggestedFilename());

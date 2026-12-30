@@ -26,7 +26,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { threads } from "./store.ts";
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
+export const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: "antre",
   running: "dikerjakan",
   waiting: "butuh pemilik produk",

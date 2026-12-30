@@ -77,6 +77,7 @@ export const ALL_SUITES: readonly TestSuite[] = [
   { name: "browser", script: "scripts/check-browser.ts", category: "browser", timeoutMs: 120_000 },
   { name: "browser-v2", script: "scripts/check-browser-v2.ts", category: "browser", timeoutMs: 120_000 },
   { name: "browser-v3", script: "scripts/check-browser-v3.ts", category: "browser", timeoutMs: 120_000 },
+  { name: "pdf", script: "scripts/check-pdf.ts", category: "browser", timeoutMs: 60_000 },
   { name: "live", script: "scripts/check-live.ts", category: "browser", timeoutMs: 120_000 },
   { name: "control", script: "scripts/check-control.ts", category: "browser", timeoutMs: 120_000 },
   { name: "actions", script: "scripts/check-actions.ts", category: "browser", timeoutMs: 120_000 },

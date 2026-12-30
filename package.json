@@ -45,6 +45,7 @@
     "check:settings-tabs": "bun scripts/check-settings-tabs.ts",
     "check:markdown-editor": "bun scripts/check-markdown-editor.ts",
     "check:type-scale": "bun scripts/check-type-scale.ts",
+    "check:pdf": "bun scripts/check-pdf.ts",
     "check:page-header": "bun scripts/check-page-header.tsx",
     "check:button": "bun scripts/check-button.ts",
     "check:clipboard": "bun scripts/check-clipboard.ts",

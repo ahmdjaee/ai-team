@@ -541,7 +541,7 @@ export const TaskReport = memo(function TaskReport({
             )}
             <ExportMenu
               ariaLabel="Ekspor laporan"
-              items={taskExportItems({ html: api.taskReportHtmlUrl(taskId), findings: api.taskFindingsMarkdownUrl(taskId) })}
+              items={taskExportItems(api.taskExportUrls(taskId))}
             />
           </>
         }

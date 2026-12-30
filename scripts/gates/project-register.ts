@@ -125,12 +125,12 @@ async function main(): Promise<void> {
     const exportLabels = await page.getByRole("option").locator("span:first-child").allInnerTexts();
     check(
       "menu Ekspor berisi report lengkap, temuan, dan HTML",
-      ["Download report lengkap", "Download temuan", "Export HTML"].every((label) => exportLabels.some((text) => text.includes(label))),
+      ["Report PDF", "Report HTML", "Report Markdown", "Temuan PDF", "Temuan Markdown"].every((label) => exportLabels.some((text) => text.includes(label))),
       exportLabels.join(" | "),
     );
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("option", { name: /Download report lengkap/ }).click(),
+      page.getByRole("option", { name: /Report Markdown/ }).click(),
     ]);
     check("unduhan report berakhiran .md", download.suggestedFilename().endsWith(".md"), download.suggestedFilename());
     const path = await download.path();
@@ -154,7 +154,7 @@ async function main(): Promise<void> {
     await exportMenu.click();
     const [findingsDownload] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("option", { name: /Download temuan/ }).click(),
+      page.getByRole("option", { name: /Temuan Markdown/ }).click(),
     ]);
     const findingsName = findingsDownload.suggestedFilename();
     check("nama berkas temuan", findingsName.startsWith("temuan-") && findingsName.endsWith(".md"), findingsName);

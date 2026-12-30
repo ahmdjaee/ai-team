@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Select } from "../Select.tsx";
-import { exportUrl, type ExportItem } from "../../lib/report-export.ts";
+import { SpinnerIcon } from "../ChatBits.tsx";
+import { downloadName, exportUrl, isRenderedExport, type ExportItem } from "../../lib/report-export.ts";
 
 export function DownloadIcon({ className = "size-3.5" }: { className?: string }) {
   return (
@@ -18,38 +20,68 @@ export function DownloadIcon({ className = "size-3.5" }: { className?: string })
   );
 }
 
-function download(url: string): void {
+function download(url: string, name = ""): void {
   const link = document.createElement("a");
   link.href = url;
-  link.download = "";
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();
 }
 
+/** Ambil dulu, baru simpan: kegagalan server jadi pesan, bukan berkas JSON yang ikut terunduh. */
+async function downloadRendered(url: string): Promise<void> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => undefined)) as { error?: string } | undefined;
+    throw new Error(body?.error ?? `Ekspor gagal (${response.status})`);
+  }
+  const href = URL.createObjectURL(await response.blob());
+  download(href, downloadName(response.headers.get("content-disposition"), "ekspor.pdf"));
+  // Beberapa browser baru membaca blob setelah klik selesai diproses.
+  window.setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
 /**
- * Tombol Ekspor di baris alat laporan (tugas maupun project). Memilih satu baris langsung mengunduh berkasnya.
- * Isi menunya dari `taskExportItems` / `projectExportItems` di `web/lib/report-export.ts`.
+ * Tombol Ekspor di baris alat laporan (tugas maupun project). Memilih satu baris langsung mengunduh berkasnya; untuk PDF
+ * tombolnya menunggu sampai server selesai merender. Isi menunya dari `web/lib/report-export.ts`.
  */
 export function ExportMenu({ ariaLabel, items }: { ariaLabel: string; items: ExportItem[] }) {
+  const [busy, setBusy] = useState(false);
+
+  const run = async (value: string) => {
+    const url = exportUrl(items, value);
+    if (!url) return;
+    if (!isRenderedExport(url)) {
+      download(url);
+      return;
+    }
+    setBusy(true);
+    try {
+      await downloadRendered(url);
+    } catch (error) {
+      alert((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Select
       variant="chip"
       className="h-7 rounded-md px-2 font-medium text-muted hover:bg-hover hover:text-ink"
       trigger={
         <>
-          <DownloadIcon />
-          Ekspor
+          {busy ? <SpinnerIcon className="size-3.5" /> : <DownloadIcon />}
+          <span aria-live="polite">{busy ? "Membuat PDF…" : "Ekspor"}</span>
         </>
       }
+      disabled={busy}
       ariaLabel={ariaLabel}
       listWidth={300}
       value=""
       options={items}
-      onChange={(value) => {
-        const url = exportUrl(items, value);
-        if (url) download(url);
-      }}
+      onChange={(value) => void run(value)}
     />
   );
 }

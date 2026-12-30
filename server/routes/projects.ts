@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { Router } from "express";
+import { Router, type Response } from "express";
 import {
   createProject,
   deleteProject,
@@ -18,7 +18,8 @@ import {
 import { deletedRefs, type DeletedRef } from "../deleted-tasks.ts";
 import { buildProjectRecap, type ProjectRecap } from "../recap.ts";
 import { renderFindingsMarkdown, renderReportMarkdown } from "../report-markdown.ts";
-import { mimeForImage, renderProjectReportHtml } from "../report-html.ts";
+import { htmlToPdf, pdfErrorMessage } from "../pdf.ts";
+import { mimeForImage, renderMarkdownDocumentHtml, renderProjectReportHtml } from "../report-html.ts";
 import { CURATOR_NEEDS_ACCOUNT, curator, curatorEngine } from "../agent/curator.ts";
 import {
   FINDING_STATUSES,
@@ -168,33 +169,35 @@ projectsRouter.get("/projects/:id/report", (req, res) => {
   }
 });
 
-/** Route unduhan Markdown: nama berkas `<awalan>-<project>-<tanggal>.md`. */
-function markdownDownload(path: string, prefix: string, render: (project: Project, register: Register) => string): void {
-  projectsRouter.get(path, (req, res) => {
+/** Nama berkas unduhan: `<awalan>-<project>-<tanggal>.<ext>`. sv-SE memberi YYYY-MM-DD menurut zona waktu server. */
+function exportName(project: Project, prefix: string, ext: string): string {
+  const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const safeId = project.id.replace(/[^A-Za-z0-9_-]+/g, "-");
+  return `${prefix}-${slug || safeId}-${new Date().toLocaleDateString("sv-SE")}.${ext}`;
+}
+
+/** Unduhan satu project: `send` mengisi respons, dan kegagalannya jadi pesan yang bisa dibaca. */
+function projectDownload(path: string, send: (project: Project, res: Response) => void | Promise<void>, describe = (error: unknown) => (error as Error).message): void {
+  projectsRouter.get(path, async (req, res) => {
     const project = getProject(req.params.id as string);
     if (!project) {
       res.status(404).json({ error: "project tidak ditemukan" });
       return;
     }
     try {
-      const markdown = render(project, readRegister(project.id));
-      const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-      const safeId = project.id.replace(/[^A-Za-z0-9_-]+/g, "-");
-      // sv-SE memberi YYYY-MM-DD menurut zona waktu server.
-      const date = new Date().toLocaleDateString("sv-SE");
-      res.attachment(`${prefix}-${slug || safeId}-${date}.md`);
-      res.type("text/markdown").send(markdown);
+      await send(project, res);
     } catch (error) {
-      res.status(500).json({ error: (error as Error).message });
+      res.status(500).json({ error: describe(error) });
     }
   });
 }
 
 /** Report lengkap: sama dengan isi tab Report, tanpa log kurasi. */
-markdownDownload("/projects/:id/report.md", "report", (project, register) => {
+projectDownload("/projects/:id/report.md", (project, res) => {
+  const register = readRegister(project.id);
   const coverage = readCoverage(project.id);
   const recap = buildProjectRecap(project.id);
-  return renderReportMarkdown({
+  const markdown = renderReportMarkdown({
     project,
     generatedAt: new Date().toISOString(),
     state: readState(project.id),
@@ -204,65 +207,87 @@ markdownDownload("/projects/:id/report.md", "report", (project, register) => {
     recap,
     deleted: deletedTasksFor(register, coverage, recap),
   });
+  res.attachment(exportName(project, "report", "md"));
+  res.type("text/markdown").send(markdown);
 });
 
 /** Temuan saja: Ringkasan dan register, tanpa kesimpulan, cakupan, lampiran, dan daftar pelapor. */
-markdownDownload("/projects/:id/findings.md", "temuan", (project, register) =>
-  renderFindingsMarkdown({
+function projectFindingsMarkdown(project: Project): string {
+  const register = readRegister(project.id);
+  return renderFindingsMarkdown({
     project,
     generatedAt: new Date().toISOString(),
     findings: register.findings,
     counts: counts(project.id, register),
-  }),
+  });
+}
+
+projectDownload("/projects/:id/findings.md", (project, res) => {
+  const markdown = projectFindingsMarkdown(project);
+  res.attachment(exportName(project, "temuan", "md"));
+  res.type("text/markdown").send(markdown);
+});
+
+projectDownload(
+  "/projects/:id/findings.pdf",
+  async (project, res) => {
+    const label = `Temuan ${project.name}`;
+    const pdf = await htmlToPdf(renderMarkdownDocumentHtml(label, projectFindingsMarkdown(project), "Diekspor dari AI Team"), label);
+    res.attachment(exportName(project, "temuan", "pdf"));
+    res.type("application/pdf").send(pdf);
+  },
+  pdfErrorMessage,
 );
 
-/** Report lengkap mandiri (HTML single-file dengan screenshot tertanam sebagai base64, siap cetak PDF). */
-projectsRouter.get("/projects/:id/report.html", (req, res) => {
-  const project = getProject(req.params.id);
-  if (!project) {
-    res.status(404).json({ error: "project tidak ditemukan" });
-    return;
+/** Report lengkap sebagai satu berkas HTML dengan screenshot tertanam; juga bahan PDF-nya. */
+function projectReportHtml(project: Project): string {
+  const register = readRegister(project.id);
+  const coverage = readCoverage(project.id);
+  const recap = buildProjectRecap(project.id);
+  const taskAssets: Record<string, string[]> = {};
+  for (const entry of recap.entries) {
+    const files = listAssets(entry.taskId);
+    if (files.length > 0) taskAssets[entry.taskId] = files;
   }
-  try {
-    const register = readRegister(project.id);
-    const coverage = readCoverage(project.id);
-    const recap = buildProjectRecap(project.id);
-    const taskAssets: Record<string, string[]> = {};
-    for (const entry of recap.entries) {
-      const files = listAssets(entry.taskId);
-      if (files.length > 0) taskAssets[entry.taskId] = files;
-    }
-    const html = renderProjectReportHtml({
-      project,
-      generatedAt: new Date().toISOString(),
-      state: readState(project.id),
-      findings: register.findings,
-      counts: counts(project.id, register),
-      coverage,
-      recap,
-      deleted: deletedTasksFor(register, coverage, recap),
-      taskAssets,
-      readAsset: (taskId, fileName) => {
-        const clean = basename(fileName);
-        if (!isImageName(clean)) return undefined;
-        const full = join(assetsDir(taskId), clean);
-        if (!existsSync(full)) return undefined;
-        try {
-          return { mime: mimeForImage(clean), buffer: readFileSync(full) };
-        } catch {
-          return undefined;
-        }
-      },
-    });
-    const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    const safeId = project.id.replace(/[^A-Za-z0-9_-]+/g, "-");
-    const date = new Date().toLocaleDateString("sv-SE");
-    res.attachment(`report-${slug || safeId}-${date}.html`);
-    res.type("text/html; charset=utf-8").send(html);
-  } catch (error) {
-    res.status(500).json({ error: (error as Error).message });
-  }
+  return renderProjectReportHtml({
+    project,
+    generatedAt: new Date().toISOString(),
+    state: readState(project.id),
+    findings: register.findings,
+    counts: counts(project.id, register),
+    coverage,
+    recap,
+    deleted: deletedTasksFor(register, coverage, recap),
+    taskAssets,
+    readAsset: (taskId, fileName) => {
+      const clean = basename(fileName);
+      if (!isImageName(clean)) return undefined;
+      const full = join(assetsDir(taskId), clean);
+      if (!existsSync(full)) return undefined;
+      try {
+        return { mime: mimeForImage(clean), buffer: readFileSync(full) };
+      } catch {
+        return undefined;
+      }
+    },
+  });
+}
+
+projectDownload("/projects/:id/report.html", (project, res) => {
+  const html = projectReportHtml(project);
+  res.attachment(exportName(project, "report", "html"));
+  res.type("text/html; charset=utf-8").send(html);
 });
+
+projectDownload(
+  "/projects/:id/report.pdf",
+  async (project, res) => {
+    const pdf = await htmlToPdf(projectReportHtml(project), `Report ${project.name}`);
+    res.attachment(exportName(project, "report", "pdf"));
+    res.type("application/pdf").send(pdf);
+  },
+  pdfErrorMessage,
+);
 
 /** Sync = jalankan kurator sekarang (tanpa jeda), walaupun tidak ada sumber baru. */
 projectsRouter.post("/projects/:id/curate", (req, res) => {

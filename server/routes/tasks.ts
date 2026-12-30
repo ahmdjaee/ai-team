@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import express, { Router } from "express";
+import express, { Router, type Response } from "express";
 import { curator } from "../agent/curator.ts";
 import { bus } from "../agent/bus.ts";
 import { resolveEngine, scheduler } from "../agent/scheduler.ts";
@@ -16,9 +16,11 @@ import { evidenceOrigins } from "../evidence.ts";
 import { findingPrompt } from "../finding-prompt.ts";
 import { readRegister } from "../findings.ts";
 import { defaultProjectId, getProject, workspaceForProject } from "../projects.ts";
+import { STATUS_LABEL } from "../context.ts";
 import { reportRounds, verdictOf } from "../recap.ts";
 import { renderTaskFindingsMarkdown } from "../report-markdown.ts";
-import { mimeForImage, renderTaskReportHtml } from "../report-html.ts";
+import { htmlToPdf, pdfErrorMessage } from "../pdf.ts";
+import { mimeForImage, renderMarkdownDocumentHtml, renderTaskReportHtml } from "../report-html.ts";
 import { allRoles, isRoleId, isWriteWorkspaceRole, roleOrFallback } from "../roles.ts";
 import { threads } from "../store.ts";
 import { DeleteTaskError, deleteTask } from "../task-delete.ts";
@@ -50,6 +52,7 @@ import {
   readReport,
   resolveDoc,
   updateTask,
+  type Task,
   type TaskPipeline,
   type TaskStatus,
 } from "../tasks.ts";
@@ -693,74 +696,103 @@ tasksRouter.get("/tasks/:id/report-view", (req, res) => {
   }
 });
 
-/** Unduhan temuan satu tugas; isinya mengikuti tab Temuan dan Resolved. */
-tasksRouter.get("/tasks/:id/findings.md", (req, res) => {
-  const task = getTask(req.params.id);
-  if (!task) {
-    res.status(404).json({ error: "tugas tidak ditemukan" });
-    return;
-  }
-  try {
-    const markdown = renderTaskFindingsMarkdown({
-      task,
-      project: { name: getProject(task.projectId)?.name ?? task.projectId },
-      generatedAt: new Date().toISOString(),
-      ...buildTaskFindings(task.id, readReport(task.id) ?? "", readRegister(task.projectId)),
-    });
-    res.attachment(`temuan-${task.id}-${new Date().toLocaleDateString("sv-SE")}.md`);
-    res.type("text/markdown").send(markdown);
-  } catch (error) {
-    res.status(500).json({ error: (error as Error).message });
-  }
+const exportDate = (): string => new Date().toLocaleDateString("sv-SE");
+
+function taskFindingsMarkdown(task: Task): string {
+  return renderTaskFindingsMarkdown({
+    task,
+    project: { name: getProject(task.projectId)?.name ?? task.projectId },
+    generatedAt: new Date().toISOString(),
+    ...buildTaskFindings(task.id, readReport(task.id) ?? "", readRegister(task.projectId)),
+  });
+}
+
+/** Laporan tugas sebagai satu berkas HTML dengan screenshot tertanam; juga bahan PDF-nya. */
+function taskReportHtml(task: Task): string {
+  const report = readReport(task.id) ?? "";
+  const rounds = reportRounds(report);
+  const findings = buildTaskFindings(task.id, report, readRegister(task.projectId));
+  const taskIds = [...findings.opened, ...findings.resolved].flatMap(({ finding }) =>
+    finding.occurrences.map((item) => item.taskId),
+  );
+  return renderTaskReportHtml({
+    task: {
+      id: task.id,
+      title: task.title,
+      role: roleOrFallback(task.role).title,
+      status: STATUS_LABEL[task.status],
+      targetUrl: task.targetUrl,
+    },
+    project: { name: getProject(task.projectId)?.name ?? task.projectId },
+    generatedAt: new Date().toISOString(),
+    verdict: verdictOf(report) ?? null,
+    rounds,
+    evidence: evidenceOrigins({ rounds, assets: assetTimes(task.id), assignments: task.assignments }),
+    deletedTasks: deletedRefs(taskIds),
+    ...findings,
+    readAsset: (fileName) => {
+      const clean = basename(fileName);
+      if (!isImageName(clean)) return undefined;
+      const full = join(assetsDir(task.id), clean);
+      if (!existsSync(full)) return undefined;
+      try {
+        return { mime: mimeForImage(clean), buffer: readFileSync(full) };
+      } catch {
+        return undefined;
+      }
+    },
+  });
+}
+
+/** Unduhan satu tugas: `send` mengisi respons, dan kegagalannya jadi pesan yang bisa dibaca. */
+function taskDownload(path: string, send: (task: Task, res: Response) => void | Promise<void>, describe = (error: unknown) => (error as Error).message): void {
+  tasksRouter.get(path, async (req, res) => {
+    const task = getTask(req.params.id as string);
+    if (!task) {
+      res.status(404).json({ error: "tugas tidak ditemukan" });
+      return;
+    }
+    try {
+      await send(task, res);
+    } catch (error) {
+      res.status(500).json({ error: describe(error) });
+    }
+  });
+}
+
+/** Temuan satu tugas; isinya mengikuti tab Temuan dan Resolved. */
+taskDownload("/tasks/:id/findings.md", (task, res) => {
+  const markdown = taskFindingsMarkdown(task);
+  res.attachment(`temuan-${task.id}-${exportDate()}.md`);
+  res.type("text/markdown").send(markdown);
 });
 
-/** Unduhan laporan tugas mandiri (HTML single-file dengan screenshot tertanam sebagai base64). */
-tasksRouter.get("/tasks/:id/report.html", (req, res) => {
-  const task = getTask(req.params.id);
-  if (!task) {
-    res.status(404).json({ error: "tugas tidak ditemukan" });
-    return;
-  }
-  try {
-    const report = readReport(task.id) ?? "";
-    const rounds = reportRounds(report);
-    const findings = buildTaskFindings(task.id, report, readRegister(task.projectId));
-    const taskIds = [...findings.opened, ...findings.resolved].flatMap(({ finding }) =>
-      finding.occurrences.map((item) => item.taskId),
-    );
-    const html = renderTaskReportHtml({
-      task: {
-        id: task.id,
-        title: task.title,
-        role: roleOrFallback(task.role).title,
-        status: task.status,
-        targetUrl: task.targetUrl,
-      },
-      project: { name: getProject(task.projectId)?.name ?? task.projectId },
-      generatedAt: new Date().toISOString(),
-      verdict: verdictOf(report) ?? null,
-      rounds,
-      evidence: evidenceOrigins({ rounds, assets: assetTimes(task.id), assignments: task.assignments }),
-      deletedTasks: deletedRefs(taskIds),
-      ...findings,
-      readAsset: (fileName) => {
-        const clean = basename(fileName);
-        if (!isImageName(clean)) return undefined;
-        const full = join(assetsDir(task.id), clean);
-        if (!existsSync(full)) return undefined;
-        try {
-          return { mime: mimeForImage(clean), buffer: readFileSync(full) };
-        } catch {
-          return undefined;
-        }
-      },
-    });
-    res.attachment(`laporan-${task.id}-${new Date().toLocaleDateString("sv-SE")}.html`);
-    res.type("text/html; charset=utf-8").send(html);
-  } catch (error) {
-    res.status(500).json({ error: (error as Error).message });
-  }
+taskDownload(
+  "/tasks/:id/findings.pdf",
+  async (task, res) => {
+    const label = `Temuan ${task.id}`;
+    const pdf = await htmlToPdf(renderMarkdownDocumentHtml(`${label}: ${task.title}`, taskFindingsMarkdown(task), "Diekspor dari AI Team"), `${label} · ${task.title}`);
+    res.attachment(`temuan-${task.id}-${exportDate()}.pdf`);
+    res.type("application/pdf").send(pdf);
+  },
+  pdfErrorMessage,
+);
+
+taskDownload("/tasks/:id/report.html", (task, res) => {
+  const html = taskReportHtml(task);
+  res.attachment(`laporan-${task.id}-${exportDate()}.html`);
+  res.type("text/html; charset=utf-8").send(html);
 });
+
+taskDownload(
+  "/tasks/:id/report.pdf",
+  async (task, res) => {
+    const pdf = await htmlToPdf(taskReportHtml(task), `Laporan ${task.id} · ${task.title}`);
+    res.attachment(`laporan-${task.id}-${exportDate()}.pdf`);
+    res.type("application/pdf").send(pdf);
+  },
+  pdfErrorMessage,
+);
 
 /** Teks lampiran dipotong di sini supaya tab tetap enteng kalau agen menulis log besar. */
 const DOC_TEXT_LIMIT = 512 * 1024;

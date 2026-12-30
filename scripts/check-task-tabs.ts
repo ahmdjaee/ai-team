@@ -2,8 +2,8 @@
 import type { DocInfo } from "../web/api.ts";
 import { fileName, formatFileSize, groupByFolder } from "../web/lib/attachments.ts";
 import { diffFileDetail, diffStatusNote } from "../web/lib/diff-list.ts";
-import { liveBrowserLabel, liveStatusText, liveTabLabel } from "../web/lib/live-label.ts";
-import { exportUrl, projectExportItems, taskExportItems } from "../web/lib/report-export.ts";
+import { liveAddress, liveBrowserLabel, liveStatusText, liveTabLabel } from "../web/lib/live-label.ts";
+import { downloadName, exportUrl, isRenderedExport, projectExportItems, taskExportItems, type ExportItem } from "../web/lib/report-export.ts";
 import { openFindingsText, reportSectionLabel, roundBodyWithoutTitle, settledFindingsText } from "../web/lib/report-summary.ts";
 
 let failed = 0;
@@ -46,6 +46,12 @@ expect("belum dilacak tanpa asal", diffFileDetail("tests", "untracked"), "tests"
 expect("perbandingan tanpa asal", diffFileDetail("tests", "compare"), "tests");
 
 // 4. Tab Live
+expect("alamat dipisah: situs dan jalur", ["http://ai-team.local/tasks/T-136/live", "https://toko.test:8443/?q=1", "https://toko.test/", "about:blank"].map(liveAddress), [
+  { host: "ai-team.local", path: "/tasks/T-136/live" },
+  { host: "toko.test:8443", path: "/?q=1" },
+  { host: "toko.test", path: "" },
+  { host: "about:blank", path: "" },
+]);
 expect("browser dengan ukuran", liveBrowserLabel({ active: true, viewport: { width: 1440, height: 900 } }), "Chromium · 1440 × 900");
 expect("browser tanpa ukuran", liveBrowserLabel({ active: true }), "Chromium");
 expect("browser mati walau ukurannya tersisa", liveBrowserLabel({ active: false, viewport: { width: 1440, height: 900 } }), "Browser tidak aktif");
@@ -70,17 +76,29 @@ expect("ukuran KB", formatFileSize(4_200), "4 KB");
 expect("ukuran MB", formatFileSize(1_572_864), "1.5 MB");
 
 // Menu Ekspor (tugas dan project memakai komponen yang sama)
-const taskExports = taskExportItems({ html: "/t.html", findings: "/t.md" });
-expect("ekspor tugas: HTML dulu, lalu temuan", taskExports.map((item) => item.label), ["Export HTML", "Download temuan"]);
-const projectExports = projectExportItems({ report: "/p.md", findings: "/pf.md", html: "/p.html" });
-expect(
-  "ekspor project: report lengkap, temuan, HTML",
-  projectExports.map((item) => [item.value, item.url]),
-  [["report", "/p.md"], ["findings", "/pf.md"], ["html", "/p.html"]],
-);
+const taskExports = taskExportItems({ report: "/t/report", findings: "/t/findings" });
+expect("ekspor tugas", taskExports.map((item) => [item.label, item.url]), [
+  ["Laporan PDF", "/t/report.pdf"],
+  ["Laporan HTML", "/t/report.html"],
+  ["Temuan PDF", "/t/findings.pdf"],
+  ["Temuan Markdown", "/t/findings.md"],
+]);
+const projectExports = projectExportItems({ report: "/p/report", findings: "/p/findings" });
+expect("ekspor project", projectExports.map((item) => [item.label, item.url]), [
+  ["Report PDF", "/p/report.pdf"],
+  ["Report HTML", "/p/report.html"],
+  ["Report Markdown", "/p/report.md"],
+  ["Temuan PDF", "/p/findings.pdf"],
+  ["Temuan Markdown", "/p/findings.md"],
+]);
+/** Isi berkas tanpa akhiran formatnya. */
+const contents = (items: ExportItem[], pdf: boolean) => new Set(items.filter((item) => item.url.endsWith(".pdf") === pdf).map((item) => item.url.replace(/\.\w+$/, "")));
+expect("setiap ekspor punya versi PDF", [taskExports, projectExports].map((items) => [...contents(items, false)].every((base) => contents(items, true).has(base))), [true, true]);
 expect("tiap pilihan ekspor punya keterangan", [...taskExports, ...projectExports].every((item) => item.description.length > 0), true);
-expect("pilihan dikenal memberi alamat unduhan", exportUrl(projectExports, "findings"), "/pf.md");
-expect("pilihan tak dikenal tidak mengunduh apa pun", exportUrl(taskExports, "report"), undefined);
+expect("pilihan dikenal memberi alamat unduhan", exportUrl(projectExports, "findings-md"), "/p/findings.md");
+expect("pilihan tak dikenal tidak mengunduh apa pun", exportUrl(taskExports, "report-md"), undefined);
+expect("hanya PDF yang ditunggu", taskExports.map((item) => isRenderedExport(item.url)), [true, false, true, false]);
+expect("nama berkas dari server", [downloadName('attachment; filename="laporan-T-1.pdf"', "x"), downloadName("attachment; filename*=UTF-8''r%C3%A9.pdf", "x"), downloadName(null, "x.pdf")], ["laporan-T-1.pdf", "ré.pdf", "x.pdf"]);
 
 if (failed) {
   console.error(`\n${failed} pemeriksaan gagal`);

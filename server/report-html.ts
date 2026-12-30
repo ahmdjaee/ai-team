@@ -223,6 +223,7 @@ h3 { margin: 16px 0 8px; font-size: 14.5px; }
 .pill-gray { background: var(--gray-bg); color: var(--gray-ink); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .muted { color: var(--muted); }
+a { color: #1a6fc4; }
 .faint { color: var(--faint); font-size: 12px; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
@@ -260,7 +261,13 @@ h3 { margin: 16px 0 8px; font-size: 14.5px; }
   .print-btn { display: none !important; }
   .page { max-width: none; }
   .card { break-inside: auto; }
-  .ev-card, .ev-inline { break-inside: avoid; }
+  .ev-card, .ev-inline, .kpi, tr { break-inside: avoid; }
+  h1, h2, h3, .card-head { break-after: avoid; }
+  .gallery { grid-template-columns: 1fr 1fr; }
+  .md pre, .md code { overflow-wrap: anywhere; }
+  .ev-inline, .ev-card { width: fit-content; max-width: 100%; }
+  .ev-inline img, .ev-card img { width: auto; max-width: 100%; max-height: 95mm; }
+  .md pre { white-space: pre-wrap; }
 }
 `;
 
@@ -281,6 +288,11 @@ ${body}
 </body>
 </html>
 `;
+}
+
+/** Ekspor Markdown (mis. daftar temuan) sebagai dokumen HTML bergaya sama dengan laporan, bahan PDF-nya. */
+export function renderMarkdownDocumentHtml(title: string, markdown: string, footerNote: string): string {
+  return wrapHtml(title, `<article class="md">${md.render(markdown)}</article>`, footerNote);
 }
 
 function renderEvidenceGalleryHtml(
