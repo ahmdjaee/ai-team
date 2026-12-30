@@ -5,7 +5,8 @@
  * 1. Pagar statis `validateReadOnlySql()` (single statement, allowlist SELECT/WITH/SHOW/DESCRIBE/EXPLAIN/PRAGMA baca,
  *    denylist mutasi/DDL/file-system);
  * 2. Perlindungan tingkat sesi/engine (SQLite `readonly: true`, PG/MySQL read-only transaction + batas waktu + batas baris
- *    + penyamaran kolom sensitif).
+ *    + penyamaran kolom sensitif). Batas waktu dan baris berlaku di sisi database, karena MCP ini jalan di proses server:
+ *    memotong hasil setelah semuanya dimuat bisa menghabiskan memori AI Team.
  */
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -33,10 +34,46 @@ function quoteIdent(engine: DbEngine, ident: string): string {
 
 export type QueryExecResult = {
   rows: Array<Record<string, unknown>>;
+  /** Masih ada baris lain di luar `rows`. Jumlahnya sengaja tidak dihitung. */
   truncated: boolean;
-  totalReturned: number;
   durationMs: number;
 };
+
+type Row = Record<string, unknown>;
+type Tx = { unsafe(sql: string): PromiseLike<unknown> };
+
+const asRows = (result: unknown): Row[] => (Array.isArray(result) ? (result as Row[]) : []);
+
+/** SELECT/WITH bisa dibatasi di database; SHOW, DESCRIBE, dan EXPLAIN hasilnya sudah kecil. */
+const isSelect = (keyword: string): boolean => keyword === "SELECT" || keyword === "WITH";
+
+type CheckedSql = { sql: string; firstKeyword: string; hasLimit: boolean };
+
+/** Kursor membaca `limit` baris saja tanpa mengubah query (nama kolom ganda dan ORDER BY tetap apa adanya). */
+export async function queryPostgres(tx: Tx, checked: CheckedSql, limit: number, timeoutMs: number): Promise<Row[]> {
+  await tx.unsafe(`SET LOCAL statement_timeout = ${Math.round(timeoutMs)}`);
+  if (!isSelect(checked.firstKeyword)) return asRows(await tx.unsafe(checked.sql));
+  await tx.unsafe(`DECLARE ai_team_rows NO SCROLL CURSOR FOR ${checked.sql}`);
+  return asRows(await tx.unsafe(`FETCH ${limit} FROM ai_team_rows`));
+}
+
+/** MySQL dan MariaDB menamai batas waktunya berbeda; yang tidak dikenal dilewati. */
+async function limitMysqlTime(tx: Tx, timeoutMs: number): Promise<void> {
+  try {
+    await tx.unsafe(`SET SESSION max_execution_time = ${Math.round(timeoutMs)}`);
+  } catch {
+    await tx.unsafe(`SET SESSION max_statement_time = ${timeoutMs / 1_000}`);
+  }
+}
+
+export async function queryMysql(tx: Tx, checked: CheckedSql, limit: number, timeoutMs: number): Promise<Row[]> {
+  await limitMysqlTime(tx, timeoutMs);
+  if (!isSelect(checked.firstKeyword)) return asRows(await tx.unsafe(checked.sql));
+  // `sql_select_limit` tidak berlaku kalau query punya LIMIT sendiri, jadi yang itu dibungkus.
+  if (checked.hasLimit) return asRows(await tx.unsafe(`SELECT * FROM (${checked.sql}\n) AS ai_team_rows LIMIT ${limit}`));
+  await tx.unsafe(`SET SESSION sql_select_limit = ${limit}`);
+  return asRows(await tx.unsafe(checked.sql));
+}
 
 /** Jalankan satu query SQL read-only terhadap konfigurasi DB secara aman dan tutup koneksi sesudahnya. */
 export async function executeReadOnlyQuery(
@@ -44,21 +81,29 @@ export async function executeReadOnlyQuery(
   rawSql: string,
   limitOverride?: number,
 ): Promise<QueryExecResult> {
-  const checked = validateReadOnlySql(rawSql);
+  const checked = validateReadOnlySql(rawSql, config.engine);
   if (!checked.ok) throw new Error(`Ditolak pagar SQL read-only: ${checked.reason}`);
 
   const maxRows = Math.max(1, Math.min(config.maxRows, limitOverride ?? config.maxRows));
   const started = Date.now();
+  // Satu baris lebih, untuk tahu apakah masih ada sisanya.
+  const finish = (rows: Row[]): QueryExecResult => ({
+    rows: redactSensitiveRows(rows.slice(0, maxRows)),
+    truncated: rows.length > maxRows,
+    durationMs: Date.now() - started,
+  });
 
   if (config.engine === "sqlite") {
     const { Database } = await import("bun:sqlite");
     const file = sqliteFilePath(config.dsn);
     const db = file === ":memory:" ? new Database(":memory:") : new Database(file, { readonly: true });
     try {
-      const rawRows = db.query(checked.sql).all() as Array<Record<string, unknown>>;
-      const truncated = rawRows.length > maxRows;
-      const sliced = redactSensitiveRows(rawRows.slice(0, maxRows));
-      return { rows: sliced, truncated, totalReturned: rawRows.length, durationMs: Date.now() - started };
+      const rows: Row[] = [];
+      for (const row of db.query(checked.sql).iterate()) {
+        rows.push(row as Row);
+        if (rows.length > maxRows) break;
+      }
+      return finish(rows);
     } finally {
       db.close();
     }
@@ -71,32 +116,15 @@ export async function executeReadOnlyQuery(
     connectionTimeout: Math.min(10, Math.ceil(config.timeoutMs / 1_000)),
     idleTimeout: 5,
   });
-
+  const run = config.engine === "postgres" ? queryPostgres : queryMysql;
+  const work = Promise.resolve(sql.begin("READ ONLY", (tx) => run(tx as unknown as Tx, checked, maxRows + 1, config.timeoutMs)));
+  // Setelah batas waktu lewat tidak ada lagi yang menunggu hasil ini; galat susulannya tidak boleh menjatuhkan server.
+  work.catch(() => undefined);
   try {
-    const rawRows = await withTimeout(
-      (async () => {
-        if (config.engine === "postgres") {
-          return await sql.begin("READ ONLY", async (tx) => {
-            await tx.unsafe(`SET LOCAL statement_timeout = ${Math.round(config.timeoutMs)}`);
-            const result = await tx.unsafe(checked.sql);
-            return Array.isArray(result) ? (result as Array<Record<string, unknown>>) : [];
-          });
-        }
-        // MySQL / MariaDB
-        return await sql.begin("READ ONLY", async (tx) => {
-          const result = await tx.unsafe(checked.sql);
-          return Array.isArray(result) ? (result as Array<Record<string, unknown>>) : [];
-        });
-      })(),
-      config.timeoutMs + 1_000,
-      "Query database",
-    );
-
-    const truncated = rawRows.length > maxRows;
-    const sliced = redactSensitiveRows(rawRows.slice(0, maxRows));
-    return { rows: sliced, truncated, totalReturned: rawRows.length, durationMs: Date.now() - started };
+    return finish(await withTimeout(work, config.timeoutMs + 1_000, "Query database"));
   } finally {
-    await sql.close().catch(() => undefined);
+    // Ditutup paksa tanpa ditunggu: menunggu berarti menunggu query yang justru macet.
+    void Promise.resolve(sql.close({ timeout: 0 })).catch(() => undefined);
   }
 }
 
@@ -290,7 +318,7 @@ export function createDbServer(projectId: string) {
             const cfg = requireConfig();
             const result = await executeReadOnlyQuery(cfg, args.sql, args.limit);
             const note = result.truncated
-              ? `\n\n(Menampilkan ${result.rows.length} dari ${result.totalReturned} baris — tambahkan WHERE/LIMIT untuk menyaring.)`
+              ? `\n\n(Hanya ${result.rows.length} baris pertama; masih ada yang lain. Tambahkan WHERE untuk menyaring.)`
               : "";
             return {
               content: [

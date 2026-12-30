@@ -33,21 +33,26 @@ export const DEFAULT_DB_ROLES: RoleId[] = ["qa", "devops"];
 export const DEFAULT_DB_MAX_ROWS = 100;
 export const DEFAULT_DB_TIMEOUT_MS = 10_000;
 
-/** Samarkan kata sandi pada connection string (`postgres://user:pass@host/db` → `postgres://user:••••@host/db`). */
+const HIDDEN = "••••";
+/** Parameter DSN yang bisa memuat rahasia, mis. `?password=` atau `&sslpassword=`. */
+const SECRET_PARAM = /([?&][^=&#]*(?:pass|pwd|secret|token|key)[^=&#]*=)[^&#]*/gi;
+
+/**
+ * Samarkan kata sandi pada connection string (`postgres://user:pass@host/db` → `postgres://user:••••@host/db`), termasuk
+ * yang ditulis sebagai parameter. Lewat teks, bukan `URL`: `URL` menulis `••••` sebagai `%E2%80%A2…` dan menolak DSN yang
+ * kata sandinya tidak di-encode.
+ */
 export function maskDsn(dsn: string): string {
   const trimmed = dsn.trim();
-  if (!trimmed) return "";
-  if (trimmed.startsWith("sqlite:") || trimmed.startsWith("/") || trimmed.startsWith("./")) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.password) parsed.password = "••••";
-    return parsed.toString();
-  } catch {
-    // Fallback regex bila format URL non-standar
-    return trimmed.replace(/(:\/\/[^:@/\s]+):[^@/\s]+@/, "$1:••••@");
-  }
+  const start = trimmed.indexOf("://");
+  if (start < 0 || trimmed.startsWith("sqlite:")) return trimmed.replace(SECRET_PARAM, `$1${HIDDEN}`);
+  const scheme = trimmed.slice(0, start + 3);
+  let rest = trimmed.slice(start + 3);
+  // `@` terakhir: kata sandi yang tidak di-encode boleh memuat `@` atau `/`. Lebih baik tersamar berlebihan.
+  const at = rest.lastIndexOf("@");
+  const colon = rest.indexOf(":");
+  if (at >= 0 && colon >= 0 && colon < at) rest = `${rest.slice(0, colon)}:${HIDDEN}${rest.slice(at)}`;
+  return `${scheme}${rest.replace(SECRET_PARAM, `$1${HIDDEN}`)}`;
 }
 
 export function inferDbEngine(dsn: string): DbEngine | undefined {

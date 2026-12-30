@@ -4,7 +4,14 @@
  * Menjamin agen hanya dapat menjalankan query baca (SELECT, WITH baca, SHOW, DESCRIBE, EXPLAIN baca,
  * atau PRAGMA baca SQLite) — tidak pernah mutasi data, DDL, multi-statement, atau fungsi file sistem.
  * Seluruh fungsi bersifat murni sehingga dapat diuji deterministik tanpa koneksi DB.
+ *
+ * Yang menentukan keamanan diperiksa dari teks MENTAH, tanpa menebak mana string dan mana komentar: titik koma, komentar
+ * eksekusi MySQL, serta fungsi berkas/server. Pembaca literal di bawah pasti ada beda-bacanya dengan database (mode SQL,
+ * versi), dan beda-baca itulah yang dulu menyembunyikan `; COMMIT; DELETE …`. Tanpa titik koma hanya satu pernyataan yang
+ * bisa jalan, dan pernyataan itu berada di transaksi READ ONLY (`mcp.ts`). Daftar kata kunci hanya lapis tambahan yang
+ * memberi pesan jelas.
  */
+import type { DbEngine } from "./config.ts";
 
 const MAX_SQL_LENGTH = 8_000;
 
@@ -67,110 +74,124 @@ const FORBIDDEN_KEYWORDS = new Set([
   "SHUTDOWN",
 ]);
 
-/** Fungsi DB berbahaya yang bisa menyentuh file sistem / proses server meskipun dalam SELECT. */
-const FORBIDDEN_FUNCTIONS = /\b(pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_write_file|pg_execute_server_program|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|lo_import|lo_export|load_file|dblink|dblink_exec|xp_cmdshell)\s*\(/i;
+/** Kata kunci di atas yang juga nama fungsi baca bila langsung diikuti `(`, mis. `replace(name, 'a', 'b')`. */
+const FUNCTION_NAMES = new Set(["REPLACE", "INSERT", "TRUNCATE"]);
+
+/**
+ * Fungsi dan klausa yang menyentuh berkas, proses server, atau koneksi lain walau di dalam SELECT dan transaksi READ ONLY.
+ * Dicari di teks mentah: menyebutnya di string atau komentar pun ditolak, supaya tidak bisa disembunyikan.
+ */
+const FORBIDDEN_RAW =
+  /\b(pg_read_\w+|pg_ls_\w+|pg_stat_file|pg_write_\w+|pg_file_\w+|pg_execute_server_program|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_promote|pg_switch_wal|set_config|lo_import|lo_export|lo_from_bytea|lo_put|load_file|dblink\w*|xp_cmdshell|sys_exec|sys_eval|outfile|dumpfile)\b/i;
 
 /** Nama kolom sensitif yang nilainya selalu disamarkan sebelum dikirim ke konteks model. */
 const SENSITIVE_COL_RE = /(?:^|_)(?:password|passwd|pwd|secret|api_?key|private_?key|signing_?key|(?:api|access|refresh|remember|auth|session|bearer|reset|verify|verification)_?token|token_?hash|salt|pin_?hash|password_?hash)(?:$|_)/i;
 
+/** Lewati literal berkutip mulai dari kutip pembuka di `start`; hasilnya posisi setelah kutip penutup. */
+function skipQuoted(raw: string, start: number, quote: string, backslash: boolean): number {
+  let i = start + 1;
+  while (i < raw.length) {
+    if (backslash && raw[i] === "\\") i += 2;
+    else if (raw[i] !== quote) i += 1;
+    else if (raw[i + 1] === quote) i += 2;
+    else return i + 1;
+  }
+  return raw.length;
+}
+
+/** Lewati komentar blok. Postgres mengizinkan komentar bersarang, MySQL dan SQLite tidak. */
+function skipBlockComment(raw: string, start: number, nested: boolean): number {
+  let depth = 1;
+  let i = start + 2;
+  while (i < raw.length && depth > 0) {
+    if (raw.startsWith("*/", i)) {
+      depth -= 1;
+      i += 2;
+    } else if (nested && raw.startsWith("/*", i)) {
+      depth += 1;
+      i += 2;
+    } else i += 1;
+  }
+  return i;
+}
+
 /**
- * Bersihkan komentar (`--`, `/* *\/`, `#`) dan isi literal string (`'...'`, `"..."`, `$$...$$`)
- * menjadi spasi/placeholder agar deteksi keyword dan `;` tidak tertipu teks di dalam string atau komentar.
+ * Ganti komentar, isi string, dan nama berkutip dengan spasi/placeholder menurut aturan `engine`, supaya pemeriksaan kata
+ * kunci tidak tertipu teks di dalamnya (`'DELETE'`, kolom `"set"`). Bukan batas keamanan; lihat catatan di atas berkas.
  */
-export function stripSqlLiteralsAndComments(raw: string): string {
+export function stripSqlLiteralsAndComments(raw: string, engine: DbEngine = "postgres"): string {
+  const mysql = engine === "mysql";
   let out = "";
   let i = 0;
-  const len = raw.length;
-  while (i < len) {
+  while (i < raw.length) {
     const ch = raw[i]!;
-    const next = raw[i + 1] ?? "";
-
-    // Komentar baris: -- ... atau # ...
-    if ((ch === "-" && next === "-") || ch === "#") {
+    // MySQL: `--` baru komentar kalau diikuti spasi atau akhir teks (`1--1` adalah 1 - (-1)).
+    if (raw.startsWith("--", i) && (!mysql || /^(\s|$)/.test(raw.slice(i + 2, i + 3)))) {
+      while (i < raw.length && raw[i] !== "\n") i += 1;
       out += " ";
-      i += ch === "-" ? 2 : 1;
-      while (i < len && raw[i] !== "\n") i += 1;
-      continue;
-    }
-
-    // Komentar blok: /* ... */ (termasuk MySQL /*! ... */ executable comments — tetap dibuang/ditolak bila berbahaya)
-    if (ch === "/" && next === "*") {
-      // MySQL conditional comment /*!50000 DROP ... */ bisa dieksekusi oleh MySQL! Tolak dengan menyisipkan token terlarang.
-      if (raw[i + 2] === "!") return "EXEC_COMMENT_FORBIDDEN";
+    } else if (mysql && ch === "#") {
+      while (i < raw.length && raw[i] !== "\n") i += 1;
       out += " ";
-      i += 2;
-      while (i < len && !(raw[i] === "*" && raw[i + 1] === "/")) i += 1;
-      i += 2;
-      continue;
-    }
-
-    // String tunggal '...' (escape '' atau \')
-    if (ch === "'") {
+    } else if (raw.startsWith("/*", i)) {
+      i = skipBlockComment(raw, i, engine === "postgres");
+      out += " ";
+    } else if (ch === "'") {
+      // Postgres hanya mengenal escape garis miring di E'…'.
+      const escaped = mysql || (engine === "postgres" && /(^|[^A-Za-z0-9_$])[Ee]$/.test(raw.slice(Math.max(0, i - 2), i)));
+      i = skipQuoted(raw, i, "'", escaped);
       out += " '' ";
-      i += 1;
-      while (i < len) {
-        if (raw[i] === "\\" && i + 1 < len) {
-          i += 2;
-          continue;
-        }
-        if (raw[i] === "'") {
-          if (raw[i + 1] === "'") {
-            i += 2;
-            continue;
-          }
-          i += 1;
-          break;
-        }
+    } else if (ch === '"') {
+      i = skipQuoted(raw, i, '"', mysql);
+      out += ' "" ';
+    } else if (ch === "`" && engine !== "postgres") {
+      i = skipQuoted(raw, i, "`", false);
+      out += ' "" ';
+    } else {
+      // $$…$$ atau $tag$…$tag$, tetapi bukan di tengah nama (`a$b$`).
+      const tag = engine === "postgres" && ch === "$" && !/[A-Za-z0-9_$\u0080-\uffff]/.test(raw[i - 1] ?? "") ? /^\$([A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/.exec(raw.slice(i))?.[0] : undefined;
+      if (tag) {
+        const end = raw.indexOf(tag, i + tag.length);
+        i = end >= 0 ? end + tag.length : raw.length;
+        out += " '' ";
+      } else {
+        out += ch;
         i += 1;
       }
-      continue;
     }
-
-    // Dollar-quoted PostgreSQL $$...$$ atau $tag$...$tag$
-    if (ch === "$") {
-      const tagMatch = /^\$[A-Za-z0-9_]*\$/.exec(raw.slice(i));
-      if (tagMatch) {
-        const tag = tagMatch[0];
-        const end = raw.indexOf(tag, i + tag.length);
-        out += " '' ";
-        i = end >= 0 ? end + tag.length : len;
-        continue;
-      }
-    }
-
-    out += ch;
-    i += 1;
   }
   return out;
 }
 
 export type SqlCheckResult =
-  | { ok: true; sql: string; firstKeyword: string }
+  | { ok: true; sql: string; firstKeyword: string; hasLimit: boolean }
   | { ok: false; reason: string };
 
-/** Validasi ketat bahwa query adalah SATU pernyataan read-only yang aman. */
-export function validateReadOnlySql(raw: string): SqlCheckResult {
+/** Validasi ketat bahwa query adalah SATU pernyataan read-only yang aman menurut aturan `engine`. */
+export function validateReadOnlySql(raw: string, engine: DbEngine = "postgres"): SqlCheckResult {
   if (typeof raw !== "string") return { ok: false, reason: "query SQL harus berupa teks" };
   if (raw.includes("\0")) return { ok: false, reason: "query SQL mengandung karakter null" };
-  const trimmed = raw.trim();
-  if (!trimmed) return { ok: false, reason: "query SQL kosong" };
-  if (trimmed.length > MAX_SQL_LENGTH) {
+  if (!raw.trim()) return { ok: false, reason: "query SQL kosong" };
+  const sql = raw.trim().replace(/[;\s]+$/, "");
+  if (!sql) return { ok: false, reason: "query SQL kosong" };
+  if (sql.length > MAX_SQL_LENGTH) {
     return { ok: false, reason: `query SQL terlalu panjang (maks ${MAX_SQL_LENGTH} karakter)` };
   }
 
-  const cleaned = stripSqlLiteralsAndComments(trimmed);
-  if (cleaned === "EXEC_COMMENT_FORBIDDEN") {
-    return { ok: false, reason: "komentar eksekusi MySQL (`/*! … */`) dilarang" };
+  // Tiga pemeriksaan teks mentah. Lihat catatan di atas berkas: jangan dipindah ke setelah pembersihan literal.
+  if (sql.includes(";")) {
+    return {
+      ok: false,
+      reason: "hanya satu pernyataan SQL per panggilan. Titik koma ditolak di mana pun, termasuk di dalam string; pakai CHR(59) atau CHAR(59) kalau perlu mencarinya",
+    };
   }
+  if (/\/\*\s*(!|M!)/i.test(sql)) return { ok: false, reason: "komentar eksekusi MySQL (`/*! … */`) dilarang" };
+  if (/\bU&\s*["']/i.test(sql)) return { ok: false, reason: "nama atau string Unicode-escape (`U&`) dilarang" };
+  const system = FORBIDDEN_RAW.exec(sql)?.[1];
+  if (system) return { ok: false, reason: `\`${system}\` menyentuh berkas atau server database, jadi dilarang pada mode read-only` };
 
-  // Izinkan satu titik koma di akhir, tolak multi-statement (mis. `SELECT 1; DROP TABLE x`).
-  const withoutTrailingSemi = cleaned.trim().replace(/;+\s*$/, "");
-  if (withoutTrailingSemi.includes(";")) {
-    return { ok: false, reason: "hanya satu pernyataan SQL per panggilan yang diizinkan (tanpa multi-statement `;`)" };
-  }
-
-  const tokens = withoutTrailingSemi.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
-  const first = tokens[0]?.toUpperCase();
+  const cleaned = stripSqlLiteralsAndComments(sql, engine);
+  const words = [...cleaned.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)];
+  const first = words[0]?.[0].toUpperCase();
   if (!first || !ALLOWED_START.has(first)) {
     return {
       ok: false,
@@ -179,34 +200,30 @@ export function validateReadOnlySql(raw: string): SqlCheckResult {
   }
 
   // PRAGMA hanya boleh baca (tanpa `=` yang mengubah pengaturan SQLite).
-  if (first === "PRAGMA" && withoutTrailingSemi.includes("=")) {
+  if (first === "PRAGMA" && cleaned.includes("=")) {
     return { ok: false, reason: "PRAGMA hanya diizinkan untuk membaca metadata (tanpa tanda `=`)" };
   }
 
   // Tolak `SELECT ... INTO ...` (membuat tabel atau menulis file di PG/MySQL).
-  if (/\bINTO\b/i.test(withoutTrailingSemi)) {
+  if (/\bINTO\b/i.test(cleaned)) {
     return { ok: false, reason: "klausa `INTO` dilarang pada mode read-only" };
   }
 
   // Tolak `FOR UPDATE` / `FOR SHARE` / `LOCK IN SHARE MODE` agar tidak mengunci baris di staging.
-  if (/\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i.test(withoutTrailingSemi) || /\bLOCK\s+IN\s+SHARE\s+MODE\b/i.test(withoutTrailingSemi)) {
+  if (/\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i.test(cleaned) || /\bLOCK\s+IN\s+SHARE\s+MODE\b/i.test(cleaned)) {
     return { ok: false, reason: "klausa pengunci baris (`FOR UPDATE` / `FOR SHARE`) dilarang agar tidak mengganggu staging" };
   }
 
-  if (FORBIDDEN_FUNCTIONS.test(withoutTrailingSemi)) {
-    return { ok: false, reason: "fungsi sistem/file database dilarang pada mode read-only" };
+  for (const [index, match] of words.entries()) {
+    const upper = match[0].toUpperCase();
+    if (!FORBIDDEN_KEYWORDS.has(upper)) continue;
+    if (FUNCTION_NAMES.has(upper) && /^\s*\(/.test(cleaned.slice(match.index + upper.length))) continue;
+    if (upper === "CREATE" && first === "SHOW" && index === 1) continue; // SHOW CREATE TABLE x
+    if (cleaned[match.index - 1] === ".") continue; // kolom `t.set`
+    return { ok: false, reason: `kata kunci \`${upper}\` dilarang pada koneksi database read-only` };
   }
 
-  for (const token of tokens) {
-    const upper = token.toUpperCase();
-    if (FORBIDDEN_KEYWORDS.has(upper)) {
-      return { ok: false, reason: `kata kunci \`${upper}\` dilarang pada koneksi database read-only` };
-    }
-  }
-
-  // Kembalikan query asli tanpa titik koma berlebih di belakang.
-  const finalSql = trimmed.replace(/;+\s*$/, "");
-  return { ok: true, sql: finalSql, firstKeyword: first };
+  return { ok: true, sql, firstKeyword: first, hasLimit: /\bLIMIT\b/i.test(cleaned) };
 }
 
 /** Validasi nama tabel/skema aman (mis. `users` atau `public.orders`) untuk tool `describe_table` / `sample_rows`. */

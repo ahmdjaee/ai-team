@@ -29,7 +29,7 @@ const { createTask, assetsDir, fallbackTitle, reportPath } = await import("../se
 const { getFinding, upsertFinding } = await import("../server/findings.ts");
 const { validateReadOnlySql, redactSensitiveRows, formatRowsMarkdown } = await import("../server/db/sql-guard.ts");
 const { maskDsn, projectDbEnabledFor } = await import("../server/db/config.ts");
-const { describeDbTable, executeReadOnlyQuery, listDbTables, testDbConnection } = await import("../server/db/mcp.ts");
+const { describeDbTable, executeReadOnlyQuery, queryMysql, queryPostgres, listDbTables, testDbConnection } = await import("../server/db/mcp.ts");
 const {
   CUSTOM_ROLE_PRESETS,
   deleteCustomRole,
@@ -240,6 +240,72 @@ try {
       blockedQueries.filter((q) => validateReadOnlySql(q).ok).join(" | "),
     );
 
+    // Temuan review PR #10: beda baca literal/komentar antara pagar dan database menyembunyikan `; COMMIT; …`
+    type Engine = "postgres" | "mysql" | "sqlite";
+    const tail = "; COMMIT; DELETE FROM users; --";
+    const bypass: Array<[Engine, string]> = [
+      ["postgres", `SELECT '\\'${tail} '`],
+      ["postgres", `SELECT 1 AS a$b$${tail} $b$`],
+      ["postgres", `SELECT 1 AS "x'"${tail} '`],
+      ["postgres", `SELECT 1 /* a /* b */ ' */${tail} '`],
+      ["postgres", `SELECT 1 # '\n${tail} '`],
+      ["mysql", `SELECT 1 AS \`x'\`${tail} '`],
+      ["mysql", `SELECT 1 # '\n${tail} '`],
+      ["mysql", `SELECT 1--1 ${tail}`],
+      ["mysql", `SELECT "x\\"${tail} "`],
+      ["mysql", "SELECT 1 /*M!100100 INTO OUTFILE '/tmp/x' */"],
+      ["postgres", `SELECT U&"pg\\005fread_file"('/etc/passwd')`],
+      ["postgres", `SELECT "pg_read_file"('/etc/passwd')`],
+      ["postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"],
+      ["postgres", "SELECT * FROM dblink_exec('host=x', 'DELETE FROM users')"],
+      ["mysql", "SELECT load_file('/etc/passwd')"],
+      ["sqlite", `SELECT 1 AS [x']${tail} '`],
+    ];
+    const passed = bypass.filter(([engine, q]) => validateReadOnlySql(q, engine).ok).map(([, q]) => q);
+    check("validateReadOnlySql menolak pernyataan yang disembunyikan di balik beda-baca literal", passed.length === 0, passed.join(" | "));
+
+    // Query baca yang dulu salah ditolak
+    const legit: Array<[Engine, string]> = [
+      ["postgres", "SELECT replace(name, 'a', 'b') FROM users"],
+      ["postgres", 'SELECT "set", u.set FROM users u'],
+      ["postgres", "SELECT $q$DELETE FROM x$q$ AS note"],
+      ["postgres", "SELECT E'it\\'s DROP' AS note"],
+      ["mysql", "SHOW CREATE TABLE users"],
+      ["mysql", "SELECT insert(name, 1, 2, 'x'), `update` FROM users"],
+      ["mysql", "SELECT 1 # DROP\n"],
+      ["sqlite", "SELECT 1; \n;"],
+    ];
+    const refused = legit.map(([engine, q]) => [q, validateReadOnlySql(q, engine)] as const).filter(([, r]) => !r.ok);
+    check("validateReadOnlySql menerima fungsi replace(), SHOW CREATE TABLE, dan nama berkutip", refused.length === 0, JSON.stringify(refused));
+
+    // Batas baris dan waktu dipasang di database, bukan setelah semua baris dimuat
+    const recorder = () => {
+      const sent: string[] = [];
+      return { sent, tx: { unsafe: async (sql: string) => (sent.push(sql), [{ n: 1 }]) } };
+    };
+    const checkedOf = (sql: string, engine: Engine) => {
+      const result = validateReadOnlySql(sql, engine);
+      if (!result.ok) throw new Error(result.reason);
+      return result;
+    };
+    const pg = recorder();
+    await queryPostgres(pg.tx, checkedOf("SELECT * FROM users", "postgres"), 11, 5_000);
+    check(
+      "Postgres: batas waktu di server dan hanya mengambil maxRows + 1 baris",
+      pg.sent[0] === "SET LOCAL statement_timeout = 5000" && pg.sent.at(-1) === "FETCH 11 FROM ai_team_rows",
+      pg.sent.join(" | "),
+    );
+    const my = recorder();
+    await queryMysql(my.tx, checkedOf("SELECT * FROM users", "mysql"), 11, 5_000);
+    const myLimit = recorder();
+    await queryMysql(myLimit.tx, checkedOf("SELECT * FROM users LIMIT 99999", "mysql"), 11, 5_000);
+    check(
+      "MySQL: batas waktu di server dan batas baris, juga kalau query punya LIMIT sendiri",
+      my.sent.join("|") === "SET SESSION max_execution_time = 5000|SET SESSION sql_select_limit = 11|SELECT * FROM users" &&
+        (myLimit.sent.at(-1) ?? "").endsWith("AS ai_team_rows LIMIT 11"),
+      [...my.sent, ...myLimit.sent].join(" | "),
+    );
+
     // 1c. Redaksi kolom sensitif
     const redacted = redactSensitiveRows([
       { id: 1, email: "a@b.com", password_hash: "bcrypt$123", api_token: "tok_999", secret_key: "sk_live" },
@@ -274,7 +340,7 @@ try {
     check("listDbTables & describeDbTable membaca skema users/orders", tables.length === 2 && cols.some((c) => c.name === "email"));
     check(
       "executeReadOnlyQuery membatasi maxRows, menandai truncated, dan menyamarkan password_hash",
-      qRes.rows.length === 10 && qRes.truncated && qRes.totalReturned === 15 && qRes.rows[0]?.password_hash === "[disamarkan]",
+      qRes.rows.length === 10 && qRes.truncated && qRes.rows[0]?.password_hash === "[disamarkan]",
     );
     check("formatRowsMarkdown merender tabel Markdown rapi", md.includes("| id | email | password_hash |") && md.includes("[disamarkan]"));
 
@@ -289,6 +355,12 @@ try {
     // 1e. Masking DSN, izin 0600, protected dirs, Antigravity allowlist, dan HTTP CRUD
     const masked = maskDsn("postgres://readonly:S3cr3tPass!@staging.internal:5432/shop");
     check("maskDsn menyamarkan kata sandi tanpa membocorkannya", !masked.includes("S3cr3tPass") && masked.includes("staging.internal"));
+    check(
+      "maskDsn: tanda samar terbaca, kata sandi di parameter dan yang tidak di-encode ikut tersamar",
+      masked === "postgres://readonly:••••@staging.internal:5432/shop" &&
+        maskDsn("postgres://db/shop?user=a&password=rahasia&sslmode=require") === "postgres://db/shop?user=a&password=••••&sslmode=require" &&
+        maskDsn("mysql://u:p@ss/w@db/shop") === "mysql://u:••••@db/shop",
+    );
 
     const putDb = await fetch(`${baseUrl}/api/projects/${proj.id}/db`, {
       method: "PUT",
