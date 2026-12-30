@@ -814,7 +814,7 @@ export function TaskThread({
           data-thread-viewport
           className="h-full overflow-y-auto [overflow-anchor:none]"
         >
-          <div ref={content} className="thread-rows mx-auto w-full max-w-[768px] space-y-6 px-6 py-7">
+          <div ref={content} className="thread-rows mx-auto w-full max-w-4xl space-y-6 px-6 py-7">
             {error && (
               <div className="rounded-lg border border-line bg-tag-red p-3 text-sm text-tag-red-ink">{error}</div>
             )}
@@ -873,7 +873,7 @@ export function TaskThread({
       </div>
 
       <div className="px-6 pb-4 pt-2">
-        <div className="mx-auto w-full max-w-[720px]">
+        <div className="mx-auto w-full max-w-4xl">
         {pendingDecisions.length > 0 && (
           <div className="mb-2.5 max-h-[55vh] space-y-2 overflow-y-auto">
             {pendingDecisions.map((block) =>

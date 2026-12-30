@@ -1,4 +1,5 @@
 /** Uji alur chat tugas: teks kecil, petunjuk, pilihan mesin + model, dan markup komponennya. Deterministik, tanpa browser. */
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -72,6 +73,12 @@ expect(
   "Mesin bawaan bot ini (Gemini) belum punya akun, jadi operan ini memakai Claude.",
 );
 expect("tugas tertutup menang atas semuanya", composerHint({ canSend: false, busy: true, handoffFrom: "QA" }), "Tugas sudah ditutup — buka lagi lewat review.");
+
+// ---------- lebar chat (ukuran sebelum redesign, permintaan pemilik 30 Des 2026) ----------
+const chatSource = (name: string): string => readFileSync(new URL(`../web/components/${name}`, import.meta.url), "utf8");
+expect("kolom pesan dan kotak chat selebar 896 px", (chatSource("TaskThread.tsx").match(/mx-auto w-full max-w-4xl/g) ?? []).length, 2);
+expect("halaman tugas baru selebar 768 px", /max-w-3xl flex-1/.test(chatSource("NewTaskChat.tsx")), true);
+expect("teks bot 92% dan gelembung Anda paling lebar 82% kolom", ["max-w-[92%]", "max-w-[82%]"].map((part) => chatSource("thread/ThreadMessages.tsx").includes(part)), [true, true]);
 
 // ---------- baris URL uji ----------
 const url = render(<UrlStrip value="http://localhost:3000" onChange={() => undefined} />);

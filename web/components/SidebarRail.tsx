@@ -172,12 +172,13 @@ export function SidebarRail({
       data-sidebar-rail
       aria-label="Navigasi utama"
       style={{ width: SIDEBAR_COLLAPSED_WIDTH }}
-      className="flex h-full shrink-0 flex-col items-center gap-1 border-r border-line bg-sunken pt-2.5 pb-3"
+      className="flex h-full shrink-0 flex-col items-center gap-1 border-r border-line bg-sunken pt-2 pb-3"
     >
       {layout.top.map((group, index) => (
         <Fragment key={group[0]}>
           {index > 0 && (
-            <div className={`h-px w-5 shrink-0 bg-line-strong ${index === 1 ? "my-px" : "my-1.5"}`} aria-hidden="true" />
+            // Garis pertama jatuh di 51–52 px, segaris dengan garis bawah kepala halaman (h-13).
+            <div className={`h-px w-5 shrink-0 bg-line-strong ${index === 1 ? "mt-[3px] mb-px" : "my-1.5"}`} aria-hidden="true" />
           )}
           {group.map(button)}
         </Fragment>

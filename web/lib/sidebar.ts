@@ -129,17 +129,16 @@ export function taskStatusSummary(task: TaskListItem): { text: string; tone: "ye
   return { text: "selesai", tone: "muted" };
 }
 
-/** Teks yang sudah diwakili titik penanda atau tidak perlu perhatian; di daftar tugas hanya menambah ramai. */
-const QUIET_STATUS = new Set(["perlu dibaca", "dikerjakan", "selesai"]);
+/** Status yang sudah diwakili titik penanda atau tidak perlu perhatian; di daftar tugas hanya menambah ramai. */
+const QUIET_STATUS: ReadonlySet<TaskStatus> = new Set<TaskStatus>(["waiting", "needs_review", "done"]);
 
-/** Teks status di baris daftar tugas. `undefined` = tidak ditulis; "butuh Anda" cukup lewat titik kuning. */
+/** Teks status di baris daftar tugas. `undefined` = tidak ditulis; usul operan cukup terlihat di dalam tugasnya. */
 export function taskRowStatus(task: TaskListItem): string | undefined {
-  if (task.status === "waiting") return undefined;
-  const { text } = taskStatusSummary(task);
-  return QUIET_STATUS.has(text) ? undefined : text;
+  if (QUIET_STATUS.has(task.status) || (task.status === "running" && !task.live)) return undefined;
+  return taskStatusSummary(task).text;
 }
 
-export type TaskMetaEmphasis = "red" | "muted" | "faint";
+export type TaskMetaEmphasis = "red" | "faint";
 
 /**
  * Penekanan warna teks status pada baris meta sidebar agar daftar panjang tetap tenang:
@@ -148,8 +147,6 @@ export type TaskMetaEmphasis = "red" | "muted" | "faint";
 export function taskMetaEmphasis(task: TaskListItem): TaskMetaEmphasis {
   if (task.status === "failed") return "red";
   if (task.status === "running" && task.live) return "red";
-  if (task.status === "needs_review" && task.suggestedNext) return "muted";
-  if (task.status === "running") return "muted";
   return "faint";
 }
 

@@ -231,7 +231,7 @@ export function NewTaskChat({
 
   return (
     <div data-new-task-chat className="flex h-full flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col justify-center px-6 py-8">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8">
         <h1 className="text-center text-lg font-semibold text-ink">Apa yang ingin dikerjakan?</h1>
         <p className="mt-2 text-center text-sm text-muted">
           Tulis tugasnya, pilih bot, lalu kirim. Sebut bot dengan @, atau ketik / untuk playbook.

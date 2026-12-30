@@ -28,7 +28,6 @@ import { Tooltip } from "./Tooltip.tsx";
 
 const META_TONE: Record<TaskMetaEmphasis, string> = {
   red: "text-tag-red-ink",
-  muted: "text-muted",
   faint: "text-faint",
 };
 

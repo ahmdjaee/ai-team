@@ -15,7 +15,7 @@ Komponen halaman menyusun tampilan dan memegang alur data. Bagian yang dipakai l
 | `web/components/report/` | Baris temuan bersama, referensi tugas terhapus, galeri bukti, serta preferensi grid/list. |
 | `web/components/ConversationRow.tsx` | Tampilan percakapan dengan status baca dan callback navigasi dari pemanggil. |
 | `web/components/CopyImageButton.tsx` | Salin gambar dan umpan balik hasil, dipakai lampiran pesan dan galeri bukti. |
-| `web/components/PageHeader.tsx` | Kepala halaman satu baris 56 px: induk, judul, dan keterangan di kiri; tab dan aksi di kanan. Dipakai semua halaman. Garis bawahnya menyambung dengan garis puncak sidebar. Diuji `check:page-header`. |
+| `web/components/PageHeader.tsx` | Kepala halaman satu baris 52 px: induk, judul, dan keterangan di kiri; tab dan aksi di kanan. Dipakai semua halaman. Garis bawahnya segaris dengan garis puncak panel dan garis pertama di rel sidebar. Diuji `check:page-header`. |
 | `web/components/TabBar.tsx` | Tab berbentuk pil dengan navigasi papan ketik, dipasang di `tabs` milik `PageHeader`. Tab aktif dikontrol pemanggil. |
 | `web/components/Tooltip.tsx` | Keterangan untuk tombol ikon tanpa label, dirender di `body`. Mengisi `aria-label` anak yang belum punya. |
 | `web/components/TabTools.tsx` | Alat milik tab yang terbuka. Halaman memasang `ToolRow` di bawah `PageHeader`; isi tab menulis `<TabTools end={aksi}>saklar</TabTools>` dan isinya muncul di sana lewat portal. Barisnya hilang kalau tab tidak punya alat. Tanpa `TabToolsProvider`, isinya tampil di tempat. |

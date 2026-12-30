@@ -52,8 +52,8 @@ export function ActivePage({
         title="Sedang berjalan"
         meta={
           indicator && (
-            <div className="hidden items-center gap-3 @xl:flex">
-              <span className="flex items-center gap-1" aria-hidden="true">
+            <div className="hidden items-baseline gap-3 @xl:flex">
+              <span className="flex items-center gap-1 self-center" aria-hidden="true">
                 {indicator.bars.map((used, index) => (
                   <span key={index} className={`h-1 w-3.5 rounded-full ${used ? "bg-accent" : "bg-line-strong"}`} />
                 ))}

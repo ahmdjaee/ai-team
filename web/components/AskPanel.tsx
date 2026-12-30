@@ -382,7 +382,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
           dragging ? "bg-accent" : "hover:bg-accent-soft"
         }`}
       />
-      <div className={`flex h-14 shrink-0 items-center gap-2 pl-5 pr-4 ${dragging ? "select-none" : ""}`}>
+      <div className={`flex h-13 shrink-0 items-center gap-2 pl-5 pr-4 ${dragging ? "select-none" : ""}`}>
         <h3 className="text-sm font-semibold text-ink">Tanya</h3>
         <span
           title="Percakapan ini hilang saat server dimulai ulang"

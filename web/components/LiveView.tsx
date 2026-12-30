@@ -3,7 +3,7 @@ import { api, type LiveState } from "../api.ts";
 import { isDesktop } from "../desktop.ts";
 import { lastBrowserAction } from "../lib/live-action.ts";
 import { liveStreamUrl, playLiveCanvas } from "../lib/live-canvas.ts";
-import { liveBrowserLabel, liveStatusText, liveTabLabel } from "../lib/live-label.ts";
+import { liveAddress, liveBrowserLabel, liveStatusText, liveTabLabel } from "../lib/live-label.ts";
 import { requestControl, sendInput } from "../realtime.ts";
 import { Button } from "./Button.tsx";
 import { FullscreenButton, useFullscreen } from "./FullscreenButton.tsx";
@@ -191,9 +191,119 @@ export const LiveView = memo(function LiveView({
   }, [connected]);
 
   const tabLabel = liveTabLabel(live);
-  const browser = <span className="whitespace-nowrap text-[11px] tabular-nums text-faint">{liveBrowserLabel(live)}</span>;
+  const address = live.url ? liveAddress(live.url) : undefined;
+  // Semua keterangan dan kendali ada di baris alat, di luar bingkai, supaya seluruh bingkai dipakai tampilan browser.
+  const info = controlling && live.active ? (
+    <div data-takeover-toolbar className="@container flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={() => sendInput(taskId, { t: "nav", action: "back" })}
+          title="Kembali (Back)"
+          aria-label="Kembali"
+          className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
+        >
+          ←
+        </button>
+        <button
+          type="button"
+          onClick={() => sendInput(taskId, { t: "nav", action: "forward" })}
+          title="Maju (Forward)"
+          aria-label="Maju"
+          className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
+        >
+          →
+        </button>
+        <button
+          type="button"
+          onClick={() => sendInput(taskId, { t: "nav", action: "reload" })}
+          title="Muat ulang halaman (Reload)"
+          aria-label="Muat ulang"
+          className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
+        >
+          ↻
+        </button>
+      </div>
+      {/* Di ruang sempit alamat mengalah selama nama sesi diisi. */}
+      <form onSubmit={submitUrl} className={`min-w-24 flex-1 items-center gap-1.5 ${sessionOpen ? "hidden @xl:flex" : "flex"}`}>
+        <input
+          type="text"
+          value={urlDraft}
+          onChange={(event) => setUrlDraft(event.target.value)}
+          onFocus={() => setUrlFocused(true)}
+          onBlur={() => setUrlFocused(false)}
+          placeholder="https://…"
+          aria-label="URL browser"
+          className="h-7 min-w-0 flex-1 rounded-md border border-line bg-page px-2 font-mono text-xs text-ink outline-none focus:border-accent"
+        />
+        <Button type="submit" variant="secondary" size="xs">
+          Buka
+        </Button>
+      </form>
+      {sessionOpen ? (
+        <form onSubmit={(event) => void saveSession(event)} className="flex shrink-0 items-center gap-1">
+          <input
+            type="text"
+            value={sessionName}
+            onChange={(event) => setSessionName(event.target.value)}
+            placeholder="nama profil, mis. admin"
+            aria-label="Nama profil sesi"
+            maxLength={40}
+            autoFocus
+            className="h-7 w-36 rounded-md border border-line bg-page px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
+          />
+          <Button type="submit" variant="primary" size="xs" disabled={sessionSaving || !sessionName.trim()}>
+            {sessionSaving ? "Menyimpan…" : "Simpan"}
+          </Button>
+          <Button type="button" variant="ghost" size="xs" onClick={() => setSessionOpen(false)}>
+            Batal
+          </Button>
+        </form>
+      ) : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          onClick={() => {
+            setSessionFeedback(undefined);
+            setSessionOpen(true);
+          }}
+          title="Simpan cookie & login browser sekarang ke project supaya tugas QA berikutnya bisa langsung memakainya tanpa login ulang"
+        >
+          Simpan sesi
+        </Button>
+      )}
+      {sessionFeedback && (
+        <span
+          className={`min-w-0 truncate rounded px-2 py-0.5 text-[10.5px] ${
+            sessionFeedback.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
+          }`}
+        >
+          {sessionFeedback.text}
+        </span>
+      )}
+    </div>
+  ) : (
+    address && (
+      <div
+        data-live-url
+        title={live.url}
+        className="flex h-7 min-w-0 items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-xs text-faint"
+      >
+        <GlobeIcon className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">
+          <span className="text-ink">{address.host}</span>
+          {address.path}
+        </span>
+      </div>
+    )
+  );
   const tools = (
     <>
+      <span className="mr-1 shrink-0 whitespace-nowrap text-[11px] tabular-nums text-faint">
+        {/* Selagi memegang kendali, tempatnya dipakai kolom alamat. */}
+        {!controlling && [tabLabel, liveBrowserLabel(live)].filter(Boolean).join(" · ")}
+      </span>
       {live.active && (
         <Button
           variant={controlling ? "primary" : "secondary"}
@@ -209,6 +319,18 @@ export const LiveView = memo(function LiveView({
           {controlling ? "Serahkan ke bot" : "Ambil alih"}
         </Button>
       )}
+      {showStream && !isDesktop && (
+        <Tooltip label="Buka di tab baru" side="bottom">
+          <a
+            href={`/api/tasks/${encodeURIComponent(taskId)}/live`}
+            target="_blank"
+            rel="noreferrer"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink"
+          >
+            <ArrowUpRightIcon className="h-3.5 w-3.5" />
+          </a>
+        </Tooltip>
+      )}
       <FullscreenButton active={fullscreen} onToggle={toggleFullscreen} />
     </>
   );
@@ -220,12 +342,12 @@ export const LiveView = memo(function LiveView({
     >
       {/* Layar penuh menutupi baris alat, jadi isinya pindah ke baris sendiri di dalamnya. */}
       {fullscreen ? (
-        <div className="mb-3 flex items-center justify-end gap-2">
-          {browser}
-          {tools}
+        <div className="mb-3 flex items-center gap-2">
+          {info}
+          <div className="ml-auto flex shrink-0 items-center gap-2">{tools}</div>
         </div>
       ) : (
-        <TabTools end={tools}>{browser}</TabTools>
+        <TabTools end={tools}>{info}</TabTools>
       )}
 
       {(held || controlError) && (
@@ -242,121 +364,7 @@ export const LiveView = memo(function LiveView({
         </p>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line">
-        {controlling && live.active ? (
-          <div
-            data-takeover-toolbar
-            className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-panel px-2 py-1.5 text-xs"
-          >
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => sendInput(taskId, { t: "nav", action: "back" })}
-                title="Kembali (Back)"
-                aria-label="Kembali"
-                className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
-              >
-                ←
-              </button>
-              <button
-                type="button"
-                onClick={() => sendInput(taskId, { t: "nav", action: "forward" })}
-                title="Maju (Forward)"
-                aria-label="Maju"
-                className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
-              >
-                →
-              </button>
-              <button
-                type="button"
-                onClick={() => sendInput(taskId, { t: "nav", action: "reload" })}
-                title="Muat ulang halaman (Reload)"
-                aria-label="Muat ulang"
-                className="grid h-7 w-7 place-items-center rounded-md border border-line bg-page text-ink hover:bg-hover"
-              >
-                ↻
-              </button>
-            </div>
-            <form onSubmit={submitUrl} className="flex min-w-[12rem] flex-1 items-center gap-1.5">
-              <input
-                type="text"
-                value={urlDraft}
-                onChange={(event) => setUrlDraft(event.target.value)}
-                onFocus={() => setUrlFocused(true)}
-                onBlur={() => setUrlFocused(false)}
-                placeholder="https://…"
-                aria-label="URL browser"
-                className="h-7 min-w-0 flex-1 rounded-md border border-line bg-page px-2 font-mono text-xs text-ink outline-none focus:border-accent"
-              />
-              <Button type="submit" variant="secondary" size="xs">
-                Buka
-              </Button>
-            </form>
-            {sessionOpen ? (
-              <form onSubmit={(event) => void saveSession(event)} className="flex shrink-0 items-center gap-1">
-                <input
-                  type="text"
-                  value={sessionName}
-                  onChange={(event) => setSessionName(event.target.value)}
-                  placeholder="nama profil, mis. admin"
-                  aria-label="Nama profil sesi"
-                  maxLength={40}
-                  autoFocus
-                  className="h-7 w-36 rounded-md border border-line bg-page px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
-                />
-                <Button type="submit" variant="primary" size="xs" disabled={sessionSaving || !sessionName.trim()}>
-                  {sessionSaving ? "Menyimpan…" : "Simpan"}
-                </Button>
-                <Button type="button" variant="ghost" size="xs" onClick={() => setSessionOpen(false)}>
-                  Batal
-                </Button>
-              </form>
-            ) : (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={() => {
-                  setSessionFeedback(undefined);
-                  setSessionOpen(true);
-                }}
-                title="Simpan cookie & login browser sekarang ke project supaya tugas QA berikutnya bisa langsung memakainya tanpa login ulang"
-              >
-                Simpan sesi
-              </Button>
-            )}
-            {sessionFeedback && (
-              <span
-                className={`shrink-0 rounded px-2 py-0.5 text-[10.5px] ${
-                  sessionFeedback.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
-                }`}
-              >
-                {sessionFeedback.text}
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="flex h-9 shrink-0 items-center gap-2.5 border-b border-line bg-panel pl-3 pr-1.5 text-[11px] text-muted">
-            <GlobeIcon className="h-3.5 w-3.5 shrink-0 text-faint" />
-            <span className="min-w-0 flex-1 truncate font-mono" title={live.url}>
-              {live.url ?? "—"}
-            </span>
-            {tabLabel && <span className="shrink-0 tabular-nums text-faint">{tabLabel}</span>}
-            {showStream && !isDesktop && (
-              <Tooltip label="Buka di tab baru" side="bottom">
-                <a
-                  href={`/api/tasks/${encodeURIComponent(taskId)}/live`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink"
-                >
-                  <ArrowUpRightIcon className="h-3.5 w-3.5" />
-                </a>
-              </Tooltip>
-            )}
-          </div>
-        )}
-
+      <div data-live-frame className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line">
         <div className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
           {showStream ? (
             connected && (

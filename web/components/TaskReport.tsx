@@ -496,8 +496,8 @@ export const TaskReport = memo(function TaskReport({
     };
   }, [taskId, revision, projectTick]);
 
-  if (error && !view) return <div className="mx-auto max-w-[768px] px-6 py-8"><p className={BOX}>{error}</p></div>;
-  if (!view) return <div className="mx-auto max-w-[768px] px-6 py-8"><p className="text-[13px] text-faint">Membaca laporan…</p></div>;
+  if (error && !view) return <div className="px-6 py-8"><p className={BOX}>{error}</p></div>;
+  if (!view) return <div className="px-6 py-8"><p className="text-[13px] text-faint">Membaca laporan…</p></div>;
 
   const totalFindings = view.opened.length + view.resolved.length + view.unlinked.length;
   const waiting = view.resolved.filter(({ finding }) => finding.status === "needs_retest").length;
@@ -559,7 +559,7 @@ export const TaskReport = memo(function TaskReport({
       </TabTools>
 
       {section === "main" && (
-        <div className="mx-auto max-w-[768px] px-6 pb-12 pt-5">
+        <div className="px-6 pb-12 pt-3">
           {error && <p className="mb-3 text-[11px] text-tag-red-ink">Gagal memuat ulang: {error}</p>}
           <div data-report-now className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
             {view.verdict && (

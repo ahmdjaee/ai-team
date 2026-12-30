@@ -108,11 +108,12 @@ function TaskLoading({ taskId, pending }: { taskId: string; pending?: unknown })
   return (
     <div data-task-loading className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[768px] px-6 py-7">
+        <div className="mx-auto w-full max-w-4xl px-6 py-7">
           <OwnerMessage text={text} taskId={taskId} />
         </div>
       </div>
-      <div className="mx-auto w-full max-w-[768px] px-6 pb-4 pt-2">
+      {/* Kotak chat selebar 896 px; padding di luar hitungan itu, sama seperti di `TaskThread`. */}
+      <div className="mx-auto w-full max-w-[944px] px-6 pb-4 pt-2">
         <StatusCard
           tone="active"
           icon={<SpinnerIcon className="h-4 w-4" />}

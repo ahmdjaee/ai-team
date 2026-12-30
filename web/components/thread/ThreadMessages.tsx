@@ -22,7 +22,7 @@ import { Markdown } from "../Markdown.tsx";
 /** Teks bot. Teks live dan pesan tersimpan memakai komponen dan tampilan yang sama, jadi pergantiannya tidak terlihat. */
 export const BotText = memo(function BotText({ text, streaming }: { text: string; streaming?: boolean }) {
   return (
-    <div className="min-w-0">
+    <div className="max-w-[92%]">
       <Markdown text={text} streaming={streaming} />
     </div>
   );
@@ -69,7 +69,7 @@ export function OwnerMessage({ text, attachments, taskId }: { text: string; atta
       {text && (
         <div
           data-owner-bubble
-          className="max-w-[min(100%,520px)] break-words whitespace-pre-wrap rounded-xl bg-bubble-user px-3.5 py-2.5 text-[14px] leading-relaxed text-ink"
+          className="max-w-[82%] break-words whitespace-pre-wrap rounded-xl bg-bubble-user px-3.5 py-2.5 text-[14px] leading-relaxed text-ink"
         >
           {text}
         </div>

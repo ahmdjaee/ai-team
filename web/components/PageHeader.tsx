@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * Baris kepala halaman (56 px): judul di kiri, lalu tab dan aksi di kanan, semuanya sebaris. Dipasang paling atas di
- * setiap halaman. Garis bawahnya setinggi garis puncak sidebar, jadi keduanya menyambung; jangan diberi baris lain di
+ * Baris kepala halaman (52 px): judul di kiri, lalu tab dan aksi di kanan, semuanya sebaris. Dipasang paling atas di
+ * setiap halaman. Garis bawahnya setinggi garis puncak panel dan garis pertama di rel sidebar; jangan diberi baris lain di
  * atasnya. Alat milik tab yang terbuka tidak ditaruh di sini, tetapi di `ToolRow` (`TabTools.tsx`).
  *
  * ```tsx
@@ -40,8 +40,9 @@ export function PageHeader({
 }) {
   const plain = typeof title === "string";
   return (
-    <header className="@container flex h-14 shrink-0 items-center gap-3 border-b border-line pl-6 pr-4">
-      <div className="flex min-w-32 flex-1 items-center gap-2.5 overflow-hidden">
+    <header className="@container flex h-13 shrink-0 items-center gap-3 border-b border-line pl-6 pr-4">
+      {/* Rata garis dasar, bukan tengah: ukuran huruf induk, judul, dan keterangan berbeda. */}
+      <div className="flex min-w-32 flex-1 items-baseline gap-2.5 overflow-hidden">
         {breadcrumb && (
           <>
             <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted @4xl:block">{breadcrumb}</span>
@@ -52,11 +53,11 @@ export function PageHeader({
         )}
         <h1
           title={plain ? title : undefined}
-          className={`min-w-0 font-semibold leading-[22px] text-ink ${breadcrumb ? "text-[13px]" : "text-sm"} ${plain ? "truncate" : "flex items-center"}`}
+          className={`min-w-0 font-semibold leading-[22px] text-ink ${breadcrumb ? "text-[13px]" : "text-sm"} ${plain ? "truncate" : "flex items-baseline"}`}
         >
           {title}
         </h1>
-        {meta && <div className="flex shrink-0 items-center gap-2 text-[11px] text-faint">{meta}</div>}
+        {meta && <div className="flex shrink-0 items-baseline gap-2 text-[11px] text-faint">{meta}</div>}
       </div>
       {tabs}
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}

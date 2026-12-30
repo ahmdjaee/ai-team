@@ -164,11 +164,10 @@ expect("alasan antre", taskStatusSummary(sample[4]!), { text: "antre", tone: "mu
 // 6b. Penekanan warna teks meta sidebar (tenang untuk rutin, berwarna hanya untuk mendesak)
 expect("butuh Anda tidak ditulis di daftar, cukup titik", [taskRowStatus(makeTask("T-1", "waiting")), taskRowMarker(makeTask("T-1", "waiting"), false)?.label], [undefined, "Butuh Anda"]);
 expect("status rutin tidak ditulis di daftar", (["needs_review", "running", "done"] as const).map((status) => taskRowStatus(makeTask("T-1", status))), [undefined, undefined, undefined]);
-expect("status lain tetap ditulis di daftar", [taskRowStatus(makeTask("T-1", "failed")), taskRowStatus(makeTask("T-1", "cancelled")), taskRowStatus(sample[1]!), taskRowStatus(sample[2]!)], ["gagal", "dibatalkan", "usul operan → QA", "live · 6 bukti"]);
-expect("meta needs_review usul operan muted", taskMetaEmphasis(sample[1]!), "muted");
+expect("status lain tetap ditulis di daftar", [taskRowStatus(makeTask("T-1", "failed")), taskRowStatus(makeTask("T-1", "cancelled")), taskRowStatus(sample[4]!), taskRowStatus(sample[2]!)], ["gagal", "dibatalkan", "antre", "live · 6 bukti"]);
+expect("usul operan tidak ditulis di daftar", taskRowStatus(sample[1]!), undefined);
 expect("meta needs_review perlu dibaca faint", taskMetaEmphasis(makeTask("T-2", "needs_review")), "faint");
 expect("meta live merah", taskMetaEmphasis(sample[2]!), "red");
-expect("meta running non-live muted", taskMetaEmphasis(sample[3]!), "muted");
 expect("meta queued faint", taskMetaEmphasis(sample[4]!), "faint");
 expect("meta failed merah", taskMetaEmphasis(sample[7]!), "red");
 
@@ -286,10 +285,11 @@ expect("kedua pil padam di halaman project lain", activePills("/projects/portal"
 // 13b. Puncak panel: tulisan AI TEAM dengan "AI" di dalam blok, setinggi kepala halaman
 const componentSource = (name: string): string => readFileSync(new URL(`../web/components/${name}`, import.meta.url), "utf8");
 expect("tulisan AI TEAM: blok di AI, dan terbaca utuh oleh pembaca layar", [/bg-ink [^"]*text-page">AI<\/span>/, /<h1 aria-label="AI TEAM"/].map((part) => part.test(componentSource("SidebarPanel.tsx"))), [true, true]);
-expect("puncak panel setinggi kepala halaman dan bergaris bawah", [
-  /data-sidebar-topbar className="flex h-14 [^"]*border-b border-line /.test(componentSource("SidebarPanel.tsx")),
-  /<header className="[^"]*flex h-14 [^"]*border-b border-line /.test(componentSource("PageHeader.tsx")),
-], [true, true]);
+expect("puncak panel, kepala halaman, dan panel Tanya sama tinggi (52 px)", [
+  /data-sidebar-topbar className="flex h-13 [^"]*border-b border-line /.test(componentSource("SidebarPanel.tsx")),
+  /<header className="[^"]*flex h-13 [^"]*border-b border-line /.test(componentSource("PageHeader.tsx")),
+  /`flex h-13 shrink-0/.test(componentSource("AskPanel.tsx")),
+], [true, true, true]);
 
 // 14. Titik penanda baris tugas
 expect("waiting menang atas belum dibuka", taskRowMarker(makeTask("T-1", "waiting"), true)?.kind, "attention");

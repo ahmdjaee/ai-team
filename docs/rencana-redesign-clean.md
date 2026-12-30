@@ -105,11 +105,11 @@ Uji: perbarui `scripts/check-task-header.ts`. Tambah uji untuk daftar tab Pengat
 
 Frame acuan: 01 sampai 11b di `Clean · Layar Tugas`.
 
-- `TaskThread.tsx` dan `thread/ThreadMessages.tsx`: kolom baca 720 px, gelembung pesan, baris aktivitas tanpa kotak, baris temuan bergaris tipis.
+- `TaskThread.tsx` dan `thread/ThreadMessages.tsx`: kolom 896 px seperti sebelum redesign (permintaan pemilik 30 Des 2026; semula 720 px), gelembung pesan, baris aktivitas tanpa kotak, baris temuan bergaris tipis.
 - `ChatComposer.tsx` dan `composer/BotSelectors.tsx`: satu baris kontrol. URL uji menjadi chip. Petunjuk tombol dan pemakaian konteks pindah ke baris kecil di bawah kotak.
 - `EnginePicker.tsx`: daftar dikelompokkan per mesin lewat `Combobox`, mesin tanpa akun menampilkan "Tambah akun".
 - `Cards.tsx`: kartu persetujuan dan pertanyaan tetap di blok mengambang `pendingDecisions`, hanya gayanya yang dirapikan. Label tombol tetap Izinkan, Izinkan & ingat, Tolak.
-- `TaskReport.tsx`, `report/*`: laporan di kolom baca.
+- `TaskReport.tsx`, `ProjectReport.tsx`, `report/*`: laporan memakai lebar penuh seperti sebelum redesign (permintaan pemilik 30 Des 2026; semula di kolom baca).
 - `FindingBoard.tsx`: susunan dan perilakunya tidak diubah. Cukup pastikan warnanya memakai token baru.
 - `Diff.tsx`, `diff/*`, `LiveView.tsx`, `Attachments.tsx`, `AskPanel.tsx`, `CommandPalette.tsx`, `NewTaskChat.tsx`: tampilan ulang tanpa perubahan perilaku.
 
@@ -202,5 +202,5 @@ Setiap fase bisa di-commit dan diperiksa sendiri, jadi app tetap bisa dipakai di
 
 - **Uji browser terikat pada struktur lama.** `check-refactor-ui` dan `check-kanban` memilih elemen lewat peran dan nama. Nama aksesibel dipertahankan sebisanya, dan yang berubah diperbarui di fase yang sama.
 - **Editor Markdown bisa mengubah isi tanpa sengaja.** Ditangani dengan uji bolak-balik dan pengaman mode Raw di Fase 6.
-- **Lebar konten berkurang.** Sidebar tetap 292 px, tetapi kolom baca dibatasi 720 px. Layar sempit perlu diperiksa, terutama saat panel Tanya terbuka.
+- **Lebar konten berkurang.** Sidebar tetap 292 px, tetapi kolom baca dokumen dibatasi 720 px (laporan dan chat tidak). Layar sempit perlu diperiksa, terutama saat panel Tanya terbuka.
 - **Perubahan besar di `TaskThread.tsx`** (1006 baris) rawan merusak streaming dan gulir. Kunci pesan, batas memo, dan efek daur hidup tidak diubah, sesuai catatan di `docs/frontend-structure.md`.

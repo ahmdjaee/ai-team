@@ -52,7 +52,7 @@ const COVERAGE_LABEL: Record<CoverageState, string> = {
 
 const SEVERITY_RANK: FindingSeverity[] = ["blocker", "major", "minor"];
 
-const BOX = "mx-auto max-w-[720px] text-sm text-muted";
+const BOX = "text-sm text-muted";
 const TITLE = "text-sm font-semibold text-ink";
 const TOGGLE = "flex w-full items-center gap-2 py-3 text-left text-sm font-medium text-ink hover:text-muted";
 const TH = "py-2.5 font-medium text-muted";
@@ -281,7 +281,7 @@ export function ProjectReport({
       </TabTools>
 
       {section === "summary" ? (
-        <div className="mx-auto max-w-[720px] space-y-9">
+        <div className="space-y-9">
           {/* ---------- kesimpulan ---------- */}
           <section data-report-summary>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
