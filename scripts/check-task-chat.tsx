@@ -8,7 +8,7 @@ import { ComposerCard } from "../web/components/ChatComposer.tsx";
 import { EngineModelChip, UrlChip } from "../web/components/composer/BotSelectors.tsx";
 import { renderItem } from "../web/components/thread/ThreadMessages.tsx";
 import { composerHint, urlChipLabel } from "../web/lib/composer.ts";
-import { modelChipLabel, modelOptions, parseModelChoice, shortModel } from "../web/lib/engine-options.ts";
+import { engineIdsFor, modelChipLabel, modelOptions, parseModelChoice, shortModel } from "../web/lib/engine-options.ts";
 import { newTaskExamples } from "../web/lib/new-task.ts";
 import { formatClock, formatProcessLine, formatResultLine, groupTimes } from "../web/lib/thread-format.ts";
 import { threadItems, type ProcessSummary } from "../web/thread-items.ts";
@@ -95,13 +95,30 @@ expect("dikelompokkan per mesin, bawaan lebih dulu", options().map((item) => [it
   ["claude", "claude:claude-sonnet-5-6", "Claude Sonnet 5.6"],
   ["claude", "claude:x:y", "Uji"],
   ["antigravity", "account:antigravity", "Belum ada akun"],
+  ["opencode", "account:opencode", "Belum ada akun"],
 ]);
 expect("model bawaan ditulis di samping", options()[0]?.meta, "Sonnet 5.6");
-expect("tanpa akun: tawaran tambah akun yang bisa dipilih", [options().at(-1)?.badge, options().at(-1)?.disabled ?? false], ["Tambah akun", false]);
-expect("akun ada tapi belum siap: sebabnya tampil", [options({ hasAccount: () => true }).at(-1)?.label, options({ hasAccount: () => true }).at(-1)?.hint], ["Akun belum siap", "Tambahkan akun Gemini dulu"]);
-expect("akun masih diperiksa: semua nonaktif", options({ engines: undefined }).map((item) => [item.label, item.disabled]), [["Memeriksa akun…", true], ["Memeriksa akun…", true]]);
+const geminiRow = (patch: Parameters<typeof options>[0] = {}) => options(patch).find((item) => item.group === "antigravity");
+expect("tanpa akun: tawaran tambah akun yang bisa dipilih", [geminiRow()?.badge, geminiRow()?.disabled ?? false], ["Tambah akun", false]);
+expect("akun ada tapi belum siap: sebabnya tampil", [geminiRow({ hasAccount: () => true })?.label, geminiRow({ hasAccount: () => true })?.hint], ["Akun belum siap", "Tambahkan akun Gemini dulu"]);
+expect("akun masih diperiksa: semua nonaktif", options({ engines: undefined }).map((item) => [item.group, item.label, item.disabled]), [["claude", "Memeriksa akun…", true], ["antigravity", "Memeriksa akun…", true], ["opencode", "Memeriksa akun…", true]]);
+
+// OpenCode: mesin ketiga untuk bot tugas, tidak ditawarkan ke panel Tanya.
+const opencode: EngineInfo = {
+  id: "opencode", label: "OpenCode", available: true, defaultModel: "opencode/big-pickle",
+  models: [{ id: "opencode/big-pickle", name: "OpenCode / Big Pickle" }, { id: "openai/gpt-5", name: "OpenAI / GPT-5" }] as EngineInfo["models"],
+};
+const withOpencode = options({ engines: [claude, gemini, opencode], engine: "opencode", defaultModel: (id, info) => (id === "claude" ? "claude-sonnet-5-6" : info?.defaultModel) });
+expect("model OpenCode bisa dipilih di kotak chat", withOpencode.filter((item) => item.group === "opencode").map((item) => [item.value, item.label, item.meta]), [
+  ["opencode:", "Bawaan bot", "Big Pickle"],
+  ["opencode:opencode/big-pickle", "OpenCode / Big Pickle", undefined],
+  ["opencode:openai/gpt-5", "OpenAI / GPT-5", undefined],
+]);
+expect("id model OpenCode yang memuat garis miring terbaca utuh", parseModelChoice("opencode:openai/gpt-5"), { kind: "model", engine: "opencode", model: "openai/gpt-5" });
+expect("panel Tanya hanya menawarkan mesin layanan", [...new Set(options({ engines: [claude, gemini, opencode], scope: "service" }).map((item) => item.group))], ["claude", "antigravity"]);
+expect("mesin per pemakai", [engineIdsFor("task"), engineIdsFor("service")], [["claude", "antigravity", "opencode"], ["claude", "antigravity"]]);
 expect("model lama yang tidak terdaftar tetap terpilih", options({ model: "lama" }).find((item) => item.value === "claude:lama")?.meta, "tidak terdaftar");
-expect("semua pilihan bisa dicari lewat nama mesin", options().every((item) => /claude|gemini/i.test(item.keywords ?? "")), true);
+expect("semua pilihan bisa dicari lewat nama mesin", options().every((item) => /claude|gemini|opencode/i.test(item.keywords ?? "")), true);
 expect("arti nilai pilihan", [parseModelChoice("claude:"), parseModelChoice("claude:x:y"), parseModelChoice("account:antigravity")], [
   { kind: "model", engine: "claude" },
   { kind: "model", engine: "claude", model: "x:y" },
@@ -109,6 +126,7 @@ expect("arti nilai pilihan", [parseModelChoice("claude:"), parseModelChoice("cla
 ]);
 expect("nama mesin disebut sekali di chip", [modelChipLabel("antigravity", "Gemini Hydrogen"), modelChipLabel("claude", "Sonnet"), modelChipLabel("claude", undefined)], ["Gemini Hydrogen", "Claude Sonnet", "Claude"]);
 expect("nama yang hanya nama mesin tidak jadi kosong", shortModel("Claude", "claude"), "Claude");
+expect("nama model OpenCode tanpa awalan penyedia yang sama dengan mesinnya", [shortModel("OpenCode / Big Pickle", "opencode"), modelChipLabel("opencode", "OpenCode / Big Pickle"), modelChipLabel("opencode", "OpenAI / GPT-5")], ["Big Pickle", "OpenCode Big Pickle", "OpenCode OpenAI / GPT-5"]);
 const chip = render(<EngineModelChip engines={[claude, gemini]} engine="claude" model={undefined} defaultModel={() => "claude-sonnet-5-6"} onChange={() => undefined} />);
 expect("chip model bernama Mesin dan model", chip.includes('aria-label="Mesin dan model"') && chip.includes(">Claude Sonnet 5.6<"), true);
 

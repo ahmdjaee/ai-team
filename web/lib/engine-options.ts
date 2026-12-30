@@ -1,17 +1,23 @@
 /** Isi pemilih mesin + model di kotak chat, dikelompokkan per mesin. Murni, diuji `scripts/check-task-chat.tsx`. */
 import type { EngineId, EngineInfo } from "../api.ts";
 import type { ComboOption } from "../components/Combobox.tsx";
-import { ENGINE_SHORT, modelName } from "./engines.ts";
+import { ENGINE_SHORT, SERVICE_ENGINE_IDS, TASK_ENGINE_IDS, modelName } from "./engines.ts";
 
-export const ENGINE_IDS: EngineId[] = ["claude", "antigravity"];
+/** Siapa yang memilih: bot tugas boleh semua mesin, layanan (panel Tanya) hanya mesin layanan. */
+export type EngineScope = "task" | "service";
+
+/** Mesin yang ditawarkan pemilih, menurut pemakainya. */
+export function engineIdsFor(scope: EngineScope): readonly EngineId[] {
+  return scope === "service" ? SERVICE_ENGINE_IDS : TASK_ENGINE_IDS;
+}
 
 /** Awalan nilai pilihan yang membuka Pengaturan alih-alih memilih model. */
 const ACCOUNT_PREFIX = "account:";
 
-/** Nama model tanpa nama mesinnya di depan: "Gemini 4 Hydrogen" → "4 Hydrogen". */
+/** Nama model tanpa nama mesinnya di depan: "Gemini 4 Hydrogen" → "4 Hydrogen", "OpenCode / Big Pickle" → "Big Pickle". */
 export function shortModel(name: string | undefined, engine: EngineId): string | undefined {
   if (!name) return undefined;
-  return name.replace(new RegExp(`^${ENGINE_SHORT[engine]}[\\s-]+`, "i"), "") || name;
+  return name.replace(new RegExp(`^${ENGINE_SHORT[engine]}[\\s/-]+`, "i"), "") || name;
 }
 
 /** Teks chip model: nama mesin selalu disebut sekali, mis. "Claude Sonnet 5.6". */
@@ -39,6 +45,7 @@ export function modelOptions({
   defaultModel,
   defaultLabel,
   hasAccount,
+  scope = "task",
 }: {
   /** Kosong = akun masih diperiksa. */
   engines: EngineInfo[] | undefined;
@@ -48,8 +55,9 @@ export function modelOptions({
   defaultLabel: string;
   /** Akunnya sudah ditambahkan, walau mungkin perlu login ulang. */
   hasAccount: (engine: EngineId) => boolean;
+  scope?: EngineScope;
 }): ComboOption[] {
-  return ENGINE_IDS.flatMap((id): ComboOption[] => {
+  return engineIdsFor(scope).flatMap((id): ComboOption[] => {
     const info = engines?.find((entry) => entry.id === id);
     const keywords = `${ENGINE_SHORT[id]} ${id}`;
     if (!engines) return [{ value: `${id}:`, label: "Memeriksa akun…", group: id, disabled: true, keywords }];

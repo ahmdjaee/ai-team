@@ -528,6 +528,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                   defaultModel={(id, info) => (isServiceEngine(id) ? defaults?.models[id] : undefined) ?? info?.defaultModel}
                   defaultLabel="Bawaan Tanya"
                   align="start"
+                  scope="service"
                   onChange={pick}
                 />
               )}

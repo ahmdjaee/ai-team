@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { accountForEngine, engineAccount, useAccounts } from "../../accounts.ts";
 import { type EngineId, type EngineInfo, type RoleInfo, type RoleId, type SettingsView } from "../../api.ts";
-import { modelChipLabel, modelOptions, parseModelChoice } from "../../lib/engine-options.ts";
+import { modelChipLabel, modelOptions, parseModelChoice, type EngineScope } from "../../lib/engine-options.ts";
 import { ENGINE_SHORT, botDefaultModel, modelName } from "../../lib/engines.ts";
 import { Combobox } from "../Combobox.tsx";
 import { Select } from "../Select.tsx";
@@ -71,6 +71,7 @@ export function EngineModelChip({
   onChange,
   disabled,
   align = "end",
+  scope = "task",
 }: {
   engines: EngineInfo[] | undefined;
   engine: EngineId;
@@ -82,6 +83,8 @@ export function EngineModelChip({
   disabled?: boolean;
   /** Sisi panel daftar terhadap chip; "end" untuk chip di sisi kanan toolbar. */
   align?: "start" | "end";
+  /** "service" untuk panel Tanya: hanya mesin layanan yang ditawarkan. */
+  scope?: EngineScope;
 }) {
   const navigate = useNavigate();
   const accounts = useAccounts();
@@ -91,6 +94,7 @@ export function EngineModelChip({
     model,
     defaultModel,
     defaultLabel,
+    scope,
     hasAccount: (id) => {
       const account = accountForEngine(accounts, id);
       return account !== undefined && engineAccount(account).state !== "none";
