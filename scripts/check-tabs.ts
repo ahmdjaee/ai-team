@@ -1,5 +1,5 @@
 /** Uji logika baris tab: navigasi papan ketik, tab yang bisa difokus, dan format hitungan. Deterministik: bun run check:tabs */
-import { formatTabCount, nextTabIndex, tabDotClass, tabStopId } from "../web/lib/tabs.ts";
+import { formatTabCount, nextTabIndex, tabDotClass, tabOptionLabel, tabsFit, tabStopId } from "../web/lib/tabs.ts";
 
 let failed = 0;
 function expect(name: string, actual: unknown, wanted: unknown): void {
@@ -37,6 +37,13 @@ expect("ribuan memakai titik", [formatTabCount(999), formatTabCount(1234), forma
 // 4. Warna titik
 expect("tanpa titik", [tabDotClass(undefined), tabDotClass(false)], [null, null]);
 expect("titik berlangsung merah, titik isi biru", [tabDotClass(true), tabDotClass("mark")], ["bg-live-dot", "bg-accent"]);
+
+// 5. Muat atau tidak: judul boleh menyusut sampai lebar minimumnya
+expect("muat apa adanya", tabsFit({ natural: 380, own: 380, title: 400, titleMin: 128 }), true);
+expect("muat setelah judul menyusut", tabsFit({ natural: 380, own: 90, title: 420, titleMin: 128 }), true);
+expect("tidak muat walau judul sudah minimum", tabsFit({ natural: 380, own: 300, title: 128, titleMin: 128 }), false);
+expect("judul lebih sempit dari minimumnya tidak mengurangi ruang", tabsFit({ natural: 100, own: 100, title: 90, titleMin: 128 }), true);
+expect("label pilihan memuat hitungan", [tabOptionLabel({ id: "a", label: "Kerja" }), tabOptionLabel({ id: "b", label: "Diff", count: 1234 })], ["Kerja", "Diff 1.234"]);
 
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);

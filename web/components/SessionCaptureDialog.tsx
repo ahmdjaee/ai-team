@@ -175,10 +175,9 @@ export function SessionCaptureDialog({
       aria-modal="true"
       aria-label="Login dan simpan profil sesi browser"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
-      onClick={handleClose}
+      // Klik yang meleset ke latar tidak boleh membuang login yang sedang berjalan; menutup hanya lewat ✕ atau Batal.
     >
       <div
-        onClick={(event) => event.stopPropagation()}
         className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-2xl"
       >
         <header className="flex items-start justify-between gap-3 px-6 pb-3 pt-5">

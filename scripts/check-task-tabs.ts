@@ -2,6 +2,7 @@
 import type { DocInfo } from "../web/api.ts";
 import { fileName, formatFileSize, groupByFolder } from "../web/lib/attachments.ts";
 import { diffFileDetail, diffStatusNote } from "../web/lib/diff-list.ts";
+import { isChunkError, loadErrorText } from "../web/lib/load-error.ts";
 import { liveAddress, liveBrowserLabel, liveStatusText, liveTabLabel } from "../web/lib/live-label.ts";
 import { downloadName, exportUrl, isRenderedExport, projectExportItems, taskExportItems, type ExportItem } from "../web/lib/report-export.ts";
 import { openFindingsText, reportSectionLabel, roundBodyWithoutTitle, settledFindingsText } from "../web/lib/report-summary.ts";
@@ -99,6 +100,19 @@ expect("pilihan dikenal memberi alamat unduhan", exportUrl(projectExports, "find
 expect("pilihan tak dikenal tidak mengunduh apa pun", exportUrl(taskExports, "report-md"), undefined);
 expect("hanya PDF yang ditunggu", taskExports.map((item) => isRenderedExport(item.url)), [true, false, true, false]);
 expect("nama berkas dari server", [downloadName('attachment; filename="laporan-T-1.pdf"', "x"), downloadName("attachment; filename*=UTF-8''r%C3%A9.pdf", "x"), downloadName(null, "x.pdf")], ["laporan-T-1.pdf", "ré.pdf", "x.pdf"]);
+
+// Bagian yang gagal dimuat (berkas halaman lama hilang setelah rilis)
+expect(
+  "kegagalan unduh dikenali di Chromium, Firefox, dan WebKit",
+  [
+    "Failed to fetch dynamically imported module: http://127.0.0.1/assets/Settings-abc.js",
+    "error loading dynamically imported module: http://127.0.0.1/assets/Settings-abc.js",
+    "Importing a module script failed.",
+    "Cannot read properties of undefined (reading 'map')",
+  ].map((message) => isChunkError(new TypeError(message))),
+  [true, true, true, false],
+);
+expect("kesalahan lain menyebut pesannya", loadErrorText(new Error("data rusak")).detail, "data rusak");
 
 if (failed) {
   console.error(`\n${failed} pemeriksaan gagal`);

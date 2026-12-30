@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type TaskCheckpoint, type TaskWorktree, type WorktreeStatus } from "../api.ts";
 import { formatRelativeAge } from "../lib/sidebar.ts";
 import {
+  commentsByFile,
+  diffScopeKey,
   formatDiffCommentsPrompt,
   readStoredDiffComments,
   writeStoredDiffComments,
@@ -155,7 +157,7 @@ export const Diff = memo(function Diff({
   // Komentar inline pada baris diff → kumpulkan lalu kirim ke draf Kerja.
   const commentScope = taskId ?? projectId ?? "global";
   const [comments, setComments] = useState<DiffComment[]>(() => readStoredDiffComments(commentScope));
-  const [activeDraft, setActiveDraft] = useState<{ path: string; target: DiffLineTarget }>();
+  const [activeDraft, setActiveDraft] = useState<{ fileKey: string; target: DiffLineTarget }>();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sendingComments, setSendingComments] = useState(false);
   const [copiedComments, setCopiedComments] = useState(false);
@@ -381,40 +383,40 @@ export const Diff = memo(function Diff({
     if (entry) requestAnimationFrame(() => document.getElementById(cardId(entry))?.scrollIntoView({ block: "start" }));
   };
 
-  const startComment = useCallback((path: string, target: DiffLineTarget) => {
-    setActiveDraft({ path, target });
+  const diffScopeLabel = summary?.compareLabel ?? (summary?.branch ? `working tree ${summary.branch}` : undefined);
+  const scopeKey = diffScopeKey(scope, headRef);
+
+  const startComment = useCallback((file: DiffFileMeta, target: DiffLineTarget) => {
+    setActiveDraft({ fileKey: file.key, target });
     setSendError(undefined);
   }, []);
 
-  const saveComment = useCallback((path: string, target: DiffLineTarget, body: string) => {
-    const next: DiffComment = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      path,
-      side: target.side,
-      line: target.line,
-      code: target.code,
-      body,
-      createdAt: Date.now(),
-    };
-    setComments((prev) => [...prev, next]);
-    setActiveDraft(undefined);
-  }, []);
+  const saveComment = useCallback(
+    (file: DiffFileMeta, target: DiffLineTarget, body: string) => {
+      const next: DiffComment = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        path: file.path,
+        side: target.side,
+        line: target.line,
+        code: target.code,
+        body,
+        createdAt: Date.now(),
+        fileKey: file.key,
+        scope: scopeKey,
+        scopeLabel: diffScopeLabel,
+      };
+      setComments((prev) => [...prev, next]);
+      setActiveDraft(undefined);
+    },
+    [scopeKey, diffScopeLabel],
+  );
 
   const deleteComment = useCallback((id: string) => {
     setComments((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const commentsByPath = useMemo(() => {
-    const map = new Map<string, DiffComment[]>();
-    for (const item of comments) {
-      const list = map.get(item.path) ?? [];
-      list.push(item);
-      map.set(item.path, list);
-    }
-    return map;
-  }, [comments]);
+  const shownComments = useMemo(() => commentsByFile(comments, scopeKey), [comments, scopeKey]);
 
-  const diffScopeLabel = summary?.compareLabel ?? (summary?.branch ? `working tree ${summary.branch}` : undefined);
   const formattedPrompt = useMemo(
     () => formatDiffCommentsPrompt(comments, { scopeLabel: diffScopeLabel }),
     [comments, diffScopeLabel],
@@ -919,8 +921,8 @@ export const Diff = memo(function Diff({
                     scrollRoot={scrollRef}
                     onToggle={toggleFile}
                     onNeedLoad={loadFile}
-                    comments={commentsByPath.get(meta.path)}
-                    activeDraftLine={activeDraft?.path === meta.path ? activeDraft.target : undefined}
+                    comments={shownComments.get(meta.key)}
+                    activeDraftLine={activeDraft?.fileKey === meta.key ? activeDraft.target : undefined}
                     onStartComment={startComment}
                     onSaveComment={saveComment}
                     onCancelComment={() => setActiveDraft(undefined)}

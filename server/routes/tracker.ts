@@ -131,6 +131,13 @@ trackerRouter.post("/projects/:id/tracker/test", async (req, res) => {
   }
 });
 
+/** Ekspor yang sedang dikirim, supaya klik ganda tidak membuat dua issue. */
+const exporting = new Set<string>();
+
+/**
+ * Kirim temuan ke tracker. `preview: true` hanya mengembalikan isi yang akan dikirim. Temuan yang sudah pernah dikirim ke
+ * tracker yang sama ditolak (409) kecuali `again: true`. `includeReport: false` = tanpa cuplikan laporan dan daftar bukti.
+ */
 trackerRouter.post("/projects/:id/findings/:fid/export", async (req, res) => {
   const project = getProject(req.params.id);
   if (!project) {
@@ -148,7 +155,23 @@ trackerRouter.post("/projects/:id/findings/:fid/export", async (req, res) => {
     return;
   }
   const stored = readProjectTracker(project.id);
-  const { excerpt, evidenceFiles } = extractReportExcerpt(finding);
+  const preview = req.body?.preview === true;
+  const { excerpt, evidenceFiles } =
+    req.body?.includeReport === false ? { excerpt: undefined, evidenceFiles: [] } : extractReportExcerpt(finding);
+
+  const lock = `${project.id}/${finding.id}/${tracker}`;
+  if (!preview) {
+    if (exporting.has(lock)) {
+      res.status(409).json({ error: `${finding.id} sedang dikirim` });
+      return;
+    }
+    const sent = finding.externalRefs?.filter((ref) => ref.tracker === tracker).at(-1);
+    if (sent && req.body?.again !== true) {
+      res.status(409).json({ error: `${finding.id} sudah pernah dikirim (${sent.id})` });
+      return;
+    }
+    exporting.add(lock);
+  }
 
   try {
     if (tracker === "github") {
@@ -166,6 +189,10 @@ trackerRouter.post("/projects/:id/findings/:fid/export", async (req, res) => {
         evidenceFiles,
         extraLabels,
       });
+      if (preview) {
+        res.json({ ok: true, preview: { title: payload.title, body: payload.body } });
+        return;
+      }
       const created = await createGitHubIssue(gh, payload);
       const updated = addFindingExternalRef(project.id, finding.id, {
         tracker: "github",
@@ -187,6 +214,10 @@ trackerRouter.post("/projects/:id/findings/:fid/export", async (req, res) => {
       reportExcerpt: excerpt,
       evidenceFiles,
     });
+    if (preview) {
+      res.json({ ok: true, preview: { title: payload.title, body: payload.description } });
+      return;
+    }
     const status = typeof req.body?.status === "string" ? req.body.status : pm.defaultStatus;
     const created = await createPromagTask(pm, { ...payload, status });
     const updated = addFindingExternalRef(project.id, finding.id, {
@@ -198,6 +229,8 @@ trackerRouter.post("/projects/:id/findings/:fid/export", async (req, res) => {
     res.json({ ok: true, ref: updated.externalRefs?.at(-1), finding: updated });
   } catch (error) {
     res.status(400).json({ error: (error as Error).message });
+  } finally {
+    if (!preview) exporting.delete(lock);
   }
 });
 

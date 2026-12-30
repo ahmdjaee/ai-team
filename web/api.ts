@@ -666,7 +666,15 @@ export const api = {
   exportFinding: (
     projectId: string,
     fid: string,
-    body: { tracker: "github" | "promag"; labels?: string[]; status?: string },
+    body: {
+      tracker: "github" | "promag";
+      labels?: string[];
+      status?: string;
+      /** `false` = tanpa cuplikan laporan dan daftar bukti. */
+      includeReport?: boolean;
+      /** Kirim lagi walau temuan ini sudah pernah dikirim ke tracker yang sama. */
+      again?: boolean;
+    },
   ) =>
     request<{
       ok: true;
@@ -676,6 +684,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** Isi yang akan dikirim `exportFinding`, tanpa mengirimnya. */
+  previewFindingExport: (projectId: string, fid: string, body: { tracker: "github" | "promag"; includeReport: boolean }) =>
+    request<{ ok: true; preview: { title: string; body: string } }>(
+      `/api/projects/${encodeURIComponent(projectId)}/findings/${encodeURIComponent(fid)}/export`,
+      { method: "POST", body: JSON.stringify({ ...body, preview: true }) },
+    ),
   importTracker: (body: { input: string; projectId?: string }) =>
     request<{
       ok: true;

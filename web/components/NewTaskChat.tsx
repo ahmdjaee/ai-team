@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type PipelineStep, type Playbook, type ProjectInfo, type RoleInfo } from "../api.ts";
 import { ATTACHMENT_MAX_BYTES, MAX_ATTACHMENTS, attachmentName, leadingMention } from "../lib/composer.ts";
-import { newTaskExamples } from "../lib/new-task.ts";
+import { findTrackerUrl, mergeImport, newTaskExamples } from "../lib/new-task.ts";
 import { formatPipelineChain } from "../lib/playbooks.ts";
 import { Button } from "./Button.tsx";
 import { ComposerCard } from "./ChatComposer.tsx";
@@ -72,6 +72,7 @@ export function NewTaskChat({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string>();
   const [importedBanner, setImportedBanner] = useState<string>();
+  const [imported, setImported] = useState(false);
   const choice = useBotChoice(undefined, "new");
   const input = useRef<HTMLTextAreaElement>(null);
   const filesRef = useRef(files);
@@ -111,9 +112,13 @@ export function NewTaskChat({
     return () => filesRef.current.forEach((item) => item.preview && URL.revokeObjectURL(item.preview));
   }, []);
 
+  const textRef = useRef(text);
+  textRef.current = text;
+
   const onText = (value: string) => {
     setText(value);
     writeDraft(value);
+    if (!value.trim()) setImported(false);
   };
 
   const addFiles = (incoming: File[]) => {
@@ -150,10 +155,9 @@ export function NewTaskChat({
   const isCodeRole =
     choice.role === "engineer" || choice.role === "devops" || selected?.capability === "write_code";
 
-  // Deteksi otomatis bila pengguna menempel langsung tautan GitHub PR/Issue ke kotak chat.
-  const pastedTrackerUrl = !importedBanner
-    ? /https?:\/\/[^\s]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:pull|issues)\/\d+(?:[^\s]*)?/i.exec(text)?.[0]
-    : undefined;
+  // Deteksi otomatis bila pengguna menempel langsung tautan GitHub PR/Issue ke kotak chat. Sekali diimpor, tidak
+  // ditawarkan lagi: tautannya ikut tertulis di prompt hasil impor.
+  const pastedTrackerUrl = imported ? undefined : findTrackerUrl(text);
 
   const runTrackerImport = async (raw: string) => {
     const clean = raw.trim();
@@ -162,12 +166,15 @@ export function NewTaskChat({
     setImportError(undefined);
     try {
       const res = await api.importTracker({ input: clean, projectId: projectId || undefined });
-      if (roles.some((r) => r.id === res.suggestedRole)) {
-        choice.setRole(res.suggestedRole);
-      }
-      onText(res.prompt);
+      // Pemilik mungkin terus mengetik selama impor berjalan, jadi yang digabung teks terbaru.
+      const merged = mergeImport(textRef.current, res.prompt, clean);
+      // Bot hanya ikut saran kalau pesannya memang murni hasil impor; perubahannya disebut di banner.
+      const bot = merged.replaced && res.suggestedRole !== choice.role ? roles.find((r) => r.id === res.suggestedRole) : undefined;
+      if (bot) choice.setRole(bot.id);
+      onText(merged.text);
+      setImported(true);
       setImportedBanner(
-        `Diimpor dari ${res.item.tracker === "github" ? "GitHub" : "Promag"} ${res.item.id}: ${res.item.title}`,
+        `Diimpor dari ${res.item.tracker === "github" ? "GitHub" : "Promag"} ${res.item.id}: ${res.item.title}${bot ? ` · bot diganti ke ${bot.title}` : ""}`,
       );
       setImportInput("");
       setImportOpen(false);

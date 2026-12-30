@@ -29,3 +29,12 @@ export function splitFindingTitle(title: string): { code?: string; title: string
   const match = /^(F-\d+) · (.+)$/s.exec(title);
   return match ? { code: match[1]!, title: match[2]! } : { title };
 }
+
+/**
+ * Baris yang tersorot, diingat lewat id-nya. Hasil pencarian dari server datang belakangan dan menyisip di atas baris
+ * lain; tanpa ini Enter membuka baris yang baru saja menempati posisi itu. Belum ada yang tersorot, atau barisnya sudah
+ * hilang: baris pertama.
+ */
+export function activeRowIndex(rows: readonly { id: string }[], activeId: string | undefined): number {
+  return Math.max(0, rows.findIndex((row) => row.id === activeId));
+}

@@ -13,37 +13,63 @@ export type DiffComment = {
   code: string;
   body: string;
   createdAt: number;
+  /** Kunci kartu berkas (`staged:src/a.ts`): satu berkas bisa punya kartu staged dan unstaged sekaligus. */
+  fileKey?: string;
+  /** Diff tempat komentar ini ditulis (lihat `diffScopeKey`), dan namanya untuk kepala prompt. */
+  scope?: string;
+  scopeLabel?: string;
 };
+
+/** Kunci diff yang sedang dilihat: lingkup (`""`, `base:<ref>`, `commit:<hash>`) dan ref pembandingnya. */
+export function diffScopeKey(scope: string, head: string): string {
+  return head ? `${scope}…${head}` : scope;
+}
+
+/**
+ * Komentar milik diff yang sedang dilihat, per kartu berkas. Nomor baris hanya berarti di diff tempat komentar ditulis,
+ * jadi komentar dari lingkup lain tidak ditampilkan di sini, tetapi tetap ikut terkirim.
+ */
+export function commentsByFile(comments: readonly DiffComment[], scope: string): Map<string, DiffComment[]> {
+  const map = new Map<string, DiffComment[]>();
+  for (const item of comments) {
+    if (!item.fileKey || (item.scope ?? "") !== scope) continue;
+    map.set(item.fileKey, [...(map.get(item.fileKey) ?? []), item]);
+  }
+  return map;
+}
 
 export function lineKey(side: DiffCommentSide, line: number): string {
   return `${side}:${line}`;
 }
 
-/** Format daftar komentar inline menjadi catatan review yang jelas bagi Engineer maupun Reviewer. */
+/**
+ * Format daftar komentar inline menjadi catatan review yang jelas bagi Engineer maupun Reviewer. Komentar dikelompokkan
+ * menurut diff tempat ia ditulis; `scopeLabel` dipakai untuk komentar yang tidak menyimpan namanya.
+ */
 export function formatDiffCommentsPrompt(
   comments: DiffComment[],
   options: { scopeLabel?: string } = {},
 ): string {
-  if (comments.length === 0) return "";
-  const sorted = [...comments].sort(
-    (a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.createdAt - b.createdAt,
-  );
-  const header = options.scopeLabel
-    ? `Catatan review pada diff (${options.scopeLabel}):`
-    : "Catatan review pada diff:";
-  const blocks = sorted.map((item) => {
-    const sideLabel = item.side === "old" ? "baris lama" : "baris baru";
-    const snippet = item.code.trim();
-    const lines = [`- \`${item.path}:${item.line}\` (${sideLabel}):`];
-    if (snippet) {
-      const clipped = snippet.length > 140 ? `${snippet.slice(0, 140)}…` : snippet;
-      lines.push(`  > \`${clipped.replace(/`/g, "'")}\``);
-    }
-    const bodyLines = item.body.trim().split("\n");
-    lines.push(...bodyLines.map((line) => `  ${line}`));
-    return lines.join("\n");
-  });
-  return `${header}\n\n${blocks.join("\n\n")}`;
+  const groups = new Map<string, DiffComment[]>();
+  for (const item of [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.createdAt - b.createdAt)) {
+    const label = item.scopeLabel ?? options.scopeLabel ?? "";
+    groups.set(label, [...(groups.get(label) ?? []), item]);
+  }
+  return [...groups]
+    .map(([label, items]) => `${label ? `Catatan review pada diff (${label}):` : "Catatan review pada diff:"}\n\n${items.map(formatComment).join("\n\n")}`)
+    .join("\n\n");
+}
+
+function formatComment(item: DiffComment): string {
+  const sideLabel = item.side === "old" ? "baris lama" : "baris baru";
+  const snippet = item.code.trim();
+  const lines = [`- \`${item.path}:${item.line}\` (${sideLabel}):`];
+  if (snippet) {
+    const clipped = snippet.length > 140 ? `${snippet.slice(0, 140)}…` : snippet;
+    lines.push(`  > \`${clipped.replace(/`/g, "'")}\``);
+  }
+  lines.push(...item.body.trim().split("\n").map((line) => `  ${line}`));
+  return lines.join("\n");
 }
 
 function storageKey(scope: string): string {

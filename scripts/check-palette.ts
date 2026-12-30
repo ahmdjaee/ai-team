@@ -1,6 +1,6 @@
 /** Uji pengelompokan hasil palet perintah dan lebar panel Tanya. Jalankan: bun scripts/check-palette.ts */
 import { ASK_DEFAULT_WIDTH, ASK_MIN_WIDTH, clampAskWidth, storedAskWidth } from "../web/lib/ask-panel.ts";
-import { groupPaletteRows, splitFindingTitle, type PaletteGroup } from "../web/lib/palette.ts";
+import { activeRowIndex, groupPaletteRows, splitFindingTitle, type PaletteGroup } from "../web/lib/palette.ts";
 
 let failed = 0;
 function expect(name: string, actual: unknown, wanted: unknown): void {
@@ -23,6 +23,11 @@ expect("tanpa hasil", groupPaletteRows([]), []);
 // 2. ID temuan
 expect("ID dipisah dari judul", splitFindingTitle("F-005 · Halaman kosong · Safari"), { code: "F-005", title: "Halaman kosong · Safari" });
 expect("judul tanpa ID", splitFindingTitle("Halaman kosong"), { title: "Halaman kosong" });
+
+const before = [{ id: "act:inbox" }];
+const after = [{ id: "hit:1" }, { id: "hit:2" }, { id: "act:inbox" }];
+expect("hasil yang datang belakangan tidak menggeser pilihan", [activeRowIndex(before, "act:inbox"), activeRowIndex(after, "act:inbox")], [0, 2]);
+expect("belum ada pilihan, atau barisnya hilang: baris pertama", [activeRowIndex(after, undefined), activeRowIndex(after, "task:lama"), activeRowIndex([], "x")], [0, 0, 0]);
 
 // 3. Lebar panel Tanya
 expect("bawaan 360", ASK_DEFAULT_WIDTH, 360);

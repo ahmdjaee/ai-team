@@ -47,6 +47,19 @@ export function liveStreamUrl(taskId: string): string {
   return `${proto}//${location.host}/api/ws/live/${encodeURIComponent(taskId)}`;
 }
 
+/**
+ * Belum ada frame yang tampak di `canvas`. Ukurannya tidak bisa dijadikan tanda (bawaannya 300×150, bukan 0), jadi yang
+ * dilihat satu titik di tengah: frame JPEG selalu pekat, sedangkan canvas yang belum digambar atau kehilangan isinya
+ * tembus pandang.
+ */
+export function isCanvasBlank(
+  canvas: { width: number; height: number; getContext(id: "2d"): Pick<CanvasRenderingContext2D, "getImageData"> | null } | null,
+): boolean {
+  if (!canvas || canvas.width === 0 || canvas.height === 0) return true;
+  const middle = canvas.getContext("2d")?.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1);
+  return !middle || middle.data[3] === 0;
+}
+
 async function decodeWithImage(blob: Blob): Promise<DecodedFrame> {
   const objectUrl = URL.createObjectURL(blob);
   const img = new Image();

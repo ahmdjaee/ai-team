@@ -11,6 +11,7 @@ import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
 import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { Combobox } from "./Combobox.tsx";
 import { Select } from "./Select.tsx";
+import { Switch } from "./Switch.tsx";
 
 export function FindingPanel({ title, close, children, busy }: { title: string; close: () => void; children: ReactNode; busy?: boolean }) {
   const panel = useRef<HTMLElement>(null);
@@ -210,6 +211,8 @@ export function ExportFindingPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ tracker: "github" | "promag"; id: string; url?: string }>();
+  const [includeReport, setIncludeReport] = useState(true);
+  const [preview, setPreview] = useState<{ title: string; body: string }>();
 
   useEffect(() => {
     setLoading(true);
@@ -232,9 +235,24 @@ export function ExportFindingPanel({
   const ghReady = Boolean(trackerCfg?.github?.enabled && trackerCfg.github.repo);
   const pmReady = Boolean(trackerCfg?.promag?.enabled && trackerCfg.promag.mcpUrl && trackerCfg.promag.projectId);
   const ready = provider === "github" ? ghReady : pmReady;
+  const sentBefore = Boolean(finding.externalRefs?.some((ref) => ref.tracker === provider));
+
+  // Yang ditampilkan adalah hasil server yang sama dengan yang dikirim, bukan susunan ulang di sini.
+  useEffect(() => {
+    if (loading || !ready) return;
+    let active = true;
+    setPreview(undefined);
+    api.previewFindingExport(projectId, finding.id, { tracker: provider, includeReport }).then(
+      (res) => active && setPreview(res.preview),
+      (cause: Error) => active && setError(cause.message),
+    );
+    return () => {
+      active = false;
+    };
+  }, [projectId, finding.id, provider, includeReport, loading, ready]);
 
   const submit = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || created?.tracker === provider) return;
     setBusy(true);
     setError("");
     try {
@@ -244,6 +262,8 @@ export function ExportFindingPanel({
         .filter(Boolean);
       const res = await api.exportFinding(projectId, finding.id, {
         tracker: provider,
+        includeReport,
+        ...(sentBefore ? { again: true } : {}),
         ...(provider === "github" && labelList.length > 0 ? { labels: labelList } : {}),
         ...(provider === "promag" ? { status } : {}),
       });
@@ -341,8 +361,7 @@ export function ExportFindingPanel({
                   className="mt-1 w-full rounded-lg border border-line bg-page px-3 py-2 text-xs text-ink outline-none focus:border-accent"
                 />
                 <span className="mt-1 block text-[11px] text-faint">
-                  Label severity (<span className="font-mono">{finding.severity}</span>), ringkasan, cuplikan laporan, dan
-                  daftar bukti screenshot disertakan otomatis.
+                  Label severity (<span className="font-mono">{finding.severity}</span>) ditambahkan otomatis.
                 </span>
               </label>
             )}
@@ -363,6 +382,29 @@ export function ExportFindingPanel({
                     { value: "progress", label: "In Progress" },
                   ]}
                 />
+              </div>
+            )}
+
+            {ready && created?.tracker !== provider && (
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted">Sertakan cuplikan laporan dan nama berkas bukti</span>
+                  <Switch
+                    checked={includeReport}
+                    disabled={busy}
+                    onChange={setIncludeReport}
+                    ariaLabel="Sertakan cuplikan laporan dan nama berkas bukti"
+                  />
+                </div>
+                <span className="block font-medium text-muted">Isi yang akan dikirim</span>
+                <pre
+                  data-export-preview
+                  tabIndex={0}
+                  aria-label="Isi yang akan dikirim"
+                  className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-page p-3 font-mono text-[11px] leading-5 text-ink outline-none focus-visible:border-accent"
+                >
+                  {preview ? `${preview.title}\n\n${preview.body}` : "Menyiapkan isi…"}
+                </pre>
               </div>
             )}
           </>
@@ -419,9 +461,9 @@ export function ExportFindingPanel({
           <Button variant="secondary" onClick={close} disabled={busy}>
             {created ? "Tutup" : "Batal"}
           </Button>
-          {ready && (
-            <Button disabled={busy} onClick={() => void submit()}>
-              {busy ? "Mengirim…" : provider === "github" ? "Buat GitHub Issue" : "Buat Task Promag"}
+          {ready && created?.tracker !== provider && (
+            <Button disabled={busy || !preview} variant={sentBefore ? "secondary" : "primary"} onClick={() => void submit()}>
+              {busy ? "Mengirim…" : sentBefore ? "Kirim lagi" : provider === "github" ? "Buat GitHub Issue" : "Buat Task Promag"}
             </Button>
           )}
         </div>

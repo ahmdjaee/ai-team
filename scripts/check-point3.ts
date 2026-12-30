@@ -696,6 +696,33 @@ try {
         pmFormatted.priority === "urgent",
     );
 
+    const exportTo = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/projects/${proj.id}/findings/${finding.id}/export`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    // Pratinjau: isi yang sama dengan yang dikirim, tanpa mengirim apa pun
+    {
+      mockCaptured.ghIssue = undefined;
+      const read = async (body: Record<string, unknown>) =>
+        ((await (await exportTo({ tracker: "github", preview: true, ...body })).json()) as { preview?: { title: string; body: string } }).preview;
+      const full = await read({});
+      const bare = await read({ includeReport: false });
+      check(
+        "pratinjau ekspor memuat cuplikan & bukti, atau tidak sama sekali kalau dimatikan, dan tidak mengirim",
+        Boolean(full?.title.startsWith("[F-001]")) &&
+          Boolean(full?.body.includes("Langkah reproduksi")) &&
+          Boolean(bare?.body.includes("Nilai total bisa menjadi negatif")) &&
+          !bare?.body.includes("Langkah reproduksi") &&
+          !bare?.body.includes("kupon-bug.png") &&
+          mockCaptured.ghIssue === undefined &&
+          !getFinding(proj.id, finding.id)?.externalRefs?.length,
+        JSON.stringify({ full, bare }),
+      );
+    }
+
     // Ekspor HTTP ke GitHub
     const expGhRes = await fetch(`${baseUrl}/api/projects/${proj.id}/findings/${finding.id}/export`, {
       method: "POST",
@@ -707,8 +734,8 @@ try {
       "POST /findings/F-001/export ke GitHub membuat issue dengan cuplikan laporan & menyimpan externalRef",
       expGhRes.ok &&
         expGhJson.ref?.id === "#42" &&
-        String(mockCaptured.ghIssue?.body ?? "").includes("Langkah reproduksi") &&
-        String(mockCaptured.ghIssue?.body ?? "").includes("kupon-bug.png"),
+        String((mockCaptured.ghIssue as { body?: string } | undefined)?.body ?? "").includes("Langkah reproduksi") &&
+        String((mockCaptured.ghIssue as { body?: string } | undefined)?.body ?? "").includes("kupon-bug.png"),
     );
 
     // Ekspor HTTP ke Promag
@@ -726,6 +753,19 @@ try {
         mockCaptured.promagTask?.priority === "urgent" &&
         reloadedFinding?.externalRefs?.length === 2,
     );
+
+    // Klik kedua tidak membuat issue ganda; mengirim lagi harus disengaja
+    {
+      mockCaptured.ghIssue = undefined;
+      const twice = await exportTo({ tracker: "github" });
+      const blocked = twice.status === 409 && mockCaptured.ghIssue === undefined;
+      const pair = await Promise.all([exportTo({ tracker: "github", again: true }), exportTo({ tracker: "github", again: true })]);
+      check(
+        "ekspor ulang ditolak kecuali disengaja, dan dua permintaan bersamaan hanya membuat satu issue",
+        blocked && pair.map((res) => res.status).sort().join() === "200,409" && mockCaptured.ghIssue !== undefined,
+        `${twice.status} ${pair.map((res) => res.status)}`,
+      );
+    }
 
     // 3e. Impor konteks PR GitHub, Issue GitHub, dan Task Promag
     const impPrRes = await fetch(`${baseUrl}/api/tracker/import`, {

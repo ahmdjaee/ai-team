@@ -41,3 +41,17 @@ export function formatTabCount(count: number | undefined): string | null {
   if (count === undefined || !Number.isFinite(count) || count < 1) return null;
   return String(Math.trunc(count)).replace(/\B(?=(\d{3})+$)/g, ".");
 }
+
+/**
+ * Baris tab muat di ruang yang ada. `own` dan `title` = lebar yang sekarang dipakai tab dan judul; judul boleh menyusut
+ * sampai `titleMin`, jadi sisa ruangnya ikut dihitung.
+ */
+export function tabsFit({ natural, own, title, titleMin }: { natural: number; own: number; title: number; titleMin: number }): boolean {
+  return natural <= own + Math.max(0, title - titleMin) + 1;
+}
+
+/** Label tab sebagai pilihan dropdown, dengan hitungannya. */
+export function tabOptionLabel(tab: TabItem): string {
+  const count = formatTabCount(tab.count);
+  return count === null ? tab.label : `${tab.label} ${count}`;
+}

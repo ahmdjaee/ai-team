@@ -60,8 +60,8 @@ export const DiffFileCard = memo(function DiffFileCard({
   onNeedLoad: (meta: DiffFileMeta) => void;
   comments?: DiffComment[];
   activeDraftLine?: DiffLineTarget;
-  onStartComment?: (path: string, target: DiffLineTarget) => void;
-  onSaveComment?: (path: string, target: DiffLineTarget, body: string) => void;
+  onStartComment?: (file: DiffFileMeta, target: DiffLineTarget) => void;
+  onSaveComment?: (file: DiffFileMeta, target: DiffLineTarget, body: string) => void;
   onCancelComment?: () => void;
   onDeleteComment?: (id: string) => void;
 }) {
@@ -84,9 +84,9 @@ export const DiffFileCard = memo(function DiffFileCard({
 
   const handleSelectLine = useCallback(
     (target: DiffLineTarget) => {
-      onStartComment?.(activeMeta.path, target);
+      onStartComment?.(meta, target);
     },
-    [onStartComment, activeMeta.path],
+    [onStartComment, meta],
   );
 
   // Muat patch hanya ketika kartu terbuka DAN mendekati area pandang.
@@ -167,7 +167,7 @@ export const DiffFileCard = memo(function DiffFileCard({
   const submitComment = () => {
     const trimmed = draftBody.trim();
     if (!trimmed || !activeDraftLine || !onSaveComment) return;
-    onSaveComment(activeMeta.path, activeDraftLine, trimmed);
+    onSaveComment(meta, activeDraftLine, trimmed);
     setDraftBody("");
   };
 

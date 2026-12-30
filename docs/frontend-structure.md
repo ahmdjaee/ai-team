@@ -40,7 +40,7 @@ Saat menambah tampilan, impor helper langsung dari `lib/` dan hook dari `hooks/`
 
 Jalankan `bun run check:refactor` untuk typecheck penuh, build produksi, 13 pemeriksaan logika/integrasi lokal, serta dua pemeriksaan interaksi browser (fixture komponen dan alur Kanban). Browser memakai fixture `scripts/fixtures/refactor.tsx`, port acak, serta mock jaringan; tidak menggunakan data atau akun produksi.
 
-Tes Kanban mencakup project dan tugas, filter, pilihan massal, perubahan status, serta pengiriman draf ke Kerja. Tes fixture komponen mencakup filter inbox, status baca dan balasan baru, Enter/Shift+Enter, mention bot, upload lampiran, pemilih mode, salin gambar, serta preferensi galeri setelah reload. Jalankan sendiri melalui `bun run check:refactor-ui`.
+Tes Kanban mencakup project dan tugas, filter, pilihan massal, perubahan status, serta pengiriman draf ke Kerja. Tes fixture komponen mencakup filter inbox, status baca dan balasan baru, Enter/Shift+Enter, mention bot, upload lampiran, pemilih mode, salin gambar, serta preferensi galeri setelah reload. Fixture `scripts/fixtures/guards.tsx` mencakup tab di ruang sempit, bagian yang gagal dimuat, teks yang ditempel di editor Markdown, lipat sidebar, dan tugas baru. Jalankan sendiri melalui `bun run check:refactor-ui`.
 
 Fixture TSX juga termasuk dalam `tsconfig.json`, sehingga data uji ikut diperiksa. Build produksi hanya memakai entry point `web/`; fixture tidak dibundel ke aplikasi.
 

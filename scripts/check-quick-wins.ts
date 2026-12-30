@@ -34,7 +34,7 @@ const { tasksRouter } = await import("../server/routes/tasks.ts");
 const { searchRouter } = await import("../server/routes/search.ts");
 const { isSafeGitRef, workspaceRouter } = await import("../server/routes/workspace.ts");
 const { extractSnippet, findingSearchUrl, scoreDocument, searchIndexableDocs, tokenizeQuery } = await import("../server/search.ts");
-const { formatDiffCommentsPrompt, lineKey } = await import("../web/lib/diff-comments.ts");
+const { commentsByFile, diffScopeKey, formatDiffCommentsPrompt, lineKey } = await import("../web/lib/diff-comments.ts");
 
 import type { SearchDoc } from "../server/search.ts";
 import type { DiffComment } from "../web/lib/diff-comments.ts";
@@ -140,6 +140,24 @@ try {
     check(
       "formatDiffCommentsPrompt menandai baris lama vs baru dan escape backtick",
       prompt.includes("(baris lama)") && prompt.includes("(baris baru)") && prompt.includes("const q = 'raw';"),
+    );
+    const scoped: DiffComment[] = [
+      { ...comments[0]!, id: "a", path: "src/a.ts", fileKey: "unstaged:src/a.ts", scope: "", scopeLabel: "working tree main" },
+      { ...comments[0]!, id: "b", path: "src/a.ts", fileKey: "staged:src/a.ts", scope: "", scopeLabel: "working tree main" },
+      { ...comments[0]!, id: "c", path: "src/a.ts", fileKey: "compare:src/a.ts", scope: "commit:abc", scopeLabel: "commit abc" },
+    ];
+    const idsAt = (scope: string) => [...commentsByFile(scoped, scope)].map(([key, items]) => `${key}=${items.map((item) => item.id)}`).join(" ");
+    check(
+      "komentar hanya tampil di kartu (staged/unstaged) dan diff tempat ia ditulis",
+      idsAt("") === "unstaged:src/a.ts=a staged:src/a.ts=b" && idsAt("commit:abc") === "compare:src/a.ts=c" && idsAt("base:main") === "",
+      `${idsAt("")} | ${idsAt("commit:abc")}`,
+    );
+    check("kunci diff membedakan ref pembanding", new Set([diffScopeKey("base:main", ""), diffScopeKey("base:main", "dev"), diffScopeKey("", "")]).size === 3);
+    const mixed = formatDiffCommentsPrompt(scoped, { scopeLabel: "lingkup yang sedang dipilih" });
+    check(
+      "prompt menyebut diff tempat komentar ditulis, bukan yang sedang dipilih",
+      mixed.includes("(working tree main)") && mixed.includes("(commit abc)") && !mixed.includes("sedang dipilih") && mixed.split("Catatan review pada diff").length === 3,
+      mixed,
     );
     check("formatDiffCommentsPrompt kosong untuk daftar kosong", formatDiffCommentsPrompt([]) === "");
 

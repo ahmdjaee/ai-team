@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type AutonomyMode, type EngineId, type RoleInfo } from "../api.ts";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { OVERLAY_SELECTOR, shouldStopOnEscape } from "../lib/escape-stop.ts";
@@ -9,6 +9,7 @@ import { projectPath, type Tab } from "../lib/paths.ts";
 import { useTaskThread } from "../useTaskThread.ts";
 import { ENGINE_SHORT, useEngines } from "./EnginePicker.tsx";
 import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
+import { LazyView } from "./LazyView.tsx";
 import { PageHeader } from "./PageHeader.tsx";
 import { TabBar } from "./TabBar.tsx";
 import { TabToolsProvider, ToolRow } from "./TabTools.tsx";
@@ -424,7 +425,7 @@ export function TaskDetail({
         )}
 
         {tab !== "work" && (
-          <Suspense fallback={tabFallback}>
+          <LazyView key={tab} fallback={tabFallback}>
             {tab === "live" && <LiveView taskId={task.id} live={live} lastAction={lastAction} />}
 
             {tab === "report" && (
@@ -448,7 +449,7 @@ export function TaskDetail({
             )}
 
             {tab === "settings" && <TaskSettings detail={detail} />}
-          </Suspense>
+          </LazyView>
         )}
       </div>
 
@@ -456,9 +457,9 @@ export function TaskDetail({
       </TabToolsProvider>
 
       {asking && (
-        <Suspense fallback={null}>
+        <LazyView fallback={null}>
           <AskPanel taskId={task.id} onClose={closeAsk} />
-        </Suspense>
+        </LazyView>
       )}
     </div>
   );

@@ -34,11 +34,14 @@ export function builtinModelLabel(engine: EngineId, fallbackName: string | undef
   return `Bawaan ${cli}${fallbackName ? ` (${fallbackName})` : ""}`;
 }
 
-/** Model bawaan bot untuk mesin itu: Pengaturan → Bot, lalu `.env` (Claude); mesin lain kosong = bawaan CLI-nya. */
+/**
+ * Model bawaan bot untuk mesin itu menurut Pengaturan → Bot, lalu `.env` (Claude, hanya bot bawaan). `undefined` = pakai
+ * bawaan lain: peran khusus mengikuti model yang dihitung server (`RoleInfo.model`), mesin lain bawaan CLI-nya.
+ */
 export function botDefaultModel(settings: SettingsView | undefined, role: RoleId, engine: EngineId): string | undefined {
   if (!settings) return undefined;
-  const fallbackClaude = settings.defaults.claudeModels[role as keyof typeof settings.defaults.claudeModels] ?? settings.defaults.claudeModels.reviewer;
-  return engine === "claude" ? (settings.claudeModels[role] ?? fallbackClaude) : modelSettingOf(settings, role, engine);
+  if (engine !== "claude") return modelSettingOf(settings, role, engine);
+  return settings.claudeModels[role] ?? (settings.defaults.claudeModels as Record<string, string | undefined>)[role];
 }
 
 /** Nama model untuk ditampilkan: nama dari daftar akun kalau ada, kalau tidak id-nya. */

@@ -139,9 +139,9 @@ inkremental. Cache cargo kontainer disimpan di `src-tauri/target/docker-home/`. 
   langsung dimuat ulang; halaman yang sedang dipakai menampilkan bilah "Versi baru AI Team sudah dirilis" dengan
   tombol **Muat ulang**, dan ikut dimuat ulang begitu disembunyikan. Draf chat tetap tersimpan
   (`web/version.ts`).
-- **Tab Live** membaca aliran yang sama lewat `fetch` (`web/lib/mjpeg.ts`, endpoint `…/live?raw=1`), bukan
-  `<img>`. WebKitGTK menampilkan MJPEG di `<img>`, tetapi tidak pernah menutup sambungannya, sehingga screencast
-  bot tidak akan berhenti. Pemisah frame-nya diuji `bun run check:mjpeg`.
+- **Tab Live** menggambar frame dari WebSocket `/api/ws/live/:taskId` ke `<canvas>` (`web/lib/live-canvas.ts`), sama
+  seperti di browser. MJPEG di `<img>` tidak dipakai karena WebKitGTK tidak pernah menutup sambungannya, sehingga
+  screencast bot tidak akan berhenti. Kalau jendela kembali dari tray dalam keadaan kosong, alirannya disambung ulang.
 - Paket dari `desktop:docker:build` dibangun di Ubuntu 22.04, jadi jalan di 22.04 dan rilis sesudahnya.
 
 ## Akun AI
@@ -532,7 +532,8 @@ Semua data OpenCode milik app (login, sesi, config) ada di `data/accounts/openco
 
 **Batasan.**
 
-- Mesin ini tidak dijalankan di workspace yang punya `opencode.json`, `opencode.jsonc`, atau `.opencode/`. Config OpenCode di dalam project lebih kuat daripada config app dan bisa mengizinkan tool tanpa ditanya. Agen juga tidak boleh membuat berkas itu.
+- Mesin ini tidak dijalankan di workspace yang punya `opencode.json`, `opencode.jsonc`, atau `.opencode/`. Agen juga tidak boleh membuat berkas itu. Config OpenCode di folder induk workspace dan variabel config dari shell diabaikan, jadi yang berlaku hanya config app.
+- Kalau ada tool yang berjalan tanpa meminta izin, giliran itu langsung dihentikan dan alasannya tampil di chat.
 - Persona bot dikirim sebagai pembuka pesan pertama setiap proses mulai, karena OpenCode tidak punya system prompt per sesi lewat ACP.
 - Biaya dan kuota OpenCode tidak terbaca, jadi tidak ada di Analitik maupun di kartu pemakaian akun.
 - **Sebelum kembali ke versi tanpa OpenCode**, selesaikan atau batalkan dulu semua tugas OpenCode yang masih aktif. Versi lama tidak mengenal mesinnya dan bisa gagal menyala saat mencoba melanjutkan tugas itu.

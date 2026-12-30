@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EditorView } from "../lib/editor-view.ts";
 import { lineCount, lineEndingOf, withLineEnding } from "../lib/markdown-blocks.ts";
 import { Button } from "./Button.tsx";
@@ -10,10 +10,11 @@ export { editorViewOf, type EditorView } from "../lib/editor-view.ts";
 type RichModule = typeof import("./markdown/RichEditor.tsx");
 // TipTap hanya diunduh saat ada editor Markdown yang dibuka.
 const loadRich = (): Promise<RichModule> => import("./markdown/RichEditor.tsx");
-const RichEditor = lazy(() => loadRich().then((module) => ({ default: module.RichEditor })));
 
 const RAW_ONLY_NOTE =
   "Dokumen ini hanya bisa disunting di Raw. Ada penulisan (misalnya gambar, HTML, atau entitas) yang akan berubah kalau ditulis ulang oleh Editor.";
+
+const LOAD_FAILED_NOTE = "Editor belum bisa dimuat, jadi dokumen dibuka di Raw. Muat ulang halaman untuk mencoba lagi.";
 
 const RAW_TEXT = "font-mono text-xs leading-[26px]";
 
@@ -99,13 +100,18 @@ export function MarkdownEditor({
   /** Naik setiap isi diganti dari luar atau dari mode Raw, supaya editor rich dipasang ulang dengan isi itu. */
   const [epoch, setEpoch] = useState(0);
   const [rich, setRich] = useState<RichModule>();
+  /** Kode editor gagal diunduh, mis. app dirilis ulang saat halaman ini terbuka. Raw tetap bisa dipakai. */
+  const [loadFailed, setLoadFailed] = useState(false);
   /** `true`: isi sekarang tidak aman ditulis ulang, jadi tetap di Raw. */
   const [rawOnly, setRawOnly] = useState(false);
   const textRef = useRef(value);
 
   useEffect(() => {
     let active = true;
-    void loadRich().then((module) => active && setRich(module));
+    loadRich().then(
+      (module) => active && setRich(module),
+      () => active && setLoadFailed(true),
+    );
     return () => {
       active = false;
     };
@@ -126,7 +132,8 @@ export function MarkdownEditor({
     if (rich) setRawOnly(!rich.isRichSafe(textRef.current));
   }, [rich, epoch]);
 
-  const shown: EditorView = rawOnly ? "raw" : view;
+  const shown: EditorView = rawOnly || loadFailed ? "raw" : view;
+  const rawNote = rawOnly ? RAW_ONLY_NOTE : loadFailed ? LOAD_FAILED_NOTE : undefined;
   const dirty = text !== saved;
 
   // Kotak teks dan editor sama-sama bekerja dengan LF; akhir baris berkas asalnya dikembalikan di sini.
@@ -198,10 +205,10 @@ export function MarkdownEditor({
   const body =
     shown === "raw" ? (
       <RawEditor value={withLineEnding(text, "\n")} onChange={edit} ariaLabel={`${ariaLabel} (Markdown)`} />
+    ) : !rich ? (
+      <p className="text-xs text-faint">Memuat editor…</p>
     ) : (
-      <Suspense fallback={<p className="text-xs text-faint">Memuat editor…</p>}>
-        <RichEditor key={epoch} initial={text} onChange={edit} ariaLabel={ariaLabel} placeholder={placeholder} focusEnd={focusEnd} />
-      </Suspense>
+      <rich.RichEditor key={epoch} initial={text} onChange={edit} ariaLabel={ariaLabel} placeholder={placeholder} focusEnd={focusEnd} />
     );
 
   return (
@@ -230,7 +237,7 @@ export function MarkdownEditor({
           value={shown}
           onChange={choose}
           options={[
-            { value: "editor", label: "Editor", title: rawOnly ? RAW_ONLY_NOTE : undefined },
+            { value: "editor", label: "Editor", title: rawNote },
             { value: "raw", label: "Raw" },
           ]}
         />
@@ -242,13 +249,13 @@ export function MarkdownEditor({
           data-markdown-view={shown}
           className="md-box max-h-[26rem] overflow-y-auto rounded-lg border border-line-strong bg-raised px-3.5 py-2.5 focus-within:border-accent"
         >
-          {rawOnly && <p className="mb-2 text-[11px] leading-5 text-muted">{RAW_ONLY_NOTE}</p>}
+          {rawNote && <p className="mb-2 text-[11px] leading-5 text-muted">{rawNote}</p>}
           {body}
         </div>
       ) : (
         <div ref={surface} data-markdown-view={shown} className="mx-auto w-full max-w-[720px]">
           {note && <p className="mb-5 text-xs leading-5 text-muted">{note}</p>}
-          {rawOnly && <p className="mb-5 rounded-lg bg-sunken px-3 py-2 text-xs leading-5 text-muted">{RAW_ONLY_NOTE}</p>}
+          {rawNote && <p className="mb-5 rounded-lg bg-sunken px-3 py-2 text-xs leading-5 text-muted">{rawNote}</p>}
           {body}
           {footer && <p className="mt-8 text-xs leading-5 text-muted">{footer}</p>}
         </div>

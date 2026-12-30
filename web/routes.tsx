@@ -1,5 +1,6 @@
-import { Suspense, lazy } from "react";
+import { lazy } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { LazyView } from "./components/LazyView.tsx";
 import { NewTaskChat } from "./components/NewTaskChat.tsx";
 import { TaskDetail } from "./components/TaskDetail.tsx";
 
@@ -83,56 +84,56 @@ export function ProjectRoute() {
   const { projects, roles, refresh } = useAppContext();
   if (!projectId) return <Navigate to="/" replace />;
   return (
-    <Suspense fallback={routeFallback}>
+    <LazyView fallback={routeFallback}>
       <ProjectPage projectId={projectId} projects={projects} roles={roles} onChanged={refresh} />
-    </Suspense>
+    </LazyView>
   );
 }
 
 export function InboxRoute() {
   const { allTasks, projects, seenTasks, markRead } = useAppContext();
   return (
-    <Suspense fallback={routeFallback}>
+    <LazyView fallback={routeFallback}>
       <InboxPage
         tasks={allTasks}
         projects={projects}
         seenTasks={seenTasks}
         onMarkRead={(ids) => ids.forEach(markRead)}
       />
-    </Suspense>
+    </LazyView>
   );
 }
 
 export function ActiveRoute() {
   const { allTasks, projects, slots, refresh } = useAppContext();
   return (
-    <Suspense fallback={routeFallback}>
+    <LazyView fallback={routeFallback}>
       <ActivePage tasks={allTasks} projects={projects} slots={slots} onChanged={refresh} />
-    </Suspense>
+    </LazyView>
   );
 }
 
 export function AnalyticsRoute() {
   return (
-    <Suspense fallback={routeFallback}>
+    <LazyView fallback={routeFallback}>
       <AnalyticsPage />
-    </Suspense>
+    </LazyView>
   );
 }
 
 export function MemoryRoute() {
   return (
-    <Suspense fallback={routeFallback}>
+    <LazyView fallback={routeFallback}>
       <Memory />
-    </Suspense>
+    </LazyView>
   );
 }
 
 export function SettingsRoute() {
   const { roles, tasks, onSettingsSaved, reloadRoles } = useAppContext();
   return (
-    <Suspense fallback={routeFallback}>
+    <LazyView fallback={routeFallback}>
       <Settings roles={roles} tasks={tasks} onSaved={onSettingsSaved} onRolesChanged={reloadRoles} />
-    </Suspense>
+    </LazyView>
   );
 }

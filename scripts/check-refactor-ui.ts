@@ -13,9 +13,9 @@ const server = await createServer({
   plugins: [{
     name: "refactor-fixture",
     configureServer(server) {
-      server.middlewares.use("/__refactor", async (_req, res, next) => {
+      for (const [path, script] of [["/__refactor", "refactor"], ["/__guards", "guards"]]) server.middlewares.use(path!, async (_req, res, next) => {
         try {
-          const html = await server.transformIndexHtml("/__refactor", `<html><head><link rel="stylesheet" href="/dist/assets/${css}"></head><body><div id="root"></div><script type="module" src="/scripts/fixtures/refactor.tsx"></script></body></html>`);
+          const html = await server.transformIndexHtml(path!, `<html><head><link rel="stylesheet" href="/dist/assets/${css}"></head><body><div id="root"></div><script type="module" src="/scripts/fixtures/${script}.tsx"></script></body></html>`);
           res.setHeader("content-type", "text/html");
           res.end(html);
         } catch (error) { next(error); }
@@ -76,6 +76,57 @@ try {
   assert.equal(await page.locator("[data-owner-bubble]").textContent(), "Pesan dengan lampiran");
   assert.deepEqual(errors, []);
   console.log("Browser: filter inbox, status baca, balasan baru, Enter/Shift+Enter, mention, upload, dan preferensi bukti lulus.");
+
+  // Penjaga: tab sempit, bagian gagal dimuat, tempelan di editor Markdown, dan sidebar.
+  const guard = await browser.newPage();
+  guard.setDefaultTimeout(15000);
+  await guard.goto(`http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}/__guards`);
+  const tabs = guard.locator("#tabs").getByRole("tab");
+  await tabs.first().waitFor();
+  const total = await tabs.count();
+  await guard.getByRole("button", { name: "Sempitkan" }).click();
+  const picker = guard.locator("#tabs").getByRole("combobox", { name: "Tampilan tugas" });
+  await picker.waitFor();
+  assert.equal(await tabs.count(), 0);
+  const box = (await picker.boundingBox())!;
+  assert.ok(box.x >= 0 && box.x + box.width <= 420, "dropdown tab harus utuh di dalam kepala halaman");
+  await picker.click();
+  assert.equal(await guard.getByRole("option").count(), total);
+  await guard.getByRole("option", { name: /Diff/ }).click();
+  assert.equal(await guard.locator("#tab").textContent(), "diff");
+  await guard.getByRole("button", { name: "Lebarkan" }).click();
+  await tabs.first().waitFor();
+  assert.equal(await tabs.count(), total);
+  assert.equal(await guard.locator('#tabs [aria-selected="true"]').textContent(), "Diff 12");
+
+  await guard.getByRole("button", { name: "Buka bagian rusak" }).click();
+  await guard.locator("#lazy").getByRole("alert").getByRole("button", { name: "Muat ulang" }).waitFor();
+  assert.equal(await tabs.count(), total, "bagian lain tetap tampil saat satu bagian gagal dimuat");
+
+  const editor = guard.getByRole("textbox", { name: "Memori uji", exact: true });
+  await editor.getByText("isi", { exact: true }).click();
+  await editor.press("End");
+  await editor.press("Enter");
+  await editor.evaluate((element) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "> kutip dari chat");
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await guard.locator("#editor").getByRole("button", { name: "Simpan" }).click();
+  await guard.waitForFunction(() => document.querySelector("#saved")?.textContent?.includes("kutip"));
+  assert.equal(
+    await guard.locator("#saved").textContent(),
+    "## Catatan tim\n\n- [2026-12-29] (T-147) lihat nama_berkas_x.ts\n\nisi\n\n\\> kutip dari chat\n",
+  );
+
+  const sidebar = guard.locator("#sidebar");
+  await sidebar.getByRole("button", { name: "Lipat sidebar", exact: true }).click();
+  await sidebar.getByRole("button", { name: "Buka sidebar (Ctrl+B)", exact: true }).waitFor();
+  await sidebar.getByRole("button", { name: "Tugas baru", exact: true }).first().click();
+  assert.equal(await guard.locator("#new-tasks").textContent(), "1");
+  await sidebar.getByRole("button", { name: "Buka sidebar (Ctrl+B)", exact: true }).click();
+  await sidebar.getByRole("button", { name: "Lipat sidebar", exact: true }).waitFor();
+  console.log("Browser: tab sempit, bagian gagal dimuat, tempelan di editor, lipat sidebar, dan tugas baru lulus.");
 } finally {
   await browser.close();
   await server.close();

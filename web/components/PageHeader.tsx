@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
  *   (kolom ganti nama, pemilih project), pemotongannya diurus elemen itu sendiri.
  * - `meta` dan `actions` tidak ikut menyusut, jadi isinya harus pendek. Keterangan yang boleh hilang di ruang sempit
  *   disembunyikan lewat kueri wadah (`hidden @5xl:inline`), karena lebar baris ini berubah saat panel Tanya dibuka.
- * - Saat sempit induk disembunyikan supaya judul tetap terbaca, lalu judul menyusut, baru tab bisa digulir mendatar.
+ * - Saat sempit induk disembunyikan supaya judul tetap terbaca, lalu judul menyusut, baru tab diganti dropdown.
  */
 export function PageHeader({
   title,

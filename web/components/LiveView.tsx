@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { api, type LiveState } from "../api.ts";
 import { isDesktop } from "../desktop.ts";
 import { lastBrowserAction } from "../lib/live-action.ts";
-import { liveStreamUrl, playLiveCanvas } from "../lib/live-canvas.ts";
+import { isCanvasBlank, liveStreamUrl, playLiveCanvas } from "../lib/live-canvas.ts";
 import { liveAddress, liveBrowserLabel, liveStatusText, liveTabLabel } from "../lib/live-label.ts";
 import { requestControl, sendInput } from "../realtime.ts";
 import { Button } from "./Button.tsx";
@@ -27,13 +27,6 @@ function useDocumentHidden(): boolean {
 }
 
 const FOCUS_RECONNECT_GRACE_MS = 1_000;
-
-/** Gambar dianggap belum/gagal tampil kalau belum punya `src` atau gagal didekode (`naturalWidth === 0`). */
-export function isLiveImageBroken(
-  element: Pick<HTMLImageElement, "src" | "complete" | "naturalWidth"> | null,
-): boolean {
-  return !element || !element.src || !element.complete || element.naturalWidth === 0;
-}
 
 /** Normalisasi input URL di address bar takeover: tambahkan `http://` jika tanpa skema. */
 export function normalizeTakeoverUrl(raw: string): string | undefined {
@@ -177,10 +170,7 @@ export const LiveView = memo(function LiveView({
     const recoverIfBlank = () => {
       if (document.hidden) return;
       if (Date.now() - startedAt.current < FOCUS_RECONNECT_GRACE_MS) return;
-      const element = canvas.current;
-      if (!element || element.width === 0 || element.height === 0) {
-        setStreamKey((key) => key + 1);
-      }
+      if (isCanvasBlank(canvas.current)) setStreamKey((key) => key + 1);
     };
     window.addEventListener("focus", recoverIfBlank);
     window.addEventListener("pageshow", recoverIfBlank);

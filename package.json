@@ -71,7 +71,6 @@
     "check:opencode": "bun scripts/check-opencode.ts",
     "check:accounts": "bun scripts/check-accounts.ts",
     "check:usage": "bun scripts/check-usage.ts",
-    "check:mjpeg": "bun scripts/check-mjpeg.ts",
     "check:mcp-http": "bun scripts/check-mcp-http.ts",
     "fix:costs": "bun scripts/fix-costs.ts",
     "gate:suggest": "bun scripts/gates/suggest-collapse.ts",

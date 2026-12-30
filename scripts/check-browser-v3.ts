@@ -41,7 +41,7 @@ const { createTask, taskDir } = await import("../server/tasks.ts");
 const { classifyCommand } = await import("../server/policy.ts");
 const { protectedCommandPaths } = await import("../server/protected.ts");
 const { decideTool } = await import("../server/engines/antigravity/permissions.ts");
-const { playLiveCanvas } = await import("../web/lib/live-canvas.ts");
+const { isCanvasBlank, playLiveCanvas } = await import("../web/lib/live-canvas.ts");
 const { normalizeTakeoverUrl } = await import("../web/components/LiveView.tsx");
 const { toolPhrase } = await import("../web/activity.ts");
 
@@ -185,6 +185,19 @@ const fakeJpeg = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer
   valid.ws.close();
   rt.close();
   srv.close();
+}
+
+// L4: canvas yang belum digambar (300×150 tembus pandang) dikenali sebagai kosong, supaya disambung ulang
+{
+  const canvasOf = (width: number, height: number, alpha: number) => ({
+    width,
+    height,
+    getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray([0, 0, 0, alpha]) }) as unknown as ImageData }),
+  });
+  check(
+    "L4 isCanvasBlank: belum digambar = kosong, frame hitam pekat = terisi",
+    isCanvasBlank(null) && isCanvasBlank(canvasOf(0, 0, 255)) && isCanvasBlank(canvasOf(300, 150, 0)) && !isCanvasBlank(canvasOf(1280, 800, 255)),
+  );
 }
 
 // L5: Unit test `playLiveCanvas` (coalescing frame, heartbeat, reconnect, cleanup)

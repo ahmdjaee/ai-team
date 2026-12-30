@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectInfo, type SearchHit, type SearchHitKind, type TaskListItem } from "../api.ts";
-import { groupPaletteRows, splitFindingTitle, type PaletteGroup } from "../lib/palette.ts";
+import { activeRowIndex, groupPaletteRows, splitFindingTitle, type PaletteGroup } from "../lib/palette.ts";
 import { roleShortOf } from "../lib/role-presentation.ts";
 import { searchPalette, taskStatusSummary } from "../lib/sidebar.ts";
 import { SearchIcon } from "./SidebarIcons.tsx";
@@ -104,7 +104,7 @@ export function CommandPalette({
   onToggleCollapse: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeId, setActiveId] = useState<string>();
   const [onlyActiveProject, setOnlyActiveProject] = useState(false);
   const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -114,7 +114,7 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    setActiveIndex(0);
+    setActiveId(undefined);
     setRemoteHits([]);
     setSearching(false);
     setOnlyActiveProject(false);
@@ -336,9 +336,14 @@ export function CommandPalette({
     onClose,
   ]);
 
+  const activeIndex = activeRowIndex(rows, activeId);
+  const moveActive = (step: number) => setActiveId(rows[(activeIndex + step + rows.length) % rows.length]?.id);
+
+  // Baris yang sudah tampil tersorot dikunci lewat id-nya, supaya hasil yang datang belakangan tidak menggantikannya.
   useEffect(() => {
-    setActiveIndex((current) => (rows.length === 0 ? 0 : Math.min(current, rows.length - 1)));
-  }, [rows.length]);
+    const shown = rows[activeIndex]?.id;
+    if (shown !== activeId) setActiveId(shown);
+  }, [rows, activeIndex, activeId]);
 
   useEffect(() => {
     itemRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
@@ -368,7 +373,7 @@ export function CommandPalette({
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setActiveIndex(0);
+              setActiveId(undefined);
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -376,10 +381,10 @@ export function CommandPalette({
                 onClose();
               } else if (event.key === "ArrowDown") {
                 event.preventDefault();
-                if (rows.length > 0) setActiveIndex((i) => (i + 1) % rows.length);
+                if (rows.length > 0) moveActive(1);
               } else if (event.key === "ArrowUp") {
                 event.preventDefault();
-                if (rows.length > 0) setActiveIndex((i) => (i - 1 + rows.length) % rows.length);
+                if (rows.length > 0) moveActive(-1);
               } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 rows[activeIndex]?.onSelect();
@@ -423,7 +428,7 @@ export function CommandPalette({
                       itemRefs.current[index] = el;
                     }}
                     type="button"
-                    onMouseEnter={() => setActiveIndex(index)}
+                    onMouseEnter={() => setActiveId(row.id)}
                     onClick={row.onSelect}
                     className={`block w-full rounded-lg px-2.5 py-2.5 text-left text-xs text-ink ${selected ? "bg-hover" : ""}`}
                   >

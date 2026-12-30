@@ -11,7 +11,7 @@ Dokumen ini menjelaskan apa yang dikerjakan, urutannya, berkas yang disentuh, da
 - **Fase 7, OpenCode:** selesai dan digabung ke `feat/redesign-clean` pada 30 Des 2026. **Codex** belum dikerjakan.
 - **Belum dirilis:** layanan live masih memakai `dist/` lama. Rilis: pastikan tidak ada tugas aktif, hentikan layanan, `bun run build`, lalu jalankan lagi.
 - **Hasil uji:** typecheck lulus; 44 suite unit lulus; 8 dari 9 suite browser lulus. `mcp-http` butir M8d sudah gagal sejak `main` (skema `suggest_handoff` tidak lagi memakai enum). Gate `suggest`, `report`, dan `task-report` lulus. Gate `project-recap` dan `project-register` lulus di semua butir tampilan; butir yang gagal membandingkan panenan server dengan isi data, dan kode itu tidak disentuh branch ini.
-- **Editor Markdown:** TipTap 3.35.3 (versi dikunci). 35 berkas memori, konteks, dan catatan yang ada saat itu semuanya lolos pengaman isi. Diuji di Chromium (28 butir, alur mengetik sampai simpan) dan di WebKitGTK sistem (muat, mengetik, menu `/`, nomor baris Raw).
+- **Editor Markdown:** TipTap 3.35.3 (versi dikunci). 35 berkas memori, konteks, dan catatan yang ada saat itu semuanya lolos pengaman isi. Diuji di Chromium (alur tempel sampai simpan ada di `check:refactor-ui`; pemeriksaan mengetik yang lebih lengkap dilakukan manual dan skripnya tidak disimpan di repo) dan di WebKitGTK sistem (muat, mengetik, menu `/`, nomor baris Raw).
 - **Cara uji tampilan:** gate `gate:*` bawaannya menembak layanan live (port 4320). Untuk menguji branch, jalankan server sandbox dari worktree di luar folder bertitik, lalu set `GATE_BASE`, `PORT`, dan `DATA_DIR`.
 
 ## Cakupan
@@ -111,7 +111,10 @@ Frame acuan: 01 sampai 11b di `Clean · Layar Tugas`.
 - `Cards.tsx`: kartu persetujuan dan pertanyaan tetap di blok mengambang `pendingDecisions`, hanya gayanya yang dirapikan. Label tombol tetap Izinkan, Izinkan & ingat, Tolak.
 - `TaskReport.tsx`, `ProjectReport.tsx`, `report/*`: laporan memakai lebar penuh seperti sebelum redesign (permintaan pemilik 30 Des 2026; semula di kolom baca).
 - `FindingBoard.tsx`: susunan dan perilakunya tidak diubah. Cukup pastikan warnanya memakai token baru.
-- `Diff.tsx`, `diff/*`, `LiveView.tsx`, `Attachments.tsx`, `AskPanel.tsx`, `CommandPalette.tsx`, `NewTaskChat.tsx`: tampilan ulang tanpa perubahan perilaku.
+- `Diff.tsx`, `diff/*`, `LiveView.tsx`, `Attachments.tsx`, `AskPanel.tsx`, `CommandPalette.tsx`, `NewTaskChat.tsx`: tampilan ulang. Branch yang sama juga menambah perilaku baru, yang perlu ikut ditinjau:
+  - Diff: komentar baris ke draf Kerja, pembanding branch dan commit, merge dan hapus worktree, kembali ke checkpoint.
+  - CommandPalette: pencarian isi (temuan, laporan, catatan, memori) ke server.
+  - NewTaskChat: impor PR, issue, dan tugas Promag, opsi worktree, dan alur tahapan dari playbook.
 
 Uji: logika format baru masuk `web/lib/` dengan ujinya (misalnya baris petunjuk dan pemakaian di composer). Suite yang sudah ada harus tetap lulus: `thread-items`, `thread-scroll`, `text-quote`, `escape-stop`, `approvals`, `finding-board`, `diff`, `clipboard`.
 

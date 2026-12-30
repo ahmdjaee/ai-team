@@ -3,14 +3,15 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
-import type { EngineInfo, RoleInfo, StoredEvent } from "../web/api.ts";
+import type { EngineInfo, RoleInfo, SettingsView, StoredEvent } from "../web/api.ts";
 import { ApprovalCard } from "../web/components/Cards.tsx";
 import { ComposerCard } from "../web/components/ChatComposer.tsx";
 import { EngineModelChip, UrlStrip } from "../web/components/composer/BotSelectors.tsx";
 import { renderItem } from "../web/components/thread/ThreadMessages.tsx";
 import { composerHint } from "../web/lib/composer.ts";
 import { engineIdsFor, modelChipLabel, modelOptions, parseModelChoice, shortModel } from "../web/lib/engine-options.ts";
-import { newTaskExamples } from "../web/lib/new-task.ts";
+import { botDefaultModel } from "../web/lib/engines.ts";
+import { findTrackerUrl, mergeImport, newTaskExamples } from "../web/lib/new-task.ts";
 import { formatClock, formatProcessLine, formatResultLine, groupTimes } from "../web/lib/thread-format.ts";
 import { threadItems, type ProcessSummary } from "../web/thread-items.ts";
 
@@ -139,6 +140,32 @@ expect("chip model bernama Mesin dan model", chip.includes('aria-label="Mesin da
 // ---------- contoh tugas baru ----------
 expect("contoh hanya untuk bot yang ada", newTaskExamples([{ id: "qa" }, { id: "devops" }]).map((item) => item.role), ["qa", "devops"]);
 expect("tanpa bot: tanpa contoh", newTaskExamples([]), []);
+
+// Model bawaan di pemilih: peran khusus tidak boleh memakai model reviewer
+{
+  const settings = {
+    claudeModels: { qa: "model-qa" },
+    geminiModels: {},
+    opencodeModels: { "tech-writer": "penyedia/model" },
+    defaults: { claudeModels: { qa: "env-qa", engineer: "env-engineer", reviewer: "env-reviewer" } },
+  } as unknown as SettingsView;
+  expect(
+    "model bawaan: Pengaturan, .env, lalu diserahkan ke server untuk peran khusus",
+    [botDefaultModel(settings, "qa", "claude"), botDefaultModel(settings, "engineer", "claude"), botDefaultModel(settings, "tech-writer", "claude") ?? "ikut server", botDefaultModel(settings, "tech-writer", "opencode")],
+    ["model-qa", "env-engineer", "ikut server", "penyedia/model"],
+  );
+}
+
+const prUrl = "https://github.com/acme/webapp/pull/77";
+expect("tautan PR dikenali di tengah kalimat", findTrackerUrl(`tolong cek (${prUrl}) dan sekitarnya`), prUrl);
+expect("tautan issue dengan jangkar", findTrackerUrl(`${prUrl.replace("pull", "issues")}#issuecomment-1 ya`), `${prUrl.replace("pull", "issues")}#issuecomment-1`);
+expect("tautan lain tidak ditawarkan", [findTrackerUrl("https://github.com/acme/webapp"), findTrackerUrl("lihat pull/77")], [undefined, undefined]);
+expect("impor ke draf kosong", mergeImport("  ", "PROMPT", prUrl), { text: "PROMPT", replaced: true });
+expect("draf yang hanya berisi tautan diganti", mergeImport(` ${prUrl}\n`, "PROMPT", prUrl), { text: "PROMPT", replaced: true });
+expect("tulisan pemilik dipertahankan di atas prompt", mergeImport(`Cek alur kupon dulu.\n${prUrl}\n`, "PROMPT", prUrl), {
+  text: `Cek alur kupon dulu.\n${prUrl}\n\nPROMPT`,
+  replaced: false,
+});
 
 // ---------- kartu persetujuan dan kotak chat ----------
 const approval = render(
