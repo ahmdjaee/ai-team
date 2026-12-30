@@ -5,7 +5,6 @@ import { fileName, formatFileSize, groupByFolder } from "../lib/attachments.ts";
 import { renderMarkdown } from "../markdown.ts";
 import { buttonClass } from "./Button.tsx";
 import { DownloadIcon } from "./report/ExportMenu.tsx";
-import { TabTools } from "./TabTools.tsx";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
@@ -14,7 +13,7 @@ function formatDate(iso: string): string {
 /** Berkas s.d. 512 KB di-parse sekali per isi, bukan setiap kali induknya render (mis. saat agen streaming). */
 const MarkdownDoc = memo(function MarkdownDoc({ text, taskId }: { text: string; taskId: string }) {
   const html = useMemo(() => renderMarkdown(text, taskId), [text, taskId]);
-  return <div className="markdown max-w-[720px] text-[15px]" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="markdown max-w-[720px] text-sm" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /** Lampiran tugas: berkas teks di folder tugas selain report.md dan gambar bukti. */
@@ -79,24 +78,11 @@ export const Attachments = memo(function Attachments({ taskId, docs }: { taskId:
 
   return (
     <div className="flex h-full min-h-0">
-      {selected && (
-        <TabTools>
-          <a
-            href={docRawUrl(taskId, selected)}
-            title={`Unduh ${fileName(selected)}`}
-            className={buttonClass({ variant: "ghost", size: "xs", className: "text-[13px]" })}
-          >
-            <DownloadIcon />
-            Unduh
-          </a>
-        </TabTools>
-      )}
-
       <aside aria-label="Daftar lampiran" className="w-80 shrink-0 overflow-y-auto border-r border-line p-2">
         {groupByFolder(docs).map((group) => (
           <div key={group.folder || "."} className="mb-3">
             {group.folder && (
-              <h3 title={group.folder} className="truncate px-2 pb-1.5 pt-2 text-xs font-medium text-faint">
+              <h3 title={group.folder} className="truncate px-2 pb-1.5 pt-2 text-[11px] font-medium text-faint">
                 {group.folder}
               </h3>
             )}
@@ -111,8 +97,8 @@ export const Attachments = memo(function Attachments({ taskId, docs }: { taskId:
                   selected === doc.path ? "bg-hover font-medium" : "hover:bg-hover/60"
                 }`}
               >
-                <span className="min-w-0 flex-1 truncate text-[13px]">{fileName(doc.path)}</span>
-                <span className="shrink-0 text-xs font-normal tabular-nums text-faint">{formatFileSize(doc.size)}</span>
+                <span className="min-w-0 flex-1 truncate text-xs">{fileName(doc.path)}</span>
+                <span className="shrink-0 text-[11px] font-normal tabular-nums text-faint">{formatFileSize(doc.size)}</span>
               </button>
             ))}
           </div>
@@ -121,13 +107,23 @@ export const Attachments = memo(function Attachments({ taskId, docs }: { taskId:
 
       <section aria-label="Pratinjau lampiran" className="min-w-0 flex-1 overflow-y-auto px-6 pb-8">
         <div className="flex min-h-14 items-center gap-3 py-3">
-          <h2 title={selected} className="min-w-0 truncate font-mono text-[13px] font-medium text-ink">
+          <h2 title={selected} className="min-w-0 truncate font-mono text-xs font-medium text-ink">
             {selected}
           </h2>
           {current && (
-            <span className="shrink-0 text-xs text-faint">
+            <span className="shrink-0 text-[11px] text-faint">
               {formatFileSize(current.size)} · {formatDate(current.mtime)}
             </span>
+          )}
+          {selected && (
+            <a
+              href={docRawUrl(taskId, selected)}
+              title={`Unduh ${fileName(selected)}`}
+              className={buttonClass({ variant: "secondary", size: "xs", className: "ml-auto shrink-0" })}
+            >
+              <DownloadIcon />
+              Unduh
+            </a>
           )}
         </div>
 

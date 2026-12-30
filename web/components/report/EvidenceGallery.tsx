@@ -53,7 +53,7 @@ function runLabel(run: EvidenceRun): string {
 export function EvidenceHeader({ title, view }: { title: string; view: EvidenceMode }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <h3 className="text-base font-semibold text-ink">{title}</h3>
+      <h3 className="text-xs font-semibold text-ink">{title}</h3>
       <div role="group" aria-label="Tampilan bukti" className="flex items-center gap-0.5 rounded-lg bg-sunken p-0.5">
         {EVIDENCE_VIEWS.map(({ value, label, icon }) => (
           <button

@@ -57,18 +57,18 @@ function PlaybookRow({ playbook, children }: { playbook: Playbook; children: Rea
       data-playbook-row={playbook.scope === "builtin" ? undefined : playbook.slug}
       className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"
     >
-      <span className="w-40 shrink-0 truncate font-mono text-[13px] text-ink" title={`/${playbook.slug}`}>
+      <span className="w-40 shrink-0 truncate font-mono text-xs text-ink" title={`/${playbook.slug}`}>
         /{playbook.slug}
       </span>
       <div className="min-w-40 flex-1">
-        <span className="block truncate text-sm text-ink">{playbook.title}</span>
+        <span className="block truncate text-xs text-ink">{playbook.title}</span>
         {about && (
-          <span className="mt-0.5 block truncate text-xs text-faint" title={about}>
+          <span className="mt-0.5 block truncate text-[11px] text-faint" title={about}>
             {about}
           </span>
         )}
       </div>
-      {chain && <span className="shrink-0 text-[13px] text-muted">{chain}</span>}
+      {chain && <span className="shrink-0 text-[10.5px] text-muted">{chain}</span>}
       <div className={ROW_ACTIONS}>{children}</div>
     </div>
   );
@@ -181,10 +181,10 @@ export function PlaybooksSection({
     <section data-playbooks-section={scope} className={scope === "project" ? "mt-8 border-t border-line pt-6" : undefined}>
       <div className="flex items-start justify-between gap-6">
         <div>
-          {/* Di Pengaturan judulnya sudah ada di baris tab. */}
+          {/* Di Pengaturan judulnya sudah ada di tabnya. */}
           {scope === "project" && <h3 className={`mb-1 ${SECTION_TITLE}`}>Playbook khusus project</h3>}
           <p className={LEAD}>
-            Ketik <span className="font-mono text-[13px]">/slug</span> di kotak chat untuk mengisi template prompt dan rantai operan antarbot.
+            Ketik <span className="font-mono text-xs">/slug</span> di kotak chat untuk mengisi template prompt dan rantai operan antarbot.
           </p>
         </div>
         {!editing && (
@@ -233,7 +233,7 @@ export function PlaybooksSection({
                   onChange={(value) => setEditing({ ...editing, role: value as RoleId | "" })}
                   ariaLabel="Bot awal playbook"
                   size="lg"
-                  className="w-full"
+                  className="w-full !text-[11px] !font-normal"
                   options={roleOptions}
                 />
               </div>
@@ -286,14 +286,14 @@ export function PlaybooksSection({
               </button>
             </div>
             {editing.pipeline.length === 0 ? (
-              <p className="mt-1 text-[13px] leading-5 text-faint">
+              <p className="mt-1 text-[11px] leading-5 text-faint">
                 Kosongkan untuk template satu tahap, atau tambahkan minimal 2 tahap (mis. Engineer → Reviewer → QA).
               </p>
             ) : (
               <div className="mt-2 space-y-2">
                 {editing.pipeline.map((step, idx) => (
                   <div key={idx} className="flex flex-wrap items-center gap-2">
-                    <span className="w-5 shrink-0 text-[13px] tabular-nums text-faint">{idx + 1}.</span>
+                    <span className="w-5 shrink-0 text-xs tabular-nums text-faint">{idx + 1}.</span>
                     <Select
                       value={step.role}
                       onChange={(value) => {
@@ -302,6 +302,7 @@ export function PlaybooksSection({
                       }}
                       ariaLabel={`Peran tahap ${idx + 1}`}
                       size="lg"
+                      className="!text-[11px] !font-normal"
                       options={stepRoleOptions}
                     />
                     <input
@@ -323,7 +324,7 @@ export function PlaybooksSection({
                             pipeline: editing.pipeline.filter((_, i) => i !== idx),
                           })
                         }
-                        className="grid h-7 w-7 place-items-center rounded-md text-xs text-faint hover:bg-hover hover:text-tag-red-ink"
+                        className="grid h-7 w-7 place-items-center rounded-md text-[11px] text-faint hover:bg-hover hover:text-tag-red-ink"
                       >
                         ✕
                       </button>
@@ -374,18 +375,18 @@ export function PlaybooksSection({
       )}
 
       {items && items.length === 0 && !editing && scope === "project" && (
-        <p className="mt-4 border-y border-line py-4 text-[13px] leading-5 text-muted">
+        <p className="mt-4 border-y border-line py-4 text-xs leading-5 text-muted">
           Belum ada playbook khusus project ini. Playbook bawaan &amp; global tetap tersedia lewat <span className="font-mono">/</span> di chat.
         </p>
       )}
 
       {builtins.length > 0 && (
         <>
-          <h3 className="mt-8 text-[13px] font-medium text-muted">Playbook bawaan</h3>
+          <h3 className="mt-8 text-xs font-medium text-muted">Playbook bawaan</h3>
           <div className={`mt-2.5 ${LINE_LIST}`}>
             {builtins.map((pb) => (
               <PlaybookRow key={pb.id} playbook={pb}>
-                <button type="button" onClick={() => startEdit(pb)} className={TEXT_BUTTON}>
+                <button type="button" onClick={() => startEdit(pb)} className={`${TEXT_BUTTON} !text-[11px]`}>
                   Sesuaikan
                 </button>
               </PlaybookRow>

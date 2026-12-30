@@ -8,7 +8,7 @@ Dokumen ini menjelaskan apa yang dikerjakan, urutannya, berkas yang disentuh, da
 ## Status (30 Des 2026)
 
 - **Selesai di `feat/redesign-clean`:** Fase 1–6 (token, sidebar, kepala halaman dan tab, layar tugas, halaman lain, Pengaturan tujuh tab, editor Markdown) dan Fase 8 (uji browser, gate, README, `docs/frontend-structure.md`).
-- **Belum dikerjakan di branch ini:** Fase 7 (mesin OpenCode dan Codex), yang punya branch sendiri.
+- **Fase 7, OpenCode:** selesai dan digabung ke `feat/redesign-clean` pada 30 Des 2026. **Codex** belum dikerjakan.
 - **Belum dirilis:** layanan live masih memakai `dist/` lama. Rilis: pastikan tidak ada tugas aktif, hentikan layanan, `bun run build`, lalu jalankan lagi.
 - **Hasil uji:** typecheck lulus; 44 suite unit lulus; 8 dari 9 suite browser lulus. `mcp-http` butir M8d sudah gagal sejak `main` (skema `suggest_handoff` tidak lagi memakai enum). Gate `suggest`, `report`, dan `task-report` lulus. Gate `project-recap` dan `project-register` lulus di semua butir tampilan; butir yang gagal membandingkan panenan server dengan isi data, dan kode itu tidak disentuh branch ini.
 - **Editor Markdown:** TipTap 3.35.3 (versi dikunci). 35 berkas memori, konteks, dan catatan yang ada saat itu semuanya lolos pengaman isi. Diuji di Chromium (28 butir, alur mengetik sampai simpan) dan di WebKitGTK sistem (muat, mengetik, menu `/`, nomor baris Raw).
@@ -20,18 +20,18 @@ Yang masuk branch ini:
 
 1. Token warna dan tipografi.
 2. Sidebar baru (rel ikon + panel project).
-3. Kepala halaman dua baris yang sama di semua halaman.
+3. Kepala halaman satu baris yang sama di semua halaman: judul di kiri, tab dan aksi di kanan. Semula dua baris; diubah atas permintaan pemilik 30 Des 2026.
 4. Tampilan ulang semua halaman dan tab.
 5. Editor Markdown dengan saklar Editor | Raw.
 
-Yang **tidak** masuk branch ini: mesin OpenCode dan Codex. Itu pekerjaan backend yang menyentuh pagar keamanan bot, jadi dikerjakan di branch sendiri (lihat Fase 7). Tampilannya sudah disiapkan di sini supaya tinggal disambung.
+Mesin OpenCode dikerjakan di `feat/engines-opencode-codex` karena menyentuh pagar keamanan bot, lalu digabung ke sini (lihat Fase 7). Mesin Codex **belum** masuk.
 
 ## Keputusan yang sudah diambil
 
 Semua ini hasil review desain pada 29 Des 2026.
 
 - **Sidebar memakai rel ikon.** Rel hanya untuk hal global: ciutkan, Project baru, cari, Kotak Masuk (ikon lonceng), Sedang berjalan, Memori global, lalu Analitik, Pengaturan, dan tema di dasar.
-- **Panel milik satu project.** Isinya tulisan AI TEAM, pemilih project, saring bot, tugas baru, riwayat, lalu Hub dan Memori project di dasar.
+- **Panel milik satu project.** Isinya tulisan AI TEAM ("AI" di dalam blok), pemilih project, saring bot, tugas baru, riwayat, lalu Hub dan Memori project di dasar.
 - **Pemilih project tetap Select**, tetapi tampil tanpa kotak seperti judul. Isinya hanya daftar project.
 - **Tugas baru memakai ikon tulis** tanpa latar, bukan tanda +. Posisinya di samping pemilih project. Saat sidebar terlipat, ikon ini pindah ke rel, tepat di bawah Project baru.
 - **Sidebar tetap bisa dilipat** dengan Ctrl+B. Yang dilipat hanya panel, rel 52 px tetap.
@@ -69,7 +69,7 @@ Empat hal ini perlu dijawab sebelum fasenya dimulai. Rekomendasi saya ada di tia
 Frame acuan: `Fondasi`.
 
 - `web/styles.css`: perbarui nilai netral mode terang sesuai koleksi variabel `Warna`. `--faint` menjadi `#696972` (terang) dan `#888892` (gelap) supaya lolos kontras AA. `--bubble-user` menjadi `#F3F3F5` / `#1C1C20`.
-- Ukuran teks dibatasi ke 11, 12, 13, 14, 15, 16, dan 24 px. Rapikan kelas ukuran ganjil (`text-[12.5px]` dan sejenisnya) selagi tiap halaman disentuh.
+- Ukuran teks memakai skala kecil seperti sebelum redesign: 10–11 px untuk keterangan, 12 px untuk teks kerangka, 13–14 px untuk penekanan dan judul halaman. Rencana awal (11–16 px) dibatalkan atas permintaan pemilik pada 30 Des 2026, "font keseluruhan lebih besar … kembalikan saja agar kecil". Teks kerangka berhenti di 14 px; pengecualiannya didaftar di `web/lib/type-scale.ts` dan dijaga `check:type-scale`. Ukurannya disamakan dengan mengukur teks yang sama di app lama dan di branch ini (26 halaman, palet, panel Tanya, dialog project); yang sengaja tidak sama: judul Kotak Masuk, Sedang Berjalan, dan Analitik (dulu 18 px, sekarang 14 px seperti halaman lain) dan tombol Simpan di baris alat editor (dulu 14 px, sekarang 12 px).
 - Komponen kecil baru: `web/components/Tooltip.tsx` (tanpa pustaka), dipakai rel dan semua tombol ikon.
 
 Uji baru: `scripts/check-tokens.ts`. Membaca `styles.css`, menghitung rasio kontras `ink`, `muted`, `faint` terhadap `page`, `panel`, `raised`, `hover`, `sunken`, serta tiap pasangan `tag-*`, untuk kedua tema. Gagal kalau di bawah 4,5.
@@ -80,10 +80,10 @@ Frame acuan: komponen `Sidebar`, halaman `Clean · Sidebar (Opsi A–C)` (Opsi C
 
 - Pecah `web/components/Sidebar.tsx` menjadi `SidebarRail.tsx` dan `SidebarPanel.tsx`. `Sidebar.tsx` tinggal menyusun keduanya dan mengurus lebar serta geser.
 - Rel selalu tampil. `RailButton` yang sudah ada dipakai ulang untuk keadaan terbuka maupun terlipat.
-- Panel: AI TEAM, `Select` project varian `muted`, `BotFilterSelect` sebagai tombol ikon, tombol tugas baru, `TaskList`, lalu pil Hub dan Memori project.
+- Panel: tulisan AI TEAM, `Select` project varian `muted`, `BotFilterSelect` sebagai tombol ikon, tombol tugas baru, `TaskList`, lalu pil Hub dan Memori project.
 - Memori project membuka `/projects/:id?tab=memory`. Saat "Semua project" dipilih, kedua pil mengikuti `targetHub` yang sudah ada.
 - `web/components/SidebarIcons.tsx`: tambah ikon tulis dan ikon kisi.
-- `web/components/TaskList.tsx`: baris dua tingkat dengan titik warna peran.
+- `web/components/TaskList.tsx`: baris kartu dua tingkat seperti sebelum redesign (judul, lalu nomor · kode bot berwarna · status · umur), memakai warna tema baru; titik penanda di kanan judul (butuh Anda, belum dibuka, sedang berjalan) tetap. Permintaan pemilik 30 Des 2026.
 - `web/lib/sidebar.ts`: lebar bawaan tetap 292, terlipat tetap 52. Tambah fungsi murni untuk isi rel, teks tooltip, dan tujuan pil project.
 - `web/App.tsx`: tidak ada perubahan perilaku Ctrl+B dan Ctrl+P.
 
@@ -93,9 +93,9 @@ Uji: perluas `scripts/check-sidebar.ts` untuk fungsi baru (isi rel saat terbuka 
 
 Frame acuan: `Header tugas`, `Tab tugas`, `Tab project`, dan kepala di frame 12 sampai 25.
 
-- Komponen baru `web/components/PageHeader.tsx` (judul kiri, aksi kanan) dan `web/components/TabBar.tsx` (tab garis bawah dengan `role="tablist"`, alat konteks di kanan).
+- Komponen baru `web/components/PageHeader.tsx` (satu baris: judul kiri, tab dan aksi kanan) dan `web/components/TabBar.tsx` (pil dengan `role="tablist"`).
 - Dipakai oleh `TaskDetail.tsx`, `ProjectPage.tsx`, `InboxPage.tsx`, `ActivePage.tsx`, `AnalyticsPage.tsx`, `Memory.tsx`, dan `Settings.tsx`.
-- Alat per tab pindah ke baris tab: Ringkasan | Temuan dan Ekspor di Laporan, Unified | Split di Diff, Ambil alih di Live, saklar Editor | Raw di Catatan.
+- Alat per tab ada di baris alat (`ToolRow`) di bawah kepala halaman, yang hilang kalau tab tidak punya alat: Ringkasan | Temuan dan Ekspor di Laporan, Unified | Split di Diff, Ambil alih di Live, saklar Editor | Raw di Catatan.
 - `Settings.tsx` dipecah menjadi tujuh tab lewat `?tab=`: Akun AI, Bot, Peran dan prompt, Guardrail, Playbook, Notifikasi, Penyimpanan.
 - `web/lib/task-header.ts` dan `web/lib/paths.ts` disesuaikan.
 

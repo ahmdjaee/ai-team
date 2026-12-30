@@ -56,7 +56,7 @@ export function ModeChip({
       title={`Mode: ${MODE_LABEL[mode]} — ${MODE_NOTE[mode]}`}
       disabled={disabled}
       listWidth={300}
-      className="h-8 px-2 text-muted hover:bg-hover hover:text-ink"
+      className="h-8 px-2 !text-xs text-muted hover:bg-hover hover:text-ink"
       trigger={
         <span className="truncate">{MODE_LABEL[mode]}</span>
       }

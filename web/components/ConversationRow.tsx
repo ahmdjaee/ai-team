@@ -27,16 +27,16 @@ export function ConversationRow({ task, projectName, isUnread, onOpen }: {
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-sm text-ink ${isUnread ? "font-semibold" : ""}`}>{task.title}</span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted">{inboxSnippet(task)}</span>
+        <span className={`block truncate text-[13px] text-ink ${isUnread ? "font-semibold" : ""}`}>{task.title}</span>
+        <span className="mt-0.5 block truncate text-xs text-muted">{inboxSnippet(task)}</span>
       </span>
       {waiting && (
-        <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE.waiting}`}>{STATUS_LABEL.waiting}</span>
+        <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE.waiting}`}>{STATUS_LABEL.waiting}</span>
       )}
-      <span className="max-w-[35%] shrink-0 truncate text-xs text-faint">
+      <span className="max-w-[35%] shrink-0 truncate text-[11px] text-faint">
         {task.id} · {roleShortOf(task.role)} · {projectName ?? task.projectId}
       </span>
-      <span className="w-16 shrink-0 text-right text-xs tabular-nums text-faint">
+      <span className="w-16 shrink-0 text-right text-[11px] tabular-nums text-faint">
         <RelativeTime value={task.updatedAt} />
       </span>
     </button>

@@ -46,7 +46,7 @@ export function NewProjectDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
-          <h3 id="new-project-title" className="text-base font-semibold text-ink">Project baru</h3>
+          <h3 id="new-project-title" className="text-sm font-semibold text-ink">Project baru</h3>
           <Tooltip label="Tutup">
             <button
               type="button"
@@ -59,7 +59,7 @@ export function NewProjectDialog({
             </button>
           </Tooltip>
         </div>
-        <p className="mt-1 text-[13px] leading-5 text-muted">
+        <p className="mt-1 text-xs leading-5 text-muted">
           Konteks, memori, URL target, dan folder workspace-nya dipakai bersama semua tugas di dalamnya.
         </p>
 
@@ -85,7 +85,7 @@ export function NewProjectDialog({
             onChange={(e) => setWorkspaceDir(e.target.value)}
             spellCheck={false}
             placeholder="kosong = pakai folder bawaan aplikasi"
-            className={FIELD_INPUT_MONO}
+            className={`${FIELD_INPUT_MONO} !text-[13px]`}
           />
           <span className={FIELD_HELP}>Folder yang dipegang Engineer dan DevOps.</span>
         </label>

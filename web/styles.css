@@ -295,7 +295,8 @@ body {
 .md-editor blockquote > p { @apply text-muted; }
 .md-editor pre { white-space: pre; }
 .md-editor a { @apply cursor-text; }
-.md-editor p.is-empty::before { content: attr(data-placeholder); @apply pointer-events-none float-left h-0 text-faint; }
+/* Petunjuk "Ketik / …" hanya di baris kosong terakhir, yang selalu ada (TrailingLine di RichEditor.tsx). */
+.md-editor > p.is-empty:last-child::before { content: attr(data-placeholder); @apply pointer-events-none float-left h-0 text-faint; }
 .md-editor ul[data-type="taskList"] { @apply list-none pl-0; }
 .md-editor ul[data-type="taskList"] > li { @apply flex items-start gap-2.5; }
 .md-editor ul[data-type="taskList"] > li > label { @apply mt-[4.5px] shrink-0 select-none; }

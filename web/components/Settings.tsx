@@ -86,11 +86,11 @@ function NotificationsSection({
           </Button>
         )}
       </div>
-      <p className="mt-1 text-[13px] leading-5 text-muted">
+      <p className="mt-1 text-xs leading-5 text-muted">
         Jumlah tugas yang menunggu keputusan Anda selalu tampil di judul tab, mis. “(2) AI Team”.
       </p>
       {permission === "insecure" && (
-        <p className="mt-2 text-[13px] leading-5 text-muted">
+        <p className="mt-2 text-xs leading-5 text-muted">
           Browser memblokir notifikasi di <span className="font-mono">{location.host}</span> karena alamat ini bukan HTTPS
           atau localhost. Buka AI Team lewat{" "}
           {secureAddresses().map((address, index) => (
@@ -105,7 +105,7 @@ function NotificationsSection({
         </p>
       )}
       {permission === "denied" && (
-        <p className="mt-2 text-[13px] leading-5 text-muted">
+        <p className="mt-2 text-xs leading-5 text-muted">
           Izin notifikasi untuk situs ini pernah ditolak, dan browser tidak akan bertanya lagi. Klik ikon di kiri address
           bar, ubah Notifikasi menjadi Izinkan, lalu muat ulang halaman.
         </p>
@@ -117,8 +117,8 @@ function NotificationsSection({
           return (
             <div key={key} className="flex items-center justify-between gap-6 py-3.5">
               <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                <span className="block text-sm font-medium text-ink">{label}</span>
-                <span className="mt-0.5 block text-[13px] leading-5 text-muted">{description}</span>
+                <span className="block text-[13px] font-medium text-ink">{label}</span>
+                <span className="mt-0.5 block text-xs leading-5 text-muted">{description}</span>
               </label>
               <div className="flex shrink-0 items-center gap-6">
                 {key === "sound" && (
@@ -220,12 +220,17 @@ export function Settings({
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Pengaturan" actions={note && <span className="text-xs text-faint">{note}</span>} />
-      <TabBar
-        ariaLabel="Bagian pengaturan"
-        tabs={SETTINGS_TABS}
-        value={tab}
-        onChange={(next) => setSearch(withSettingsTab(search, next), { replace: true })}
+      <PageHeader
+        title="Pengaturan"
+        meta={note && <span className="hidden @4xl:inline">{note}</span>}
+        tabs={
+          <TabBar
+            ariaLabel="Bagian pengaturan"
+            tabs={SETTINGS_TABS}
+            value={tab}
+            onChange={(next) => setSearch(withSettingsTab(search, next), { replace: true })}
+          />
+        }
       />
       {SETTINGS_TABS.filter(({ id }) => opened.current.has(id)).map(({ id, label }) => (
         <div

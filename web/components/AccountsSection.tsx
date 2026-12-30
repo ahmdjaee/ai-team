@@ -33,8 +33,8 @@ const GATEWAY_BADGE: Record<NonNullable<AccountView["gateway"]>["state"], { text
 };
 
 const ACTIVE_BADGE = `${TAG} bg-tag-blue text-tag-blue-ink`;
-const ACCOUNT_NAME = "text-[15px] font-semibold leading-[22px] text-ink";
-const DETAIL = "mt-1 text-[13px] leading-5 text-muted";
+const ACCOUNT_NAME = "text-sm font-semibold leading-[22px] text-ink";
+const DETAIL = "mt-1 text-xs leading-5 text-muted";
 
 /** Tugas Claude yang prosesnya mungkin masih hidup: mereka tetap memakai akun lama sampai prosesnya dimulai ulang. */
 function liveClaudeTasks(tasks: TaskListItem[]): number {
@@ -168,7 +168,7 @@ function AccountRow({
                   .filter(Boolean)
                   .join(" · ")}
           </p>
-          {account.reason && account.state !== "ok" && <p className="mt-1 text-[13px] leading-5 text-tag-yellow-ink">{account.reason}</p>}
+          {account.reason && account.state !== "ok" && <p className="mt-1 text-xs leading-5 text-tag-yellow-ink">{account.reason}</p>}
           {account.reason && account.state === "ok" && <p className={DETAIL}>{account.reason}</p>}
         </div>
         <div className={ROW_ACTIONS}>
@@ -285,7 +285,7 @@ function GatewayRow({ account, tasks, onEdit }: { account: AccountView; tasks: T
                   .filter(Boolean)
                   .join(" · ")}
           </p>
-          {gateway?.reason && <p className="mt-1 text-[13px] leading-5 text-tag-yellow-ink">{gateway.reason}</p>}
+          {gateway?.reason && <p className="mt-1 text-xs leading-5 text-tag-yellow-ink">{gateway.reason}</p>}
         </div>
         <div className={ROW_ACTIONS}>
           {!gateway ? (
@@ -376,13 +376,13 @@ export function AccountsSection({ tasks }: { tasks: TaskListItem[] }) {
   return (
     <section>
       <p className={LEAD}>
-        Login milik app ini, terpisah dari <code className="font-mono text-[13px]">claude</code>,{" "}
-        <code className="font-mono text-[13px]">agy</code>, dan <code className="font-mono text-[13px]">opencode</code> di terminal. Bot hanya bisa memakai mesin yang akunnya ada di sini. Jangan bagikan
+        Login milik app ini, terpisah dari <code className="font-mono text-xs">claude</code>,{" "}
+        <code className="font-mono text-xs">agy</code>, dan <code className="font-mono text-xs">opencode</code> di terminal. Bot hanya bisa memakai mesin yang akunnya ada di sini. Jangan bagikan
         app dengan login Anda.
       </p>
       <div className={`mt-4 ${LINE_LIST}`}>
         {!accounts ? (
-          <p className="py-4 text-[13px] text-faint">Memuat akun…</p>
+          <p className="py-4 text-xs text-faint">Memuat akun…</p>
         ) : (
           accounts.map((account) => (
             <Fragment key={account.provider}>

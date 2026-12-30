@@ -23,16 +23,16 @@ export function Memory() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Memori" />
-      {/* Halaman ini tanpa tab, jadi baris 40 px di bawah judul memuat keterangan dan alat editor. */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-line pl-6 pr-4">
-        <p className="min-w-0 truncate text-[13px] text-muted">Dibaca semua bot di semua project</p>
-        <div ref={setTools} className="flex shrink-0 items-center gap-2" />
-      </div>
+      {/* Halaman ini tanpa tab, jadi alat editor muat sebaris dengan judul. */}
+      <PageHeader
+        title="Memori"
+        meta={<span className="hidden @2xl:inline">Dibaca semua bot di semua project</span>}
+        actions={<div ref={setTools} className="flex items-center gap-2" />}
+      />
       <TabToolsProvider target={tools}>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           {text === undefined ? (
-            <p className="text-[13px] text-faint">Memuat memori…</p>
+            <p className="text-xs text-faint">Memuat memori…</p>
           ) : (
             <MarkdownEditor
               ariaLabel="Memori global"

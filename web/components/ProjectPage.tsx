@@ -28,7 +28,7 @@ import { RelativeTime } from "./RelativeTime.tsx";
 import { Select } from "./Select.tsx";
 import { Switch } from "./Switch.tsx";
 import { TabBar } from "./TabBar.tsx";
-import { TabTools, TabToolsProvider } from "./TabTools.tsx";
+import { TabTools, TabToolsProvider, ToolRow } from "./TabTools.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
 function PlusIcon() {
@@ -116,7 +116,7 @@ function Settings({
               onChange={(e) => setWorkspaceDir(e.target.value)}
               placeholder={`kosong = ${project.workspaceDir}`}
               spellCheck={false}
-              className={FIELD_INPUT_MONO}
+              className={`${FIELD_INPUT_MONO} !text-[13px]`}
             />
             <span className={FIELD_HELP}>
               Dipegang Engineer &amp; DevOps. Yang berlaku sekarang:{" "}
@@ -129,7 +129,7 @@ function Settings({
         <div className={`mt-5 ${SWITCH_ROW}`}>
           <label htmlFor="project-use-worktree" className="min-w-0 flex-1 cursor-pointer">
             <span className={FIELD_LABEL}>Bawaan Git Worktree untuk Engineer &amp; DevOps</span>
-            <span className="mt-0.5 block text-xs text-faint">
+            <span className="mt-0.5 block text-[11px] text-faint">
               Tiap tugas kode baru mendapat branch dan folder sendiri, jadi bisa berjalan paralel tanpa mengubah working
               tree utama.
             </span>
@@ -143,7 +143,7 @@ function Settings({
           <Button onClick={() => void save()} disabled={saving || !dirty}>
             {saving ? "Menyimpan…" : "Simpan setelan"}
           </Button>
-          <div className="ml-auto flex items-center gap-4 text-[13px] font-medium">
+          <div className="ml-auto flex items-center gap-4 text-xs font-medium">
             {project.taskCount === 0 && projects.length > 1 && (
               <button type="button" onClick={() => void remove()} className="text-muted hover:text-tag-red-ink">
                 Hapus project
@@ -152,7 +152,7 @@ function Settings({
             <button
               type="button"
               onClick={() => void api.patchProject(project.id, { archived: !project.archived }).then(onChanged)}
-              className={project.archived ? "text-muted hover:text-ink" : "text-tag-red-ink hover:underline"}
+              className={`text-sm ${project.archived ? "text-muted hover:text-ink" : "text-tag-red-ink hover:underline"}`}
             >
               {project.archived ? "Keluarkan dari arsip" : "Arsipkan project"}
             </button>
@@ -173,7 +173,7 @@ function Settings({
   );
 }
 
-const TH = "px-3 py-2.5 text-xs font-medium text-muted first:pl-0 last:pr-0";
+const TH = "px-3 py-2.5 text-[11px] font-medium text-muted first:pl-0 last:pr-0";
 const TD = "px-3 py-3 first:pl-0 last:pr-0";
 const FILTER = "h-7 px-2.5 font-medium text-muted hover:bg-hover hover:text-ink";
 
@@ -201,29 +201,32 @@ function Tasks({
   return (
     <>
       <TabTools>
-        <Select
-          variant="chip"
-          className={FILTER}
-          ariaLabel="Saring tugas project menurut status"
-          value={filter.status}
-          onChange={(value) => onFilter(TASK_FILTER_KEYS.status, value)}
-          options={options.status}
-        />
-        <Select
-          variant="chip"
-          className={FILTER}
-          ariaLabel="Saring tugas project menurut bot"
-          value={filter.role}
-          onChange={(value) => onFilter(TASK_FILTER_KEYS.role, value)}
-          options={options.role}
-        />
+        {/* Digeser sebesar jarak dalam chip, supaya teksnya rata dengan judul. */}
+        <div className="-ml-2.5 flex items-center gap-1">
+          <Select
+            variant="chip"
+            className={FILTER}
+            ariaLabel="Saring tugas project menurut status"
+            value={filter.status}
+            onChange={(value) => onFilter(TASK_FILTER_KEYS.status, value)}
+            options={options.status}
+          />
+          <Select
+            variant="chip"
+            className={FILTER}
+            ariaLabel="Saring tugas project menurut bot"
+            value={filter.role}
+            onChange={(value) => onFilter(TASK_FILTER_KEYS.role, value)}
+            options={options.role}
+          />
+        </div>
       </TabTools>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-muted">Tidak ada tugas di saringan ini.</p>
+        <p className="text-[13px] text-muted">Tidak ada tugas di saringan ini.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] table-fixed text-left text-[13px]">
+          <table className="w-full min-w-[680px] table-fixed text-left text-xs">
             <thead>
               <tr className="border-b border-line">
                 <th scope="col" className={`${TH} w-20`}>ID</th>
@@ -242,7 +245,7 @@ function Tasks({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} data-project-task={row.id} className="border-b border-line hover:bg-hover/40">
-                  <td className={`${TD} font-mono text-xs text-muted`}>{row.id}</td>
+                  <td className={`${TD} font-mono text-[11px] text-muted`}>{row.id}</td>
                   <td className={TD}>
                     <Link
                       to={taskPath(row.id, undefined, search)}
@@ -253,20 +256,20 @@ function Tasks({
                     </Link>
                   </td>
                   <td className={TD}>
-                    <span className="flex min-w-0 items-center gap-2 text-muted">
+                    <span className="flex min-w-0 items-center gap-2 text-[11px] text-muted">
                       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full bg-current ${roleToneOf(row.role).ink}`} />
                       <span className="truncate">{row.roleLabel}</span>
                     </span>
                   </td>
                   <td className={TD}>
-                    <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[row.status]}`}>
+                    <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[row.status]}`}>
                       {STATUS_LABEL[row.status]}
                     </span>
                   </td>
                   <td title={row.costTitle} className={`${TD} text-right tabular-nums text-muted`}>{row.cost}</td>
                   <td
                     title={new Date(row.updatedAt).toLocaleString("id-ID")}
-                    className={`${TD} whitespace-nowrap text-right text-xs text-faint`}
+                    className={`${TD} whitespace-nowrap text-right text-[11px] text-faint`}
                   >
                     <RelativeTime value={row.updatedAt} />
                   </td>
@@ -276,7 +279,7 @@ function Tasks({
                         <Select
                           variant="chip"
                           trigger={<span aria-hidden="true">•••</span>}
-                          className="h-6 w-7 justify-center rounded-md text-[11px] text-faint hover:bg-hover hover:text-ink [&>svg]:hidden"
+                          className="h-6 w-7 justify-center rounded-md text-[10.5px] text-faint hover:bg-hover hover:text-ink [&>svg]:hidden"
                           value=""
                           onChange={(value) => void api.moveTask(row.id, value).then(onChanged)}
                           ariaLabel={`Pindahkan ${row.id} ke project lain`}
@@ -413,16 +416,24 @@ export function ProjectPage({
         }
         meta={
           <>
-            {project.archived && <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-muted">arsip</span>}
-            <span title={project.workspaceDir} className="hidden max-w-80 truncate font-mono lg:block">
+            {project.archived && <span className="rounded-md bg-hover px-1.5 py-0.5 text-[10.5px] font-medium text-muted">arsip</span>}
+            <span title={project.workspaceDir} className="hidden max-w-48 truncate font-mono @5xl:block">
               {project.workspaceDir}
             </span>
           </>
         }
+        tabs={
+          <TabBar
+            ariaLabel="Tampilan project"
+            tabs={projectTabs({ tasks: project.taskCount, reports: reportCount })}
+            value={tab}
+            onChange={setTab}
+          />
+        }
         actions={
           <>
             {(text.waiting || text.cost) && (
-              <div data-project-meta title={text.title} className="mr-1 hidden items-center gap-3 text-xs text-faint sm:flex">
+              <div data-project-meta title={text.title} className="mr-1 hidden items-center gap-3 text-[11px] text-faint @4xl:flex">
                 {text.waiting && (
                   <span className="flex items-center gap-1.5 text-tag-yellow-ink">
                     <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -441,15 +452,10 @@ export function ProjectPage({
       />
 
       <TabToolsProvider target={tools}>
-        <TabBar
-          ariaLabel="Tampilan project"
-          tabs={projectTabs({ tasks: project.taskCount, reports: reportCount })}
-          value={tab}
-          onChange={setTab}
-          right={<div ref={setTools} className="flex items-center gap-2" />}
-        />
+        <ToolRow slot={setTools} />
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        {/* Baris alat sudah memberi jarak, jadi isi di bawahnya cukup 12 px. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 peer-[:not(:empty)]:pt-3">
           {tab === "context" && (
             <MarkdownEditor
               key="context"

@@ -25,7 +25,7 @@ function ProjectPill({
       to={to}
       aria-label={ariaLabel}
       aria-current={active ? "page" : undefined}
-      className={`flex h-8 min-w-0 items-center justify-center gap-2 rounded-lg px-2.5 text-xs font-medium text-ink transition-colors ${
+      className={`flex h-8 min-w-0 items-center justify-center gap-2 rounded-lg px-2.5 text-[11.5px] font-medium text-ink transition-colors ${
         active ? "bg-line-strong" : "bg-hover hover:bg-line-strong/70"
       } ${className}`}
     >
@@ -71,8 +71,12 @@ export function SidebarPanel({
 
   return (
     <div data-sidebar-panel className="flex h-full min-w-0 flex-1 flex-col border-r border-line">
-      <div data-sidebar-topbar className="flex h-14 shrink-0 items-center px-4.5">
-        <h1 className="truncate text-[13px] font-semibold tracking-wide text-ink">AI TEAM</h1>
+      {/* Tinggi dan garisnya sama dengan kepala halaman, supaya keduanya menyambung jadi satu garis. */}
+      <div data-sidebar-topbar className="flex h-14 shrink-0 items-center border-b border-line px-4.5">
+        <h1 aria-label="AI TEAM" className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-wide text-ink">
+          <span className="grid h-5 place-items-center rounded-[5px] bg-ink px-1.5 text-[11px] font-bold text-page">AI</span>
+          TEAM
+        </h1>
       </div>
 
       <div className="flex h-10 shrink-0 items-center px-2.5">

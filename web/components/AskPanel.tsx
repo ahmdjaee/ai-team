@@ -76,7 +76,7 @@ function AnswerMeta({ message }: { message: AskMessage }) {
   ].filter(Boolean);
   if (parts.length === 0) return null;
   return (
-    <p className="mt-1.5 text-xs text-faint" title={message.model}>
+    <p className="mt-1.5 text-[10px] text-faint" title={message.model}>
       {parts.join(" · ")}
     </p>
   );
@@ -383,10 +383,10 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         }`}
       />
       <div className={`flex h-14 shrink-0 items-center gap-2 pl-5 pr-4 ${dragging ? "select-none" : ""}`}>
-        <h3 className="text-[15px] font-semibold text-ink">Tanya</h3>
+        <h3 className="text-sm font-semibold text-ink">Tanya</h3>
         <span
           title="Percakapan ini hilang saat server dimulai ulang"
-          className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-muted"
+          className="rounded-md bg-hover px-2 py-0.5 text-[11px] font-medium text-muted"
         >
           Tidak disimpan
         </span>
@@ -421,7 +421,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div ref={content} className="space-y-4 px-5 pb-4 pt-1">
-          <p className="text-xs leading-5 text-muted">
+          <p className="text-[11px] leading-5 text-muted">
             Tanya apa saja soal tugas ini. Jawabannya tidak masuk percakapan utama, tidak dibaca bot yang sedang bekerja,
             dan hilang saat server dimulai ulang.
           </p>
@@ -440,7 +440,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                         setText(starter);
                         input.current?.focus();
                       }}
-                      className="rounded-full border border-line-strong px-3 py-1.5 text-left text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
+                      className="rounded-full border border-line-strong px-3 py-1.5 text-left text-xs text-muted transition-colors hover:bg-hover hover:text-ink"
                     >
                       {starter}
                     </button>
@@ -452,7 +452,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
           {messages.map((message, index) =>
             message.role === "user" ? (
               <div key={`${message.ts}-${index}`} className="flex justify-end">
-                <div className="max-w-[90%] break-words whitespace-pre-wrap rounded-xl border border-bubble-user-border bg-bubble-user px-3 py-2 text-sm leading-relaxed text-ink">
+                <div className="max-w-[90%] break-words whitespace-pre-wrap rounded-xl border border-bubble-user-border bg-bubble-user px-3 py-2 text-[13.5px] leading-relaxed text-ink">
                   {message.text}
                 </div>
               </div>
@@ -488,7 +488,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
       <div className="px-4 pb-3 pt-2">
         <div
           data-ask-composer
-          className={`rounded-xl border border-line-strong bg-raised transition-colors focus-within:border-faint ${
+          className={`rounded-xl border border-line bg-raised transition-colors focus-within:border-line-strong ${
             noEngine ? "opacity-80" : ""
           }`}
         >

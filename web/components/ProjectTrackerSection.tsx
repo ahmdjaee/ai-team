@@ -180,7 +180,7 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
           <div className={SWITCH_ROW}>
             <label htmlFor="tracker-gh-enabled" className="min-w-0 flex-1 cursor-pointer">
               <span className={FIELD_LABEL}>GitHub Issues &amp; Pull Requests</span>
-              <span className="mt-0.5 block text-xs text-faint">
+              <span className="mt-0.5 block text-[11px] text-faint">
                 Bisa memakai <code className="font-mono">gh</code> CLI lokal atau Personal Access Token.
               </span>
             </label>
@@ -189,13 +189,13 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-ink">
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-ink">
                 <span>Repositori (owner/repo)</span>
                 {detectedRepo && detectedRepo !== ghRepo && (
                   <button
                     type="button"
                     onClick={() => setGhRepo(detectedRepo)}
-                    className="truncate text-xs font-normal text-accent-ink hover:underline"
+                    className="truncate text-[11px] font-normal text-accent-ink hover:underline"
                   >
                     Pakai {detectedRepo}
                   </button>
@@ -231,7 +231,7 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
               value={ghLabels}
               onChange={(e) => setGhLabels(e.target.value)}
               placeholder="ai-team, qa"
-              className={FIELD_INPUT}
+              className={`${FIELD_INPUT} !text-xs`}
             />
           </label>
 
@@ -244,10 +244,10 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" disabled={ghBusy} onClick={() => void saveGitHub()}>
+            <Button size="sm" type="button" disabled={ghBusy} onClick={() => void saveGitHub()}>
               {ghBusy ? "Menyimpan…" : "Simpan GitHub"}
             </Button>
-            <Button type="button" variant="secondary" disabled={ghBusy || !ghRepo.trim()} onClick={() => void testGitHub()}>
+            <Button size="sm" type="button" variant="secondary" disabled={ghBusy || !ghRepo.trim()} onClick={() => void testGitHub()}>
               Tes koneksi
             </Button>
           </div>
@@ -258,7 +258,7 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
           <div className={SWITCH_ROW}>
             <label htmlFor="tracker-pm-enabled" className="min-w-0 flex-1 cursor-pointer">
               <span className={FIELD_LABEL}>Promag (MCP Streamable HTTP)</span>
-              <span className="mt-0.5 block text-xs text-faint">
+              <span className="mt-0.5 block text-[11px] text-faint">
                 Kirim temuan sebagai task Promag atau impor task key (mis. <code className="font-mono">WEB-103</code>).
               </span>
             </label>
@@ -305,7 +305,7 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                     }}
                     ariaLabel="Project tujuan Promag"
                     size="lg"
-                    className="w-full"
+                    className="w-full !text-[11px] !font-normal"
                     options={pmProjects.map((p) => ({
                       value: p.id,
                       label: p.key ? `${p.key} · ${p.name}` : p.name,
@@ -331,7 +331,7 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
                   onChange={(val) => setPmDefaultStatus(val as "backlog" | "todo" | "progress")}
                   ariaLabel="Status awal Promag"
                   size="lg"
-                  className="w-full"
+                  className="w-full !text-[11px] !font-normal"
                   options={PROMAG_STATUS_OPTIONS}
                 />
               </div>
@@ -347,10 +347,10 @@ export function ProjectTrackerSection({ projectId }: { projectId: string }) {
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" disabled={pmBusy} onClick={() => void savePromag()}>
+            <Button size="sm" type="button" disabled={pmBusy} onClick={() => void savePromag()}>
               {pmBusy ? "Menyimpan…" : "Simpan Promag"}
             </Button>
-            <Button type="button" variant="secondary" disabled={pmBusy || !pmUrl.trim()} onClick={() => void testPromag()}>
+            <Button size="sm" type="button" variant="secondary" disabled={pmBusy || !pmUrl.trim()} onClick={() => void testPromag()}>
               Tes &amp; muat project
             </Button>
           </div>

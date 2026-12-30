@@ -386,7 +386,7 @@ export function CommandPalette({
               }
             }}
             placeholder="Cari tugas, temuan F-nnn, isi laporan, catatan, atau memori…"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-faint"
           />
           {activeProjectName && (
             <button
@@ -402,18 +402,18 @@ export function CommandPalette({
               {onlyActiveProject ? activeProjectName : "Semua project"}
             </button>
           )}
-          <kbd className="shrink-0 font-sans text-[11px] text-faint">Esc</kbd>
+          <kbd className="shrink-0 font-sans text-[10px] text-faint">Esc</kbd>
         </div>
 
         <div className="max-h-[440px] overflow-y-auto p-2">
           {rows.length === 0 && !searching && (
-            <p className="px-3 py-8 text-center text-[13px] text-faint">
+            <p className="px-3 py-8 text-center text-xs text-faint">
               Tidak ada tugas, temuan, dokumen, atau perintah yang cocok.
             </p>
           )}
           {grouped.map((section) => (
             <div key={section.group} className="mb-1.5 last:mb-0">
-              <div className="px-2 pb-1.5 pt-2 text-xs font-medium text-faint">{section.label}</div>
+              <div className="px-2 pb-1.5 pt-2 text-[11px] font-medium text-faint">{section.label}</div>
               {section.items.map(({ row, index }) => {
                 const selected = index === activeIndex;
                 return (
@@ -425,17 +425,17 @@ export function CommandPalette({
                     type="button"
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={row.onSelect}
-                    className={`block w-full rounded-lg px-2.5 py-2.5 text-left text-sm text-ink ${selected ? "bg-hover" : ""}`}
+                    className={`block w-full rounded-lg px-2.5 py-2.5 text-left text-xs text-ink ${selected ? "bg-hover" : ""}`}
                   >
                     <span className="flex items-center gap-2.5">
-                      {row.code && <span className="shrink-0 font-mono text-xs text-faint">{row.code}</span>}
+                      {row.code && <span className="shrink-0 font-mono text-[11px] text-faint">{row.code}</span>}
                       <span className={`min-w-0 flex-1 truncate ${selected ? "font-medium" : ""}`}>{row.title}</span>
                       {row.badge && (
-                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${BADGE_CLASS[row.badge.tone]}`}>
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${BADGE_CLASS[row.badge.tone]}`}>
                           {row.badge.text}
                         </span>
                       )}
-                      {row.meta && <span className="max-w-48 shrink-0 truncate text-xs text-faint">{row.meta}</span>}
+                      {row.meta && <span className="max-w-48 shrink-0 truncate text-[10.5px] text-faint">{row.meta}</span>}
                       {selected && (
                         <span aria-hidden="true" className="shrink-0 text-[11px] text-faint">
                           Enter
@@ -443,7 +443,7 @@ export function CommandPalette({
                       )}
                     </span>
                     {row.snippet && (
-                      <span className="mt-0.5 block truncate text-xs text-faint">
+                      <span className="mt-0.5 block truncate text-[11px] text-faint">
                         <HighlightedSnippet text={row.snippet} query={query} />
                       </span>
                     )}
@@ -454,7 +454,7 @@ export function CommandPalette({
           ))}
         </div>
 
-        <div className="flex h-9 items-center gap-3 border-t border-line bg-panel px-4 text-xs text-faint">
+        <div className="flex h-9 items-center gap-3 border-t border-line bg-panel px-4 text-[10.5px] text-faint">
           <span>Panah untuk memilih · Enter untuk membuka · Esc untuk menutup</span>
           {searching && <span className="ml-auto text-muted">Mencari di laporan, temuan &amp; memori…</span>}
         </div>

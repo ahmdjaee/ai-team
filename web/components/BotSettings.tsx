@@ -49,14 +49,14 @@ function NameCell({
     <div className="col-span-2 flex min-w-0 items-center gap-2.5 @4xl:col-span-1">
       <span
         aria-hidden="true"
-        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${tone.surface} ${tone.ink}`}
+        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[10.5px] font-semibold ${tone.surface} ${tone.ink}`}
       >
         {code}
       </span>
       <div className="min-w-0">
         <span className="flex items-center gap-1.5 text-sm font-medium text-ink" title={title}>
           <span className="truncate">{name}</span>
-          {badge && <span className="shrink-0 rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-muted">{badge}</span>}
+          {badge && <span className="shrink-0 rounded-md bg-hover px-1.5 py-0.5 text-[10.5px] font-medium text-muted">{badge}</span>}
         </span>
         {children}
       </div>
@@ -68,7 +68,7 @@ function NameCell({
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <span className="mb-1 block text-xs text-faint @4xl:hidden">{label}</span>
+      <span className="mb-1 block text-[10px] text-faint @4xl:hidden">{label}</span>
       {children}
     </div>
   );
@@ -203,13 +203,13 @@ function HelperRow({
     <div className={`grid ${ROW} py-3`}>
       <NameCell code={code} tone={TONE_CLASSES.gray} name={label}>
         {blocked ? (
-          <span className="block text-xs text-tag-yellow-ink" title={engineInfo?.reason}>
+          <span className="block text-[11px] text-tag-yellow-ink" title={engineInfo?.reason}>
             {fallback
               ? `Akun ${ENGINE_SHORT[engine]} belum siap — sementara memakai ${ENGINE_SHORT[fallback.id]}`
               : `Akun ${ENGINE_SHORT[engine]} belum siap`}
           </span>
         ) : (
-          <span className="block text-xs text-faint">{blurb}</span>
+          <span className="block text-[11px] text-faint">{blurb}</span>
         )}
       </NameCell>
       <Cell label="Mesin">
@@ -272,11 +272,11 @@ export function BotSettings({
     <section className="@container">
       <p className={LEAD}>
         Bawaan untuk tugas dan operan baru; bisa diganti per pesan lewat pilihan bot dan mesin di kotak chat tugas. Model dan penalaran yang
-        dikosongkan memakai nilai <code className="font-mono text-[13px]">.env</code>.
+        dikosongkan memakai nilai <code className="font-mono text-xs">.env</code>.
       </p>
 
       <div className="mt-4 divide-y divide-line border-b border-line">
-        <div className={`hidden ${ROW} pb-2.5 text-[13px] text-muted @4xl:grid`}>
+        <div className={`hidden ${ROW} pb-2.5 text-[10px] text-muted @4xl:grid`}>
           <span>Bot</span>
           <span>Mesin</span>
           <span>Model</span>
@@ -302,7 +302,7 @@ export function BotSettings({
                 badge={role.custom ? "kustom" : undefined}
               >
                 {blocked && (
-                  <span className="block text-xs text-tag-yellow-ink" title={engineInfo?.reason}>
+                  <span className="block text-[11px] text-tag-yellow-ink" title={engineInfo?.reason}>
                     Akun {ENGINE_SHORT[engine]} belum siap
                   </span>
                 )}
@@ -397,11 +397,11 @@ export function BotSettings({
           saving={saving}
           save={save}
           onPickEngine={(id) => save({ askEngine: id })}
-          mode={<span className="text-[13px] text-muted">Hanya baca</span>}
+          mode={<span className="text-xs text-muted">Hanya baca</span>}
         />
       </div>
 
-      <p className="mt-4 max-w-[720px] text-[13px] leading-5 text-faint">
+      <p className="mt-4 max-w-[720px] text-xs leading-5 text-faint">
         Panel Tanya hanya membaca; mesin dan modelnya bisa diganti di panel untuk tiap pertanyaan. Di mode{" "}
         <strong className="font-medium text-muted">Auto</strong>, empat kategori ini tetap memunculkan kartu persetujuan: service &amp;
         container, data &amp; database, kredensial/firewall/akses, hapus berkas &amp; paket. Perintah katastrofik tetap ditolak

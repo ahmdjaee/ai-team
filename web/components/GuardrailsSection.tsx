@@ -29,10 +29,10 @@ function NumberRow({
   return (
     <div className="flex items-center justify-between gap-6 py-4">
       <div className="min-w-0 flex-1">
-        <label htmlFor={id} className="block text-sm font-medium text-ink">
+        <label htmlFor={id} className="block text-[13px] font-medium text-ink">
           {label}
         </label>
-        <p id={`${id}-hint`} className="mt-0.5 text-[13px] leading-5 text-muted">
+        <p id={`${id}-hint`} className="mt-0.5 text-xs leading-5 text-muted">
           {hint}
         </p>
       </div>
@@ -46,9 +46,9 @@ function NumberRow({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-describedby={`${id}-hint ${id}-unit`}
-          className="w-full min-w-0 flex-1 bg-transparent text-sm tabular-nums text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="w-full min-w-0 flex-1 bg-transparent text-xs tabular-nums text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
-        <span id={`${id}-unit`} className="shrink-0 text-xs text-faint">
+        <span id={`${id}-unit`} className="shrink-0 text-[11px] text-faint">
           {unit}
         </span>
       </div>
@@ -144,7 +144,7 @@ export function GuardrailsSection({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[13px] text-faint">
+          <span className="text-[11px] text-faint">
             {guardrails.maxTaskCostUsd > 0 || guardrails.maxTurnsPerRun > 0
               ? `Aktif: ${[
                   guardrails.maxTaskCostUsd > 0 ? `maks $${guardrails.maxTaskCostUsd.toFixed(2)}/tugas` : "",

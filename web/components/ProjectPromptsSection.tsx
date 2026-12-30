@@ -68,7 +68,7 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
       </p>
 
       {activeRoles.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="text-faint">Aktif di:</span>
           {activeRoles.map((r) => (
             <button
@@ -94,7 +94,7 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
               onChange={onChangeRole}
               ariaLabel="Bot untuk aturan tambahan prompt"
               size="lg"
-              className="w-full"
+              className="w-full !text-[11px] !font-normal"
               options={roles.map((r) => ({
                 value: r.id,
                 label: `${r.title}${overrides[r.id]?.trim() ? " •" : ""}`,
@@ -122,7 +122,7 @@ export function ProjectPromptsSection({ projectId, roles }: { projectId: string;
         {savedNote && <p className={noticeClass("ok")}>{savedNote}</p>}
 
         <div className="flex items-center gap-3">
-          <Button type="button" disabled={saving || !dirty} onClick={() => void save(draft)}>
+          <Button size="sm" type="button" disabled={saving || !dirty} onClick={() => void save(draft)}>
             {saving ? "Menyimpan…" : "Simpan aturan"}
           </Button>
           {Boolean(overrides[selectedRole]?.trim()) && (

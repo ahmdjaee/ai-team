@@ -104,7 +104,7 @@ export function StorageSection() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xs text-faint">Total terpakai</h2>
-          <p className="mt-0.5 text-2xl font-semibold tabular-nums text-ink">{storage ? formatBytes(storage.totalBytes) : "—"}</p>
+          <p className="mt-0.5 text-xl font-semibold tabular-nums text-ink">{storage ? formatBytes(storage.totalBytes) : "—"}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" disabled={loading || busy !== null} onClick={() => void load()}>
@@ -131,7 +131,7 @@ export function StorageSection() {
       {notice && <p className={`mt-4 ${SUCCESS_NOTE}`}>{notice}</p>}
 
       <div data-storage-card className={`mt-5 ${LINE_LIST}`}>
-        {loading && !storage && <p className="py-3.5 text-[13px] text-faint">Menghitung pemakaian disk…</p>}
+        {loading && !storage && <p className="py-3.5 text-xs text-faint">Menghitung pemakaian disk…</p>}
         {storage &&
           parts.map(({ id, bytes }) => {
             const { label, text, reclaimable } = describe(id, storage);
@@ -139,10 +139,10 @@ export function StorageSection() {
               <div key={id} className="flex items-center gap-4 py-3.5">
                 <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${PART_COLOR[id]}`} />
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-medium text-ink">{label}</h3>
-                  <p className="mt-0.5 text-[13px] leading-5 text-muted">{text}</p>
+                  <h3 className="text-[13px] font-medium text-ink">{label}</h3>
+                  <p className="mt-0.5 text-xs leading-5 text-muted">{text}</p>
                 </div>
-                <span className="shrink-0 text-right text-[13px] tabular-nums text-ink">{formatBytes(bytes)}</span>
+                <span className="shrink-0 text-right text-xs tabular-nums text-ink">{formatBytes(bytes)}</span>
                 <div className="flex w-28 shrink-0 justify-end">
                   {id !== "taskData" && (
                     <Button size="sm" variant="secondary" disabled={busy !== null || !reclaimable} onClick={() => void clean(id)}>
@@ -154,7 +154,7 @@ export function StorageSection() {
             );
           })}
       </div>
-      <p className="mt-4 text-[13px] leading-5 text-faint">
+      <p className="mt-4 text-xs leading-5 text-faint">
         Pembersihan tidak pernah menyentuh kredensial akun, profil sesi login, laporan tugas, maupun sesi tugas yang masih terbuka.
       </p>
     </section>

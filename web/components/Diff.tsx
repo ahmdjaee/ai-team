@@ -76,7 +76,7 @@ function CollapseAllIcon() {
 }
 
 /** Judul grup di daftar pemilih ref. */
-const refGroup = (group: string) => <span className="text-[11px] font-medium normal-case tracking-normal text-faint">{group}</span>;
+const refGroup = (group: string) => <span className="text-[10.5px] font-medium normal-case tracking-normal text-faint">{group}</span>;
 
 type SummaryData = Awaited<ReturnType<typeof api.diffSummary>>;
 type RefsData = Awaited<ReturnType<typeof api.workspaceRefs>>;
@@ -449,9 +449,12 @@ export const Diff = memo(function Diff({
 
   const activeKey = active ?? files[0]?.key;
   const comparingBranch = scope.startsWith("base:");
-  // Selama ringkasan dimuat ulang, pemilih ref tetap terpasang supaya baris tab tidak berkedip.
+  // Selama ringkasan dimuat ulang, pemilih ref tetap terpasang supaya baris alat tidak berkedip.
   const isRepo = summary ? summary.isRepo : Boolean(refs?.isRepo);
 
+  const modeToggle = isRepo && (!summary || allFiles.length > 0) && (
+    <ModeToggle mode={effectiveMode} onChange={changeMode} splitDisabled={narrow} />
+  );
   const tools = (
     <div className="flex min-w-0 items-center gap-1.5">
       {isRepo && !scope && summary?.branch && (
@@ -483,7 +486,7 @@ export const Diff = memo(function Diff({
       )}
       {isRepo && comparingBranch && (
         <>
-          <span className="text-xs text-faint" aria-hidden="true">
+          <span className="text-[11px] text-faint" aria-hidden="true">
             →
           </span>
           <Combobox
@@ -510,9 +513,6 @@ export const Diff = memo(function Diff({
           Checkpoint ({checkpoints.length})
         </button>
       )}
-      {isRepo && (!summary || allFiles.length > 0) && (
-        <ModeToggle mode={effectiveMode} onChange={changeMode} splitDisabled={narrow} />
-      )}
       <Tooltip label="Muat ulang" side="bottom">
         <button type="button" onClick={() => setTick((v) => v + 1)} className={`${TOOL_BUTTON} w-7`}>
           <ReloadIcon />
@@ -521,19 +521,22 @@ export const Diff = memo(function Diff({
       <FullscreenButton active={fullscreen} onToggle={toggleFullscreen} />
     </div>
   );
-  // Layar penuh menutupi baris tab, jadi alatnya pindah ke baris sendiri di dalamnya.
+  // Layar penuh menutupi baris alat, jadi alatnya pindah ke baris sendiri di dalamnya.
   const toolbar = fullscreen ? (
     <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-6">
-      <h2 className="text-sm font-semibold text-ink">Perubahan</h2>
-      {tools}
+      <h2 className="text-[13px] font-semibold text-ink">Perubahan</h2>
+      <div className="flex min-w-0 items-center gap-2">
+        {modeToggle}
+        {tools}
+      </div>
     </div>
   ) : (
-    <TabTools>{tools}</TabTools>
+    <TabTools end={tools}>{modeToggle}</TabTools>
   );
   const rootProps = {
     ref: rootRef,
     "data-fullscreen": fullscreen ? "true" : undefined,
-    className: fullscreen ? "@container fixed inset-0 z-40 flex flex-col bg-page" : "@container flex h-full flex-col",
+    className: fullscreen ? "@container fixed inset-0 z-40 flex flex-col bg-page" : "@container flex h-full flex-col border-t border-line",
   };
 
   if (summaryError) {
@@ -582,7 +585,7 @@ export const Diff = memo(function Diff({
     </Tooltip>
   );
   const totals = (
-    <span className="shrink-0 font-mono text-xs">
+    <span className="shrink-0 font-mono text-[11px]">
       <span className="text-tag-green-ink">+{total.additions}</span>{" "}
       <span className="text-tag-red-ink">−{total.deletions}</span>
     </span>
@@ -606,12 +609,12 @@ export const Diff = memo(function Diff({
               </span>
             )}
             {worktree.mergedAt && (
-              <span className="rounded bg-tag-green px-1.5 py-0.5 text-[11px] font-medium text-tag-green-ink">
+              <span className="rounded bg-tag-green px-1.5 py-0.5 text-[10.5px] font-medium text-tag-green-ink">
                 sudah di-merge
               </span>
             )}
             {worktree.removedAt && (
-              <span className="rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted">worktree dihapus</span>
+              <span className="rounded bg-hover px-1.5 py-0.5 text-[10.5px] text-muted">worktree dihapus</span>
             )}
             {!worktree.removedAt && (
               <div className="ml-auto flex items-center gap-1.5">
@@ -650,7 +653,7 @@ export const Diff = memo(function Diff({
                 placeholder={`Pesan commit (jika masih ada file belum di-commit), mis. feat: ${taskId}`}
                 className="min-w-[14rem] flex-1 rounded-md border border-line bg-panel px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
               />
-              <label className="flex items-center gap-1.5 text-xs text-muted">
+              <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
                 <input
                   type="checkbox"
                   checked={wtRemoveAfter}
@@ -850,7 +853,7 @@ export const Diff = memo(function Diff({
         <div className="flex min-h-0 flex-1">
           <aside className="hidden w-[280px] shrink-0 flex-col border-r border-line @3xl:flex">
             <div className="flex h-11 shrink-0 items-center gap-2 pl-4 pr-2">
-              <span title={summary.dir} className="min-w-0 flex-1 truncate text-xs text-faint">
+              <span title={summary.dir} className="min-w-0 flex-1 truncate text-[11px] text-faint">
                 {total.files} berkas
               </span>
               {totals}
@@ -934,7 +937,7 @@ export const Diff = memo(function Diff({
       {comments.length > 0 && (
         <div data-diff-review-bar className="border-t border-line-strong bg-panel px-6 py-2.5 text-xs">
           {previewOpen && (
-            <pre className="mb-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-page p-3 font-mono text-xs text-ink">
+            <pre className="mb-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-page p-3 font-mono text-[11.5px] text-ink">
               {formattedPrompt}
             </pre>
           )}

@@ -15,12 +15,12 @@ Komponen halaman menyusun tampilan dan memegang alur data. Bagian yang dipakai l
 | `web/components/report/` | Baris temuan bersama, referensi tugas terhapus, galeri bukti, serta preferensi grid/list. |
 | `web/components/ConversationRow.tsx` | Tampilan percakapan dengan status baca dan callback navigasi dari pemanggil. |
 | `web/components/CopyImageButton.tsx` | Salin gambar dan umpan balik hasil, dipakai lampiran pesan dan galeri bukti. |
-| `web/components/PageHeader.tsx` | Baris kepala halaman 56 px: induk, judul, keterangan, dan aksi. Dipakai semua halaman, tanpa garis bawah. |
-| `web/components/TabBar.tsx` | Baris tab 40 px bergaris bawah dengan navigasi papan ketik dan tempat alat konteks di kanan. Tab aktif dikontrol pemanggil. |
+| `web/components/PageHeader.tsx` | Kepala halaman satu baris 56 px: induk, judul, dan keterangan di kiri; tab dan aksi di kanan. Dipakai semua halaman. Garis bawahnya menyambung dengan garis puncak sidebar. Diuji `check:page-header`. |
+| `web/components/TabBar.tsx` | Tab berbentuk pil dengan navigasi papan ketik, dipasang di `tabs` milik `PageHeader`. Tab aktif dikontrol pemanggil. |
 | `web/components/Tooltip.tsx` | Keterangan untuk tombol ikon tanpa label, dirender di `body`. Mengisi `aria-label` anak yang belum punya. |
-| `web/components/TabTools.tsx` | Slot alat milik tab yang terbuka. Isi tab menulis `<TabTools>`, dan isinya muncul di kanan `TabBar` lewat portal. Tanpa `TabToolsProvider`, isinya tampil di tempat. |
+| `web/components/TabTools.tsx` | Alat milik tab yang terbuka. Halaman memasang `ToolRow` di bawah `PageHeader`; isi tab menulis `<TabTools end={aksi}>saklar</TabTools>` dan isinya muncul di sana lewat portal. Barisnya hilang kalau tab tidak punya alat. Tanpa `TabToolsProvider`, isinya tampil di tempat. |
 | `web/components/Sidebar.tsx`, `SidebarRail.tsx`, `SidebarPanel.tsx` | Sidebar dua bagian. Rel ikon 52 px memuat hal yang berlaku global (lipat, project baru, cari, notifikasi, sedang berjalan, memori, analitik, pengaturan, tema). Panel memuat pemilih project, tombol tugas baru, daftar riwayat, lalu Hub dan Memori project di dasar. Saat dilipat hanya rel yang tampil. |
-| `web/components/report/Segmented.tsx`, `ExportMenu.tsx` | Saklar dua-tiga pilihan di baris tab (mis. Ringkasan/Temuan, Papan/Daftar) dan menu Ekspor. |
+| `web/components/report/Segmented.tsx`, `ExportMenu.tsx` | Saklar dua-tiga pilihan di baris alat (mis. Ringkasan/Temuan, Papan/Daftar) dan menu Ekspor. |
 | `web/components/Settings.tsx` | Halaman Pengaturan tujuh tab; tab aktif disimpan di `?tab=`. Tautan dari halaman lain dibuat dengan `settingsPath()` di `web/lib/settings-tabs.ts`. |
 | `web/components/MarkdownEditor.tsx` | Editor Markdown dua mode (Editor | Raw) untuk memori, konteks, catatan, dan aturan bot. Alatnya (saklar, penanda belum disimpan, Simpan) keluar lewat `TabTools`. `variant="box"` untuk dipakai di dalam form. TipTap dimuat belakangan, hanya saat editor dibuka. |
 | `web/components/markdown/` | `RichEditor.tsx` (TipTap, menu `/`, pintasan `- [ ]`) dan `SlashMenu.tsx`. Hanya diimpor lewat `MarkdownEditor`. |

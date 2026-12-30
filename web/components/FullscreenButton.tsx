@@ -25,7 +25,7 @@ export function useFullscreen(): [boolean, () => void] {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [fullscreen]);
 
-  // Tombolnya berpindah antara baris tab dan lapisan layar penuh, jadi fokus papan ketik diantar ke tombol yang baru.
+  // Tombolnya berpindah antara baris alat dan lapisan layar penuh, jadi fokus papan ketik diantar ke tombol yang baru.
   const previous = useRef(fullscreen);
   useEffect(() => {
     if (previous.current === fullscreen) return;

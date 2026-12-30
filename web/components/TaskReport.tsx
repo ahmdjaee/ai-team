@@ -45,8 +45,6 @@ const TONE_STYLE: Record<RecapTone, string> = {
 
 const BOX = "rounded-lg border border-line bg-panel p-3 text-sm text-muted";
 const TAG = "shrink-0 rounded px-1.5 py-0.5 text-[11px]";
-/** Isi laporan 15 px; heading di dalamnya diperkecil karena judul putaran sudah tampil di atasnya. */
-const REPORT_BODY = "text-[15px] [&_h1]:text-base! [&_h2]:text-base! [&_h3]:text-[15px]!";
 
 function ReportBlocks({ blocks, taskId }: { blocks: TaskFinding["blocks"]; taskId: string }) {
   if (blocks.length === 0) return null;
@@ -55,7 +53,7 @@ function ReportBlocks({ blocks, taskId }: { blocks: TaskFinding["blocks"]; taskI
       {blocks.map((block, index) => (
         <div key={`${block.heading}-${index}`} className="rounded-lg border border-line bg-raised/50 p-3.5">
           <p className="mb-1.5 text-xs font-medium leading-snug text-muted">Dari laporan: {block.heading}</p>
-          {block.body && <Markdown text={block.body} taskId={taskId} className="text-sm" />}
+          {block.body && <Markdown text={block.body} taskId={taskId} />}
         </div>
       ))}
     </div>
@@ -108,7 +106,7 @@ function Round({
               type="button"
               aria-expanded={open}
               onClick={() => setOpen((value) => !value)}
-              className="group flex w-full items-start gap-2 text-left text-2xl font-semibold text-ink"
+              className="group flex w-full items-start gap-2 text-left text-sm font-semibold text-ink"
             >
               <span className="min-w-0 break-words">{round.title}</span>
               <span className="mt-2.5 shrink-0 text-faint group-hover:text-ink">
@@ -116,7 +114,7 @@ function Round({
               </span>
             </button>
           </h2>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-faint">
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-faint">
             <span>{label}</span>
             {count}
           </div>
@@ -126,7 +124,7 @@ function Round({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="flex w-full items-center gap-2.5 px-1 py-3 text-left text-xs text-faint hover:bg-hover"
+          className="flex w-full items-center gap-2.5 px-1 py-3 text-left text-[11px] text-faint hover:bg-hover"
         >
           <span className="shrink-0">{open ? <ChevronDownIcon /> : <ChevronRightIcon />}</span>
           <span className="shrink-0">{label}</span>
@@ -137,7 +135,7 @@ function Round({
       )}
       {open && (
         <div className={latest ? "mt-5" : "pb-6 pl-6 pt-1"}>
-          <Markdown text={body} taskId={taskId} className={REPORT_BODY} />
+          <Markdown text={body} taskId={taskId} />
           {evidence.length > 0 && (
             <div data-round-evidence className="mt-8">
               <EvidenceHeader title={`Bukti putaran ini (${evidence.length})`} view={view} />
@@ -163,7 +161,7 @@ function UnlinkedCard({ item, taskId }: { item: TaskUnlinkedFinding; taskId: str
       </button>
       {open && item.body && (
         <div className="px-3 pb-3 pl-8">
-          <Markdown text={item.body} taskId={taskId} className="text-sm" />
+          <Markdown text={item.body} taskId={taskId} />
         </div>
       )}
     </li>
@@ -499,7 +497,7 @@ export const TaskReport = memo(function TaskReport({
   }, [taskId, revision, projectTick]);
 
   if (error && !view) return <div className="mx-auto max-w-[768px] px-6 py-8"><p className={BOX}>{error}</p></div>;
-  if (!view) return <div className="mx-auto max-w-[768px] px-6 py-8"><p className="text-sm text-faint">Membaca laporan…</p></div>;
+  if (!view) return <div className="mx-auto max-w-[768px] px-6 py-8"><p className="text-[13px] text-faint">Membaca laporan…</p></div>;
 
   const totalFindings = view.opened.length + view.resolved.length + view.unlinked.length;
   const waiting = view.resolved.filter(({ finding }) => finding.status === "needs_retest").length;
@@ -524,43 +522,46 @@ export const TaskReport = memo(function TaskReport({
 
   return (
     <div className="h-full overflow-y-auto">
-      <TabTools>
-        <div className="flex items-center gap-2">
-          <Segmented
-            ariaLabel="Bagian laporan"
-            value={section}
-            onChange={choose}
-            options={(["main", "findings"] as const).map((value) => ({
-              value,
-              label: reportSectionLabel(value, totalFindings),
-              data: { "data-report-section": value },
-            }))}
-          />
-          {section === "findings" && totalFindings > 0 && (
-            <Segmented
-              ariaLabel="Tampilan temuan"
-              value={board ? "board" : "list"}
-              onChange={(next) => {
-                setBoard(next === "board");
-                if (next === "board" && rawSection === "resolved") choose("findings");
-              }}
-              options={[
-                { value: "board", label: "Papan" },
-                { value: "list", label: "Daftar" },
-              ]}
+      <TabTools
+        end={
+          <>
+            {section === "findings" && totalFindings > 0 && (
+              <Segmented
+                ariaLabel="Tampilan temuan"
+                value={board ? "board" : "list"}
+                onChange={(next) => {
+                  setBoard(next === "board");
+                  if (next === "board" && rawSection === "resolved") choose("findings");
+                }}
+                options={[
+                  { value: "board", label: "Papan" },
+                  { value: "list", label: "Daftar" },
+                ]}
+              />
+            )}
+            <ExportMenu
+              ariaLabel="Ekspor laporan"
+              items={taskExportItems({ html: api.taskReportHtmlUrl(taskId), findings: api.taskFindingsMarkdownUrl(taskId) })}
             />
-          )}
-          <ExportMenu
-            ariaLabel="Ekspor laporan"
-            items={taskExportItems({ html: api.taskReportHtmlUrl(taskId), findings: api.taskFindingsMarkdownUrl(taskId) })}
-          />
-        </div>
+          </>
+        }
+      >
+        <Segmented
+          ariaLabel="Bagian laporan"
+          value={section}
+          onChange={choose}
+          options={(["main", "findings"] as const).map((value) => ({
+            value,
+            label: reportSectionLabel(value, totalFindings),
+            data: { "data-report-section": value },
+          }))}
+        />
       </TabTools>
 
       {section === "main" && (
-        <div className="mx-auto max-w-[768px] px-6 pb-12 pt-8">
-          {error && <p className="mb-3 text-xs text-tag-red-ink">Gagal memuat ulang: {error}</p>}
-          <div data-report-now className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted">
+        <div className="mx-auto max-w-[768px] px-6 pb-12 pt-5">
+          {error && <p className="mb-3 text-[11px] text-tag-red-ink">Gagal memuat ulang: {error}</p>}
+          <div data-report-now className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
             {view.verdict && (
               <span data-report-now-verdict className={`rounded-md px-2 py-0.5 text-xs font-medium ${TONE_STYLE[view.verdict.tone]}`}>
                 {view.verdict.text}
@@ -575,11 +576,11 @@ export const TaskReport = memo(function TaskReport({
               Report project
             </Link>
           </div>
-          {!view.hasReport && <p className="py-4 text-sm text-muted">Belum ada `report.md` untuk tugas ini.</p>}
+          {!view.hasReport && <p className="py-4 text-[13px] text-muted">Belum ada `report.md` untuk tugas ini.</p>}
           {newestFirst.slice(0, 1).map((item) => renderRound(item, true))}
           {newestFirst.length > 1 && (
             <div className="mt-10">
-              <h2 className="border-b border-line pb-2 text-base font-semibold text-ink">Putaran sebelumnya</h2>
+              <h2 className="border-b border-line pb-2 text-sm font-semibold text-ink">Putaran sebelumnya</h2>
               {newestFirst.slice(1).map((item) => renderRound(item, false))}
             </div>
           )}
@@ -587,8 +588,8 @@ export const TaskReport = memo(function TaskReport({
         </div>
       )}
       {section === "findings" && (
-        <div className="px-6 py-4">
-          {error && <p className="mb-3 text-xs text-tag-red-ink">Gagal memuat ulang: {error}</p>}
+        <div className="px-6 pb-4 pt-2">
+          {error && <p className="mb-3 text-[11px] text-tag-red-ink">Gagal memuat ulang: {error}</p>}
           <TaskFindingsSection
             view={view}
             taskId={taskId}

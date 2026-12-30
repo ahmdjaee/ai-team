@@ -42,10 +42,10 @@ function WindowRow({ window }: { window: UsageWindow }) {
   const reset = resetPhrase(window.resetsAt);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[8rem_minmax(0,1fr)_2.5rem_8rem]">
-      <span className="truncate text-[13px] text-muted" title={window.label}>
+      <span className="truncate text-xs text-muted" title={window.label}>
         {window.label}
       </span>
-      <span className={`text-right text-[13px] font-medium tabular-nums sm:order-3 ${TEXT[tone]}`}>{used === null ? "—" : `${used}%`}</span>
+      <span className={`text-right text-xs font-medium tabular-nums sm:order-3 ${TEXT[tone]}`}>{used === null ? "—" : `${used}%`}</span>
       <div
         className="col-span-2 h-1.5 overflow-hidden rounded-full bg-hover sm:order-2 sm:col-span-1"
         role="progressbar"
@@ -56,7 +56,7 @@ function WindowRow({ window }: { window: UsageWindow }) {
       >
         {used !== null && used > 0 && <div className={`h-full rounded-full ${BAR[tone]}`} style={{ width: `${used}%` }} />}
       </div>
-      <span className="col-span-2 text-xs text-faint sm:order-4 sm:col-span-1 sm:text-right">{reset ? `reset ${reset}` : ""}</span>
+      <span className="col-span-2 text-[11px] text-faint sm:order-4 sm:col-span-1 sm:text-right">{reset ? `reset ${reset}` : ""}</span>
     </div>
   );
 }
@@ -95,8 +95,8 @@ export function AccountUsage({
   return (
     <div className="mt-4 space-y-3" aria-busy={loading}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="text-xs font-medium text-muted">Pemakaian langganan</span>
-        {status && <span className="text-xs text-faint">{status}</span>}
+        <span className="text-[11px] font-medium text-muted">Pemakaian langganan</span>
+        {status && <span className="text-[11px] text-faint">{status}</span>}
       </div>
 
       {!usage && loading && (
@@ -111,13 +111,13 @@ export function AccountUsage({
       )}
 
       {!loading && failure && (
-        <p className="text-[13px] text-tag-yellow-ink">
+        <p className="text-xs text-tag-yellow-ink">
           {usage ? "Gagal memperbarui" : "Gagal membaca pemakaian"}: {failure.replace(/[.\s]*$/, "")}.
         </p>
       )}
 
       {usage && windows.length === 0 && (
-        <p className={`text-[13px] ${usage.error ? "text-tag-yellow-ink" : "text-faint"}`}>
+        <p className={`text-xs ${usage.error ? "text-tag-yellow-ink" : "text-faint"}`}>
           {usage.error ? `${usage.error.replace(/[.\s]*$/, ".")} Tekan Periksa untuk mencoba lagi.` : usage.note}
         </p>
       )}
@@ -125,14 +125,14 @@ export function AccountUsage({
       {windows.map((window, index) => (
         <div key={window.id}>
           {window.group && window.group !== windows[index - 1]?.group && (
-            <p className={`text-xs text-faint ${index > 0 ? "pt-1" : ""} pb-2`}>{window.group}</p>
+            <p className={`text-[10px] text-faint ${index > 0 ? "pt-1" : ""} pb-2`}>{window.group}</p>
           )}
           <WindowRow window={window} />
         </div>
       ))}
 
       {hot && (
-        <p className="text-[13px] text-tag-red-ink">
+        <p className="text-[11px] text-tag-red-ink">
           Kuota {hot.group ? `${hot.group} ` : ""}
           {hot.label.toLowerCase()} {(hot.usedPercent ?? 0) >= 100 ? "habis" : "hampir habis"} — bot yang memakai {ENGINE_NAME[provider]} bisa
           berhenti{hotReset ? ` sampai ${hotReset}` : ""}.

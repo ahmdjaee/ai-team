@@ -48,11 +48,11 @@ export const SlashMenu = forwardRef<SlashMenuHandle, { items: BlockItem[]; comma
         aria-label="Sisipkan blok"
         className="max-h-[min(30rem,70vh)] w-[300px] overflow-y-auto rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25"
       >
-        {items.length === 0 && <p className="px-2.5 py-2 text-[13px] text-muted">Tidak ada blok yang cocok.</p>}
+        {items.length === 0 && <p className="px-2.5 py-2 text-xs text-muted">Tidak ada blok yang cocok.</p>}
         {items.map((item, index) => (
           <div key={item.id}>
             {item.group !== items[index - 1]?.group && (
-              <p className="px-2.5 pb-1 pt-2 text-xs text-muted first:pt-1">{item.group}</p>
+              <p className="px-2.5 pb-1 pt-2 text-[11px] text-muted first:pt-1">{item.group}</p>
             )}
             <button
               type="button"
@@ -66,12 +66,12 @@ export const SlashMenu = forwardRef<SlashMenuHandle, { items: BlockItem[]; comma
                 command(item);
               }}
               onMouseEnter={() => setActive(index)}
-              className={`flex h-8 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] text-ink ${
+              className={`flex h-8 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-xs text-ink ${
                 index === active ? "bg-hover" : ""
               }`}
             >
               <span className={index === active ? "font-medium" : ""}>{item.label}</span>
-              <span className="font-mono text-xs text-faint">{index === active ? "Enter" : item.hint}</span>
+              <span className="font-mono text-[11px] text-faint">{index === active ? "Enter" : item.hint}</span>
             </button>
           </div>
         ))}

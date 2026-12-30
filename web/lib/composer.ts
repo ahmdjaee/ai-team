@@ -44,11 +44,6 @@ export function roleTitle(roles: RoleInfo[], role: RoleId): string {
   return roles.find((item) => item.id === role)?.title ?? ROLE_SHORT[role] ?? role;
 }
 
-/** Teks chip URL uji: tanpa protokol dan garis miring penutup. */
-export function urlChipLabel(url: string): string {
-  return url.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "") || "Isi URL uji";
-}
-
 /** Baris petunjuk di bawah kotak chat tugas, menurut keadaan yang paling perlu diketahui. */
 export function composerHint(state: {
   canSend: boolean;

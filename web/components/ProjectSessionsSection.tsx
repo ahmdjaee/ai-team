@@ -100,7 +100,7 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
         {!sessions ? (
           <p className="text-xs text-faint">Memuat profil sesi…</p>
         ) : sessions.length === 0 ? (
-          <div className="border-y border-line py-3 text-[13px] leading-5 text-muted">
+          <div className="border-y border-line py-3 text-xs leading-5 text-muted">
             Belum ada profil sesi tersimpan untuk project ini. Klik{" "}
             <span className="font-medium text-ink">+ Login &amp; simpan sesi</span> untuk login manual (termasuk SSO/2FA)
             lalu menyimpannya sebagai profil.
@@ -119,7 +119,7 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[13px] font-medium text-ink">{session.name}</span>
+                      <span className="font-mono text-[12.5px] font-medium text-ink">{session.name}</span>
                       <span className="text-faint">
                         {session.cookies} cookie · {session.origins} origin
                       </span>
@@ -128,7 +128,7 @@ export function ProjectSessionsSection({ project }: { project: ProjectInfo }) {
                       </span>
                       {expiry && (
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                          className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
                             expiry.tone === "warn" ? "bg-tag-yellow text-tag-yellow-ink" : "bg-hover text-muted"
                           }`}
                         >

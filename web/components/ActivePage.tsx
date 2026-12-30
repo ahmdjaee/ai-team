@@ -50,9 +50,9 @@ export function ActivePage({
     <div className="flex h-full flex-col">
       <PageHeader
         title="Sedang berjalan"
-        actions={
+        meta={
           indicator && (
-            <div className="flex items-center gap-3 pr-2 text-xs text-muted">
+            <div className="hidden items-center gap-3 @xl:flex">
               <span className="flex items-center gap-1" aria-hidden="true">
                 {indicator.bars.map((used, index) => (
                   <span key={index} className={`h-1 w-3.5 rounded-full ${used ? "bg-accent" : "bg-line-strong"}`} />
@@ -62,23 +62,25 @@ export function ActivePage({
             </div>
           )
         }
-      />
-      <TabBar
-        ariaLabel="Saringan agen"
-        tabs={[
-          { id: "running", label: "Berjalan", count: groups.running.length },
-          { id: "attention", label: "Butuh Anda", count: groups.attention.length },
-          { id: "queued", label: "Antre", count: groups.queued.length },
-        ]}
-        value={tab}
-        onChange={setTab}
+        tabs={
+          <TabBar
+            ariaLabel="Saringan agen"
+            tabs={[
+              { id: "running", label: "Berjalan", count: groups.running.length },
+              { id: "attention", label: "Butuh Anda", count: groups.attention.length },
+              { id: "queued", label: "Antre", count: groups.queued.length },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        }
       />
 
       <div className="@container min-h-0 flex-1 overflow-y-auto px-6 pt-2 pb-8">
-        {main.length === 0 ? <p className="py-16 text-center text-[13px] text-faint">{EMPTY[tab]}</p> : main.map(row)}
+        {main.length === 0 ? <p className="py-16 text-center text-sm text-faint">{EMPTY[tab]}</p> : main.map(row)}
         {next.length > 0 && (
           <section className="pt-8">
-            <h2 className="pb-1 text-xs font-medium text-muted">Berikutnya</h2>
+            <h2 className="pb-1 text-[11px] font-medium text-muted">Berikutnya</h2>
             {next.map(row)}
           </section>
         )}
@@ -119,7 +121,7 @@ function AgentRow({ task, project, engines, onChanged }: {
     <div className="flex min-h-[72px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-3.5">
       <span
         aria-hidden="true"
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${tone.surface} ${tone.ink}`}
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold ${tone.surface} ${tone.ink}`}
       >
         {roleCodeOf(task.role)}
       </span>
@@ -129,18 +131,18 @@ function AgentRow({ task, project, engines, onChanged }: {
             type="button"
             onClick={open}
             title={task.title}
-            className={`min-w-0 truncate rounded-sm text-left text-sm text-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 ${running ? "font-semibold" : ""}`}
+            className={`min-w-0 truncate rounded-sm text-left text-[13px] text-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 ${running ? "font-semibold" : ""}`}
           >
             {task.title}
           </button>
           {running && task.live && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-tag-red-ink">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-tag-red-ink">
               <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-live-dot" />
               live browser
             </span>
           )}
         </div>
-        <p className="mt-0.5 truncate text-xs text-faint">
+        <p className="mt-0.5 truncate text-[11px] text-faint">
           {details.map((detail, index) => (
             <span key={index}>
               {index > 0 && " · "}
@@ -192,7 +194,7 @@ function AgentRow({ task, project, engines, onChanged }: {
 
 function StatusTag({ task }: { task: TaskListItem }) {
   return (
-    <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[task.status]}`}>
+    <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[task.status]}`}>
       {STATUS_LABEL[task.status]}
     </span>
   );
@@ -210,7 +212,7 @@ function RunningStep({ taskId, savedPercent }: { taskId: string; savedPercent?: 
   return (
     // Di wadah sempit bagian ini turun ke baris kedua, di bawah judul.
     <div className="order-last flex min-w-0 basis-full items-center gap-4 pl-12 @4xl:order-none @4xl:flex-1 @4xl:basis-0 @4xl:pl-0">
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-[13px] text-muted">
+      <span className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted">
         <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border-2 border-accent" />
         <span className="truncate" title={activity?.label}>
           {activity?.label ?? "Agen sedang bekerja"}
@@ -218,7 +220,7 @@ function RunningStep({ taskId, savedPercent }: { taskId: string; savedPercent?: 
       </span>
       {activity?.since && <Elapsed since={activity.since} />}
       {percent !== undefined && (
-        <span className="w-20 shrink-0 text-right text-xs tabular-nums text-faint">{Math.round(percent)}% konteks</span>
+        <span className="w-20 shrink-0 text-right text-[11px] tabular-nums text-faint">{Math.round(percent)}% konteks</span>
       )}
     </div>
   );
@@ -226,5 +228,5 @@ function RunningStep({ taskId, savedPercent }: { taskId: string; savedPercent?: 
 
 function Elapsed({ since }: { since: string }) {
   const now = useNow(true);
-  return <span className="shrink-0 text-[13px] tabular-nums text-ink">{formatElapsed(now - Date.parse(since))}</span>;
+  return <span className="shrink-0 text-xs tabular-nums text-ink">{formatElapsed(now - Date.parse(since))}</span>;
 }

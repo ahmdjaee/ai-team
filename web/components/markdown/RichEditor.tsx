@@ -2,9 +2,10 @@ import { Extension, InputRule, type Editor, type JSONContent, type Range } from 
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, ReactRenderer, useEditor } from "@tiptap/react";
 import { Suggestion, type SuggestionKeyDownProps, type SuggestionProps } from "@tiptap/suggestion";
-import { useEffect, useRef } from "react";
+import { Plugin } from "@tiptap/pm/state";
+import { useEffect, useRef, type MutableRefObject } from "react";
 import { filterBlocks, type BlockId, type BlockItem } from "../../lib/markdown-blocks.ts";
-import { documentExtensions, parseMarkdown, serializeMarkdown } from "../../lib/markdown-doc.ts";
+import { documentExtensions, parseMarkdown, serializeMarkdown, withTrailingLine } from "../../lib/markdown-doc.ts";
 import { SlashMenu, type SlashMenuHandle } from "./SlashMenu.tsx";
 
 /** Ganti `/ketikan` dengan blok yang dipilih. */
@@ -117,6 +118,28 @@ const TaskShortcut = Extension.create({
   },
 });
 
+/**
+ * Menjaga baris kosong di ujung dokumen selama menyunting (lihat `withTrailingLine`): begitu baris terakhir diisi atau
+ * diubah jadi blok lain, baris kosong baru ditambahkan di bawahnya.
+ */
+const TrailingLine = Extension.create({
+  name: "trailingLine",
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction: (transactions, _before, state) => {
+          if (!transactions.some((transaction) => transaction.docChanged)) return null;
+          const last = state.doc.lastChild;
+          if (last?.type.name === "paragraph" && last.content.size === 0) return null;
+          const paragraph = state.schema.nodes.paragraph;
+          return paragraph ? state.tr.insert(state.doc.content.size, paragraph.create()) : null;
+        },
+      }),
+    ];
+  },
+});
+
 /** Di bawah ini, penulisan ulang ke Markdown cukup cepat untuk dijalankan di setiap ketikan. */
 const SYNC_BUDGET_MS = 8;
 const SLOW_DELAY_MS = 200;
@@ -135,12 +158,15 @@ export function RichEditor({
   ariaLabel,
   placeholder = "Ketik / untuk menyisipkan blok",
   autoFocus = false,
+  focusEnd,
 }: {
   initial: string;
   onChange: (markdown: string) => void;
   ariaLabel: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Diisi editor dengan fungsi "taruh kursor di baris terakhir", untuk klik di area kosong di sekitar dokumen. */
+  focusEnd?: MutableRefObject<(() => void) | undefined>;
 }) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -160,8 +186,9 @@ export function RichEditor({
   };
 
   const editor = useEditor({
-    extensions: [...documentExtensions(), Placeholder.configure({ placeholder, showOnlyCurrent: true }), SlashCommand, TaskShortcut],
-    content: parseMarkdown(initial),
+    // Petunjuk ditandai di semua blok kosong; `styles.css` hanya menampilkannya di baris terakhir.
+    extensions: [...documentExtensions(), Placeholder.configure({ placeholder, showOnlyCurrent: false }), SlashCommand, TaskShortcut, TrailingLine],
+    content: withTrailingLine(parseMarkdown(initial)),
     autofocus: autoFocus ? "end" : false,
     editorProps: {
       attributes: {
@@ -187,6 +214,14 @@ export function RichEditor({
 
   // Ketikan terakhir tidak boleh hilang saat pindah tab atau ganti mode.
   useEffect(() => flush, []);
+
+  useEffect(() => {
+    if (!focusEnd) return;
+    focusEnd.current = () => editor?.commands.focus("end");
+    return () => {
+      focusEnd.current = undefined;
+    };
+  }, [editor, focusEnd]);
 
   return <EditorContent editor={editor} />;
 }

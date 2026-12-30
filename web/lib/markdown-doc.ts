@@ -106,6 +106,18 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const isEmptyParagraph = (node: JSONContent): boolean => node.type === "paragraph" && !node.content?.length;
 
 /**
+ * Dokumen untuk editor: selalu diakhiri satu paragraf kosong, tempat petunjuk "Ketik / untuk menyisipkan blok" tampil
+ * dan tempat mengetik tanpa harus menekan Enter dulu. Dokumen kosong pun jadi punya satu baris. Baris ini tidak pernah
+ * ikut tertulis, karena `serializeMarkdown` membuang paragraf kosong.
+ */
+export function withTrailingLine(doc: JSONContent): JSONContent {
+  const content = doc.content ?? [];
+  const last = content.at(-1);
+  if (last && isEmptyParagraph(last)) return doc;
+  return { ...doc, content: [...content, { type: "paragraph" }] };
+}
+
+/**
  * Buang paragraf kosong di semua tingkat. Markdown tidak bisa menyimpan baris kosong tambahan; TipTap menulisnya
  * sebagai `&nbsp;`, yang lalu ikut terbaca bot. Induk yang isinya hanya paragraf kosong (butir daftar atau sel tabel
  * yang belum diisi) tetap menyimpan satu.

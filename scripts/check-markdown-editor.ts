@@ -4,7 +4,7 @@
  */
 import { BLOCK_ITEMS, filterBlocks, lineCount, nextBlockIndex } from "../web/lib/markdown-blocks.ts";
 import { editorViewOf } from "../web/lib/editor-view.ts";
-import { isRichSafe, parseMarkdown, serializeMarkdown } from "../web/lib/markdown-doc.ts";
+import { isRichSafe, parseMarkdown, serializeMarkdown, withTrailingLine } from "../web/lib/markdown-doc.ts";
 
 let failed = 0;
 function expect(name: string, actual: unknown, wanted: unknown): void {
@@ -122,6 +122,16 @@ expect("menu kosong tidak memilih apa pun", nextBlockIndex(0, 0, "ArrowDown"), 0
 
 // 8. Nomor baris mode Raw.
 expect("jumlah baris", [lineCount(""), lineCount("a"), lineCount("a\nb"), lineCount("a\n")], [1, 1, 2, 2]);
+
+// 9. Baris kosong di ujung dokumen editor: tempat petunjuk "/" tampil, tidak pernah ikut tertulis.
+const lastType = (markdown: string) => withTrailingLine(parseMarkdown(markdown)).content?.map((node) => [node.type, node.content?.length ?? 0]);
+expect("dokumen kosong mendapat satu baris", lastType(""), [["paragraph", 0]]);
+expect("baris kosong ditambahkan setelah paragraf", lastType("isi\n"), [["paragraph", 1], ["paragraph", 0]]);
+expect("baris kosong ditambahkan setelah daftar", lastType("- satu\n")?.at(-1), ["paragraph", 0]);
+const lined = withTrailingLine(parseMarkdown("# Judul\n\nisi\n"));
+expect("tidak menumpuk kalau sudah ada", withTrailingLine(lined) === lined, true);
+expect("baris kosong di ujung tidak ikut tertulis", [serializeMarkdown(lined), serializeMarkdown(withTrailingLine(parseMarkdown("")))], ["# Judul\n\nisi\n", ""]);
+expect("dokumen asal tidak diubah di tempat", parseMarkdown("isi\n").content?.length, 1);
 
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);

@@ -5,7 +5,7 @@ import { newTaskExamples } from "../lib/new-task.ts";
 import { formatPipelineChain } from "../lib/playbooks.ts";
 import { Button } from "./Button.tsx";
 import { ComposerCard } from "./ChatComposer.tsx";
-import { ModelChip, RoleChip, UrlChip } from "./composer/BotSelectors.tsx";
+import { ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
 import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { type ComposerAttachment } from "./composer/types.ts";
 import { SpinnerIcon } from "./ChatBits.tsx";
@@ -232,7 +232,7 @@ export function NewTaskChat({
   return (
     <div data-new-task-chat className="flex h-full flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col justify-center px-6 py-8">
-        <h1 className="text-center text-2xl font-semibold text-ink">Apa yang ingin dikerjakan?</h1>
+        <h1 className="text-center text-lg font-semibold text-ink">Apa yang ingin dikerjakan?</h1>
         <p className="mt-2 text-center text-sm text-muted">
           Tulis tugasnya, pilih bot, lalu kirim. Sebut bot dengan @, atau ketik / untuk playbook.
         </p>
@@ -254,7 +254,7 @@ export function NewTaskChat({
             onRemoveAttachment={removeFile}
             inputRef={input}
             strips={
-              pipeline || importOpen || importedBanner || pastedTrackerUrl ? (
+              selected?.usesBrowser || pipeline || importOpen || importedBanner || pastedTrackerUrl ? (
                 <>
                   {importOpen && (
                     <div className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken/70 px-4 py-2 text-xs">
@@ -325,7 +325,7 @@ export function NewTaskChat({
                   {pipeline && (
                     <div className="flex items-center gap-2 border-b border-line bg-accent-soft/60 px-4 py-1.5 text-xs text-accent-ink">
                       <span className="font-medium">Alur tahapan:</span>
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">
                         {formatPipelineChain(pipeline.steps)}
                       </span>
                       <button
@@ -337,6 +337,15 @@ export function NewTaskChat({
                         ✕
                       </button>
                     </div>
+                  )}
+                  {selected?.usesBrowser && (
+                    <UrlStrip
+                      value={targetUrl}
+                      onChange={(value) => {
+                        setTouchedTarget(true);
+                        setTargetUrl(value);
+                      }}
+                    />
                   )}
                 </>
               ) : undefined
@@ -372,21 +381,12 @@ export function NewTaskChat({
                       setUseWorktree((v) => !v);
                     }}
                     title="Isolasi perubahan di branch & folder git worktree terpisah agar dapat berjalan paralel"
-                    className={`inline-flex h-8 items-center rounded-full px-2.5 text-[13px] transition-colors ${
+                    className={`inline-flex h-8 items-center rounded-full px-2.5 text-[11.5px] transition-colors ${
                       useWorktree ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-hover hover:text-ink"
                     }`}
                   >
                     {useWorktree ? "Worktree aktif" : "Worktree"}
                   </button>
-                )}
-                {selected?.usesBrowser && (
-                  <UrlChip
-                    value={targetUrl}
-                    onChange={(value) => {
-                      setTouchedTarget(true);
-                      setTargetUrl(value);
-                    }}
-                  />
                 )}
               </>
             }
@@ -446,7 +446,7 @@ export function NewTaskChat({
                   onText(example.text);
                   input.current?.focus();
                 }}
-                className="rounded-full border border-line-strong px-3 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
+                className="rounded-full border border-line-strong px-3 py-1.5 text-xs text-muted transition-colors hover:bg-hover hover:text-ink"
               >
                 {example.label}
               </button>
