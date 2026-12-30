@@ -124,6 +124,8 @@ try {
   );
 
   const sidebar = guard.locator("#sidebar");
+  const railWidth = () => sidebar.locator("[data-sidebar-rail]").evaluate((element) => element.getBoundingClientRect().width);
+  assert.equal(await railWidth(), 50);
   await sidebar.getByRole("button", { name: "Lipat sidebar", exact: true }).click();
   await sidebar.getByRole("button", { name: "Buka sidebar (Ctrl+B)", exact: true }).waitFor();
   await sidebar.getByRole("button", { name: "Tugas baru", exact: true }).first().click();

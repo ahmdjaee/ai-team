@@ -10,7 +10,7 @@ import { keepFilters, projectPath } from "./paths.ts";
 export const SIDEBAR_DEFAULT_WIDTH = 292;
 export const SIDEBAR_MIN_WIDTH = 260;
 export const SIDEBAR_MAX_WIDTH = 440;
-export const SIDEBAR_COLLAPSED_WIDTH = 52;
+export const SIDEBAR_COLLAPSED_WIDTH = 50;
 
 /** Tab status ringkas di bawah Select Project. */
 export type SidebarStatusTab = "all" | "attention" | "active";
