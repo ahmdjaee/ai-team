@@ -42,7 +42,7 @@ export function PageHeader({
   return (
     <header className="@container flex h-13 shrink-0 items-center gap-3 border-b border-line pl-6 pr-4">
       {/* Rata garis dasar, bukan tengah: ukuran huruf induk, judul, dan keterangan berbeda. */}
-      <div className="flex min-w-32 flex-1 items-baseline gap-2.5 overflow-hidden">
+      <div className="flex min-w-0 flex-1 items-baseline @sm:min-w-32 gap-2.5 overflow-hidden">
         {breadcrumb && (
           <>
             <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted @4xl:block">{breadcrumb}</span>

@@ -364,7 +364,7 @@ export function TaskDetail({
                 }`}
               >
                 <SparkIcon />
-                <span>Tanya</span>
+                <span className="sr-only @sm:not-sr-only">Tanya</span>
               </button>
 
               {busy && (

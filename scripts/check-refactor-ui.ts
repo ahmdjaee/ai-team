@@ -94,6 +94,10 @@ try {
   assert.equal(await guard.getByRole("option").count(), total);
   await guard.getByRole("option", { name: /Diff/ }).click();
   assert.equal(await guard.locator("#tab").textContent(), "diff");
+  for (const width of [420, 250]) {
+    await guard.locator("#tabs").evaluate((element, value) => { element.style.width = `${value}px`; }, width);
+    assert.ok(await guard.locator("#tabs header").evaluate((element) => element.scrollWidth <= element.clientWidth), `kepala halaman ${width} px tidak melebar keluar`);
+  }
   await guard.getByRole("button", { name: "Lebarkan" }).click();
   await tabs.first().waitFor();
   assert.equal(await tabs.count(), total);
