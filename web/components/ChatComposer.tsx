@@ -188,8 +188,8 @@ export function ComposerCard({
           setDragging(false);
           onAddFiles([...e.dataTransfer.files]);
         }}
-        className={`relative rounded-2xl border bg-raised shadow-sm transition-colors focus-within:border-faint ${
-          dragging ? "border-accent ring-2 ring-accent/30" : "border-line-strong"
+        className={`relative rounded-2xl border bg-raised shadow-lg shadow-black/10 transition-colors focus-within:border-line-strong ${
+          dragging ? "border-accent ring-2 ring-accent/30" : "border-line"
         } ${canSend ? "" : "opacity-60"}`}
       >
         {strips && <div className="overflow-hidden rounded-t-2xl">{strips}</div>}
@@ -253,7 +253,7 @@ export function ComposerCard({
             aria-label="Sebut bot"
             className="absolute bottom-full left-3 z-30 mb-2 w-[360px] max-w-[calc(100%-1.5rem)] rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl"
           >
-            <li role="presentation" className="px-2 pb-1 pt-1 text-[11px] font-semibold text-faint">
+            <li role="presentation" className="px-2 pb-1 pt-1 text-[10px] font-semibold text-faint">
               Sebut bot
             </li>
             {matches.map((role, index) => (
@@ -288,7 +288,7 @@ export function ComposerCard({
             aria-label="Playbook dan template"
             className="absolute bottom-full left-3 z-30 mb-2 max-h-72 w-[420px] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl"
           >
-            <li role="presentation" className="px-2 pb-1 pt-1 text-[11px] font-semibold text-faint">
+            <li role="presentation" className="px-2 pb-1 pt-1 text-[10px] font-semibold text-faint">
               Playbook &amp; template
             </li>
             {playbookMatches.map((pb, index) => (
@@ -309,15 +309,15 @@ export function ComposerCard({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate text-[13px] font-semibold text-ink">{pb.title}</span>
+                    <span className="truncate text-[12.5px] font-semibold text-ink">{pb.title}</span>
                     {pb.role && (
-                      <span className="shrink-0 rounded bg-tag-blue px-1 py-px text-[11px] text-tag-blue-ink">
+                      <span className="shrink-0 rounded bg-tag-blue px-1 py-px text-[10px] text-tag-blue-ink">
                         {ROLE_SHORT[pb.role]}
                       </span>
                     )}
                   </span>
                   {pb.pipeline && pb.pipeline.length >= 2 ? (
-                    <span className="mt-0.5 block truncate text-[11px] text-accent-ink">
+                    <span className="mt-0.5 block truncate text-[10.5px] text-accent-ink">
                       Alur: {formatPipelineChain(pb.pipeline)}
                     </span>
                   ) : pb.description ? (
@@ -496,7 +496,7 @@ export function ComposerCard({
           </div>
         </div>
       </div>
-      <div data-composer-footer className="mt-1.5 flex min-h-5 items-center justify-between gap-4 px-3 text-xs text-faint">
+      <div data-composer-footer className="mt-1.5 flex min-h-5 items-center justify-between gap-4 px-3 text-[11px] text-faint">
         <p className="min-w-0 truncate">
           {hint ?? (canSend ? "Enter kirim · Shift+Enter baris baru · tempel atau seret berkas" : "")}
         </p>

@@ -191,9 +191,9 @@ export const LiveView = memo(function LiveView({
   }, [connected]);
 
   const tabLabel = liveTabLabel(live);
+  const browser = <span className="whitespace-nowrap text-[11px] tabular-nums text-faint">{liveBrowserLabel(live)}</span>;
   const tools = (
-    <div className="flex items-center gap-2">
-      <span className="whitespace-nowrap text-xs tabular-nums text-faint">{liveBrowserLabel(live)}</span>
+    <>
       {live.active && (
         <Button
           variant={controlling ? "primary" : "secondary"}
@@ -210,16 +210,23 @@ export const LiveView = memo(function LiveView({
         </Button>
       )}
       <FullscreenButton active={fullscreen} onToggle={toggleFullscreen} />
-    </div>
+    </>
   );
 
   return (
     <div
       data-fullscreen={fullscreen ? "true" : undefined}
-      className={fullscreen ? "fixed inset-0 z-40 flex flex-col bg-page px-4 py-3" : "flex h-full flex-col px-6 pb-3 pt-5"}
+      className={fullscreen ? "fixed inset-0 z-40 flex flex-col bg-page px-4 py-3" : "flex h-full flex-col px-6 pb-3 pt-2"}
     >
-      {/* Layar penuh menutupi baris tab, jadi alatnya pindah ke baris sendiri di dalamnya. */}
-      {fullscreen ? <div className="mb-3 flex justify-end">{tools}</div> : <TabTools>{tools}</TabTools>}
+      {/* Layar penuh menutupi baris alat, jadi isinya pindah ke baris sendiri di dalamnya. */}
+      {fullscreen ? (
+        <div className="mb-3 flex items-center justify-end gap-2">
+          {browser}
+          {tools}
+        </div>
+      ) : (
+        <TabTools end={tools}>{browser}</TabTools>
+      )}
 
       {(held || controlError) && (
         <p
@@ -295,7 +302,7 @@ export const LiveView = memo(function LiveView({
                   aria-label="Nama profil sesi"
                   maxLength={40}
                   autoFocus
-                  className="h-7 w-36 rounded-md border border-line bg-page px-2 font-mono text-xs text-ink outline-none focus:border-accent"
+                  className="h-7 w-36 rounded-md border border-line bg-page px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
                 />
                 <Button type="submit" variant="primary" size="xs" disabled={sessionSaving || !sessionName.trim()}>
                   {sessionSaving ? "Menyimpan…" : "Simpan"}
@@ -320,7 +327,7 @@ export const LiveView = memo(function LiveView({
             )}
             {sessionFeedback && (
               <span
-                className={`shrink-0 rounded px-2 py-0.5 text-[11px] ${
+                className={`shrink-0 rounded px-2 py-0.5 text-[10.5px] ${
                   sessionFeedback.ok ? "bg-tag-green text-tag-green-ink" : "bg-tag-red text-tag-red-ink"
                 }`}
               >
@@ -329,7 +336,7 @@ export const LiveView = memo(function LiveView({
             )}
           </div>
         ) : (
-          <div className="flex h-9 shrink-0 items-center gap-2.5 border-b border-line bg-panel pl-3 pr-1.5 text-xs text-muted">
+          <div className="flex h-9 shrink-0 items-center gap-2.5 border-b border-line bg-panel pl-3 pr-1.5 text-[11px] text-muted">
             <GlobeIcon className="h-3.5 w-3.5 shrink-0 text-faint" />
             <span className="min-w-0 flex-1 truncate font-mono" title={live.url}>
               {live.url ?? "—"}
@@ -361,7 +368,7 @@ export const LiveView = memo(function LiveView({
                   className={`h-full w-full object-contain ${frameReady ? "" : "opacity-0"}`}
                 />
                 {!frameReady && (
-                  <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-xs text-faint">
+                  <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-[11px] text-faint">
                     Menyambungkan tampilan live…
                   </div>
                 )}
@@ -377,7 +384,7 @@ export const LiveView = memo(function LiveView({
             <div className="grid h-full place-items-center px-6 text-center text-sm text-faint">
               <div>
                 <p>Browser sedang tidak berjalan.</p>
-                <p className="mt-1 text-xs text-faint">
+                <p className="mt-1 text-[11px] text-faint">
                   Panel ini menyala sendiri begitu bot membuka halaman. Hanya tugas QA dan UI/UX yang memakai browser.
                 </p>
               </div>
@@ -386,7 +393,7 @@ export const LiveView = memo(function LiveView({
         </div>
       </div>
 
-      <div className="mt-2 flex h-7 shrink-0 items-center gap-2.5 text-xs text-muted">
+      <div className="mt-2 flex h-7 shrink-0 items-center gap-2.5 text-[11px] text-muted">
         <span
           aria-hidden="true"
           className={`h-2 w-2 shrink-0 rounded-full ${live.active ? "bg-live-dot motion-safe:animate-pulse" : "bg-line-strong"}`}

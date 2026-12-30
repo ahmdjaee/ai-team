@@ -194,7 +194,7 @@ export function Combobox({
                 open ? "bg-hover text-ink" : ""
               }`
             : variant === "title"
-              ? `inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold text-ink outline-none transition-colors hover:bg-hover/60 focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 ${
+              ? `inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-ink outline-none transition-colors hover:bg-hover/60 focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 ${
                   open ? "bg-hover/60" : ""
                 }`
               : `flex w-full items-center gap-1.5 rounded-lg border border-line bg-raised ${pad} text-left ${

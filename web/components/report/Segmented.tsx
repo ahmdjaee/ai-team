@@ -1,5 +1,5 @@
 /**
- * Saklar tampilan ringkas untuk baris tab (Ringkasan | Temuan, Papan | Daftar, Unified | Split).
+ * Saklar tampilan ringkas untuk baris alat, segaya dengan `TabBar` (Ringkasan | Temuan, Papan | Daftar, Unified | Split).
  * `kind="radio"` memakai peran radio; bawaannya tombol biasa dengan `aria-pressed`.
  */
 export function Segmented<Value extends string>({
@@ -26,7 +26,7 @@ export function Segmented<Value extends string>({
 }) {
   const radio = kind === "radio";
   return (
-    <div role={radio ? "radiogroup" : "group"} aria-label={ariaLabel} className="flex shrink-0 gap-0.5 rounded-lg bg-sunken p-0.5">
+    <div role={radio ? "radiogroup" : "group"} aria-label={ariaLabel} className="flex shrink-0 gap-0.5 rounded-lg border border-line bg-panel p-0.5">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -42,7 +42,7 @@ export function Segmented<Value extends string>({
             data-segment={option.value}
             {...option.data}
             className={`h-6 whitespace-nowrap rounded-md px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 ${
-              active ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
+              active ? "bg-hover text-ink" : "text-muted hover:text-ink"
             }`}
           >
             {option.label}

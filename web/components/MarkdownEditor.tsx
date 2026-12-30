@@ -15,7 +15,7 @@ const RichEditor = lazy(() => loadRich().then((module) => ({ default: module.Ric
 const RAW_ONLY_NOTE =
   "Dokumen ini hanya bisa disunting di Raw. Ada penulisan (misalnya gambar, HTML, atau entitas) yang akan berubah kalau ditulis ulang oleh Editor.";
 
-const RAW_TEXT = "font-mono text-[13px] leading-[26px]";
+const RAW_TEXT = "font-mono text-xs leading-[26px]";
 
 /** Sumber Markdown apa adanya, dengan nomor baris. Tingginya mengikuti isi; yang menggulir adalah pembungkusnya. */
 function RawEditor({ value, onChange, ariaLabel }: { value: string; onChange: (text: string) => void; ariaLabel: string }) {
@@ -57,7 +57,7 @@ function RawEditor({ value, onChange, ariaLabel }: { value: string; onChange: (t
  * />
  * ```
  *
- * - Saklar Editor | Raw, penanda "belum disimpan", dan tombol Simpan dirender lewat `TabTools`, jadi muncul di baris tab
+ * - Saklar Editor | Raw, penanda "belum disimpan", dan tombol Simpan dirender lewat `TabTools`, jadi muncul di baris alat
  *   halaman yang punya `TabToolsProvider`.
  * - `onSave` kosong berarti penyimpanan diurus pemanggil lewat `onDraft` (mis. form Pengaturan); tombol Simpan tidak
  *   ditampilkan. `autosave` menampilkan "Tersimpan otomatis" sebagai gantinya.
@@ -171,56 +171,84 @@ export function MarkdownEditor({
     }
   };
 
+  // Klik di area kosong (di bawah atau di samping dokumen) menaruh kursor di baris terakhir, seperti di editor dokumen.
+  const focusEnd = useRef<(() => void) | undefined>(undefined);
+  const surface = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const own = surface.current;
+    // Varian halaman: area kosongnya milik wadah gulir di luar komponen ini.
+    const outer = variant === "page" ? own?.parentElement : undefined;
+    if (!own) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0 || !focusEnd.current) return;
+      if (event.target !== own && event.target !== outer) return;
+      event.preventDefault();
+      focusEnd.current();
+    };
+    own.addEventListener("mousedown", onMouseDown);
+    outer?.addEventListener("mousedown", onMouseDown);
+    return () => {
+      own.removeEventListener("mousedown", onMouseDown);
+      outer?.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [variant]);
+
   const body =
     shown === "raw" ? (
       <RawEditor value={text} onChange={edit} ariaLabel={`${ariaLabel} (Markdown)`} />
     ) : (
-      <Suspense fallback={<p className="text-[13px] text-faint">Memuat editor…</p>}>
-        <RichEditor key={epoch} initial={text} onChange={edit} ariaLabel={ariaLabel} placeholder={placeholder} />
+      <Suspense fallback={<p className="text-xs text-faint">Memuat editor…</p>}>
+        <RichEditor key={epoch} initial={text} onChange={edit} ariaLabel={ariaLabel} placeholder={placeholder} focusEnd={focusEnd} />
       </Suspense>
     );
 
   return (
     <>
-      <TabTools>
-        <div data-markdown-tools className="flex items-center gap-2.5">
-          {onSave && dirty && (
-            <span className="shrink-0 rounded-md bg-tag-yellow px-2 py-0.5 text-xs font-medium text-tag-yellow-ink">
-              Belum disimpan
-            </span>
-          )}
-          {autosave && <span className="shrink-0 text-xs text-muted">Tersimpan otomatis</span>}
-          {onSave && !autosave && (
-            <Button size="xs" variant={dirty ? "primary" : "secondary"} onClick={() => void save()} disabled={saving || !dirty}>
-              {saving ? "Menyimpan…" : dirty ? "Simpan" : "Tersimpan"}
-            </Button>
-          )}
-          <Segmented
-            ariaLabel="Mode editor"
-            value={shown}
-            onChange={choose}
-            options={[
-              { value: "editor", label: "Editor", title: rawOnly ? RAW_ONLY_NOTE : undefined },
-              { value: "raw", label: "Raw" },
-            ]}
-          />
-        </div>
+      <TabTools
+        end={
+          (onSave || autosave) && (
+            <div data-markdown-tools className="flex items-center gap-2.5">
+              {onSave && dirty && (
+                <span className="shrink-0 rounded-md bg-tag-yellow px-2 py-0.5 text-[11px] font-medium text-tag-yellow-ink">
+                  Belum disimpan
+                </span>
+              )}
+              {autosave && <span className="shrink-0 text-[11px] text-muted">Tersimpan otomatis</span>}
+              {onSave && !autosave && (
+                <Button size="xs" variant={dirty ? "primary" : "secondary"} onClick={() => void save()} disabled={saving || !dirty}>
+                  {saving ? "Menyimpan…" : dirty ? "Simpan" : "Tersimpan"}
+                </Button>
+              )}
+            </div>
+          )
+        }
+      >
+        <Segmented
+          ariaLabel="Mode editor"
+          value={shown}
+          onChange={choose}
+          options={[
+            { value: "editor", label: "Editor", title: rawOnly ? RAW_ONLY_NOTE : undefined },
+            { value: "raw", label: "Raw" },
+          ]}
+        />
       </TabTools>
 
       {variant === "box" ? (
         <div
+          ref={surface}
           data-markdown-view={shown}
           className="md-box max-h-[26rem] overflow-y-auto rounded-lg border border-line-strong bg-raised px-3.5 py-2.5 focus-within:border-accent"
         >
-          {rawOnly && <p className="mb-2 text-xs leading-5 text-muted">{RAW_ONLY_NOTE}</p>}
+          {rawOnly && <p className="mb-2 text-[11px] leading-5 text-muted">{RAW_ONLY_NOTE}</p>}
           {body}
         </div>
       ) : (
-        <div data-markdown-view={shown} className="mx-auto w-full max-w-[720px]">
-          {note && <p className="mb-5 text-[13px] leading-5 text-muted">{note}</p>}
-          {rawOnly && <p className="mb-5 rounded-lg bg-sunken px-3 py-2 text-[13px] leading-5 text-muted">{RAW_ONLY_NOTE}</p>}
+        <div ref={surface} data-markdown-view={shown} className="mx-auto w-full max-w-[720px]">
+          {note && <p className="mb-5 text-xs leading-5 text-muted">{note}</p>}
+          {rawOnly && <p className="mb-5 rounded-lg bg-sunken px-3 py-2 text-xs leading-5 text-muted">{RAW_ONLY_NOTE}</p>}
           {body}
-          {footer && <p className="mt-8 text-[13px] leading-5 text-muted">{footer}</p>}
+          {footer && <p className="mt-8 text-xs leading-5 text-muted">{footer}</p>}
         </div>
       )}
     </>

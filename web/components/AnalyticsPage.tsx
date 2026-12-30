@@ -43,15 +43,13 @@ export function AnalyticsPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Analitik"
-        actions={
-          <span className="pr-2 text-xs text-faint">Biaya berasal dari Claude. Penugasan Gemini dihitung per tugas.</span>
-        }
+        meta={<span className="hidden @3xl:inline">Biaya berasal dari Claude. Penugasan Gemini dihitung per tugas.</span>}
+        tabs={<TabBar ariaLabel="Periode" tabs={PERIOD_TABS} value={period} onChange={setPeriod} />}
       />
-      <TabBar ariaLabel="Periode" tabs={PERIOD_TABS} value={period} onChange={setPeriod} />
 
       <div className="@container min-h-0 flex-1 space-y-9 overflow-y-auto px-6 pt-7 pb-10">
-        {error && <p className="rounded-lg bg-tag-red px-3 py-2 text-[13px] text-tag-red-ink">{error}</p>}
-        {!analytics && !error && <p className="text-[13px] text-faint">Memuat analitik…</p>}
+        {error && <p className="rounded-lg bg-tag-red px-3 py-2 text-xs text-tag-red-ink">{error}</p>}
+        {!analytics && !error && <p className="text-xs text-faint">Memuat analitik…</p>}
         {analytics && (
           <>
             {quotaAlerts.length > 0 && <QuotaNotice alerts={quotaAlerts} />}
@@ -62,7 +60,7 @@ export function AnalyticsPage() {
               <section>
                 <SectionTitle>Per project</SectionTitle>
                 {analytics.byProject.length === 0 && (
-                  <p className="py-2 text-[13px] text-faint">Belum ada pemakaian pada rentang ini.</p>
+                  <p className="py-2 text-xs text-faint">Belum ada pemakaian pada rentang ini.</p>
                 )}
                 {analytics.byProject.map((row) => (
                   <Row key={row.projectId} cost={row.totalCostUsd}>
@@ -93,13 +91,13 @@ export function AnalyticsPage() {
                 {analytics.topTasks.map((item) => (
                   <Row key={item.id} cost={item.totalCostUsd}>
                     <Link to={taskPath(item.id)} className="min-w-0 flex-1 truncate text-ink hover:underline">
-                      <span className="mr-2 text-xs text-faint">{item.id}</span>
+                      <span className="mr-2 text-[11px] text-faint">{item.id}</span>
                       {item.title}
                     </Link>
-                    <span className="max-w-[30%] shrink-0 truncate text-xs text-faint">
+                    <span className="max-w-[30%] shrink-0 truncate text-[11px] text-faint">
                       {roleShortOf(item.role)} · {item.projectName}
                     </span>
-                    <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs ${STATUS_STYLE[item.status]}`}>
+                    <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10.5px] ${STATUS_STYLE[item.status]}`}>
                       {STATUS_LABEL[item.status]}
                     </span>
                   </Row>
@@ -114,13 +112,13 @@ export function AnalyticsPage() {
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="text-sm font-semibold text-ink">{children}</h2>;
+  return <h2 className="text-xs font-semibold text-ink">{children}</h2>;
 }
 
 /** Baris tabel bergaris tipis; biaya selalu di kolom paling kanan. */
 function Row({ cost, children }: { cost: number; children: ReactNode }) {
   return (
-    <div className="flex h-10 items-center gap-3 border-b border-line text-[13px]">
+    <div className="flex h-10 items-center gap-3 border-b border-line text-xs">
       {children}
       <span className="w-20 shrink-0 text-right font-medium tabular-nums text-ink">{usd(cost)}</span>
     </div>
@@ -135,7 +133,7 @@ function QuotaNotice({ alerts }: { alerts: QuotaAlert[] }) {
     })
     .join(" · ");
   return (
-    <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tag-yellow px-3 py-2 text-[13px] text-tag-yellow-ink">
+    <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tag-yellow px-3 py-2 text-xs text-tag-yellow-ink">
       <div>
         <strong>Peringatan kuota langganan:</strong> {text}
       </div>
@@ -179,9 +177,9 @@ function Totals({ analytics }: { analytics: UsageAnalytics }) {
             index === 2 ? "@3xl:border-l @3xl:border-line @3xl:pl-6" : ""
           }`}
         >
-          <p className="text-xs text-muted">{figure.label}</p>
+          <p className="text-[11px] text-muted">{figure.label}</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{figure.value}</p>
-          <p className="mt-1 text-xs text-faint">{figure.note}</p>
+          <p className="mt-1 text-[11px] text-faint">{figure.note}</p>
         </div>
       ))}
     </section>
@@ -202,10 +200,10 @@ function DailyCost({ daily, allTime }: { daily: UsageAnalytics["daily"]; allTime
         <div className="flex items-baseline gap-2">
           <SectionTitle>Biaya harian</SectionTitle>
           {/* Server hanya mengirim tren 30 hari untuk seluruh riwayat. */}
-          {allTime && <span className="text-xs text-faint">{daily.length} hari terakhir</span>}
+          {allTime && <span className="text-[11px] text-faint">{daily.length} hari terakhir</span>}
         </div>
         {peak && (
-          <span className="text-xs tabular-nums text-faint">
+          <span className="text-[11px] tabular-nums text-faint">
             Puncak {usd(peak.costUsd)} pada {shortDate(peak.date)}
           </span>
         )}
@@ -226,7 +224,7 @@ function DailyCost({ daily, allTime }: { daily: UsageAnalytics["daily"]; allTime
           </div>
         ))}
       </div>
-      <div className={`mt-2 flex text-xs tabular-nums text-faint ${each ? gap : "justify-between"}`}>
+      <div className={`mt-2 flex text-[11px] tabular-nums text-faint ${each ? gap : "justify-between"}`}>
         {labels.map((point) => (
           <span key={point.date} className={each ? "min-w-0 flex-1 text-center" : ""}>
             {shortDate(point.date)}

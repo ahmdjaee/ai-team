@@ -10,7 +10,7 @@ const NOTE_CLASS: Record<DiffStatusNote["tone"], string> = {
 
 function Counts({ entry }: { entry: DiffFileMeta }) {
   return (
-    <span className="shrink-0 font-mono text-xs">
+    <span className="shrink-0 font-mono text-[11px]">
       {entry.additions > 0 && <span className="text-tag-green-ink">+{entry.additions}</span>}
       {entry.additions > 0 && entry.deletions > 0 && " "}
       {entry.deletions > 0 && <span className="text-tag-red-ink">−{entry.deletions}</span>}
@@ -47,7 +47,7 @@ export function DiffFileList({
               <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{name}</span>
               <Counts entry={entry} />
             </span>
-            <span className="mt-0.5 flex min-h-4 items-baseline gap-2 text-xs">
+            <span className="mt-0.5 flex min-h-4 items-baseline gap-2 text-[11px]">
               <span className="min-w-0 flex-1 truncate text-faint">{diffFileDetail(dir, entry.source)}</span>
               {note && <span className={`shrink-0 ${NOTE_CLASS[note.tone]}`}>{note.text}</span>}
             </span>

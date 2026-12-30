@@ -196,7 +196,7 @@ export const DiffFileCard = memo(function DiffFileCard({
           >
             {status.label}
           </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-ink" title={activeMeta.path}>
+          <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium text-ink" title={activeMeta.path}>
             {activeMeta.oldPath ? `${activeMeta.oldPath}  →  ${activeMeta.path}` : activeMeta.path}
           </span>
         </button>
@@ -205,11 +205,11 @@ export const DiffFileCard = memo(function DiffFileCard({
             {comments.length} catatan
           </span>
         )}
-        <span className="shrink-0 text-xs text-faint">{source.label}</span>
+        <span className="shrink-0 text-[11px] text-faint">{source.label}</span>
         <button
           type="button"
           onClick={copyPath}
-          className="shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink hover:bg-hover"
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-ink hover:bg-hover"
         >
           {copied ? "Tersalin" : "Salin path"}
         </button>
@@ -227,7 +227,7 @@ export const DiffFileCard = memo(function DiffFileCard({
                 <span className="font-mono font-semibold text-ink">
                   {activeMeta.path}:{activeDraftLine.line}
                 </span>
-                <span className="rounded bg-hover px-1.5 py-0.5 text-[11px] text-muted">
+                <span className="rounded bg-hover px-1.5 py-0.5 text-[10.5px] text-muted">
                   {activeDraftLine.side === "old" ? "baris lama" : "baris baru"}
                 </span>
                 {activeDraftLine.code.trim() && (
@@ -264,15 +264,15 @@ export const DiffFileCard = memo(function DiffFileCard({
             </div>
           )}
           {comments && comments.length > 0 && (
-            <div data-diff-file-comments className="divide-y divide-line border-b border-line bg-panel/50 text-xs">
+            <div data-diff-file-comments className="divide-y divide-line border-b border-line bg-panel/50 text-[11px]">
               {comments.map((item) => (
                 <div key={item.id} className="flex items-start gap-2.5 px-3.5 py-2">
-                  <span className="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink">
+                  <span className="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-accent-ink">
                     {item.side === "old" ? `−L${item.line}` : `L${item.line}`}
                   </span>
                   <div className="min-w-0 flex-1">
                     {item.code.trim() && (
-                      <code className="mb-0.5 block truncate font-mono text-[11px] text-faint">{item.code.trim()}</code>
+                      <code className="mb-0.5 block truncate font-mono text-[10.5px] text-faint">{item.code.trim()}</code>
                     )}
                     <p className="whitespace-pre-wrap text-ink">{item.body}</p>
                   </div>
@@ -282,7 +282,7 @@ export const DiffFileCard = memo(function DiffFileCard({
                       onClick={() => onDeleteComment(item.id)}
                       aria-label={`Hapus catatan baris ${item.line}`}
                       title="Hapus catatan"
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-faint hover:bg-hover hover:text-tag-red-ink"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-faint hover:bg-hover hover:text-tag-red-ink"
                     >
                       ✕
                     </button>

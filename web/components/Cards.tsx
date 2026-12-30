@@ -82,9 +82,9 @@ function DecisionCard({
         className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/50"
       >
         <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-tag-yellow-ink" />
-        <span className="shrink-0 text-[13px] font-semibold text-ink">{title}</span>
-        {meta && <span className="shrink-0 text-xs text-faint">{meta}</span>}
-        {!open && preview && <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview}</span>}
+        <span className="shrink-0 text-xs font-semibold text-ink">{title}</span>
+        {meta && <span className="shrink-0 text-[11px] text-faint">{meta}</span>}
+        {!open && preview && <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{preview}</span>}
         <ChevronIcon open={open} className="ml-auto h-3.5 w-3.5 shrink-0 text-muted" />
       </button>
       {open && <div className="max-h-[45vh] overflow-y-auto border-t border-line px-3.5 py-3">{children}</div>}
@@ -107,13 +107,13 @@ export function ApprovalCard({ event }: { event: Approval }) {
 
   return (
     <DecisionCard kind="approval" title="Butuh persetujuan Anda" meta={event.toolName} preview={preview}>
-      {event.description && <p className="text-[13px] leading-relaxed text-muted">{event.description}</p>}
+      {event.description && <p className="text-xs leading-relaxed text-muted">{event.description}</p>}
       <pre
-        className={`${event.description ? "mt-2" : ""} overflow-x-auto rounded-lg bg-sunken px-3 py-2.5 font-mono text-[13px] text-ink`}
+        className={`${event.description ? "mt-2" : ""} overflow-x-auto rounded-lg bg-sunken px-3 py-2.5 font-mono text-xs text-ink`}
       >
         {command}
       </pre>
-      {event.reason && <p className="mt-2 text-xs text-muted">Alasan ditanyakan: {event.reason}</p>}
+      {event.reason && <p className="mt-2 text-[11px] text-muted">Alasan ditanyakan: {event.reason}</p>}
 
       {showReason && (
         <textarea
@@ -126,7 +126,7 @@ export function ApprovalCard({ event }: { event: Approval }) {
             }
           }}
           placeholder="Alasan penolakan / arahan untuk agen (opsional)…"
-          className="mt-2.5 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-[13px] text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
+          className="mt-2.5 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-xs text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
           rows={2}
           autoFocus
         />
@@ -234,7 +234,7 @@ export function QuestionCard({ event }: { event: Question }) {
                 }
               }}
               placeholder="atau tulis jawaban sendiri…"
-              className="mt-2 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-[13px] text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
+              className="mt-2 w-full rounded-lg border border-line bg-page px-2.5 py-1.5 text-xs text-ink placeholder:text-faint outline-none transition-colors focus:border-line-strong"
             />
           </div>
         ))}

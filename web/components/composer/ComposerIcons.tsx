@@ -65,7 +65,7 @@ export function RoleAvatar({ role, size = "sm" }: { role: RoleId; size?: "sm" | 
     <span
       aria-hidden="true"
       className={`flex shrink-0 items-center justify-center rounded-full font-bold ${tone.surface} ${tone.ink} ${
-        size === "md" ? "h-7 w-7 text-[11px]" : "h-6 w-6 text-[11px]"
+        size === "md" ? "h-7 w-7 text-[10px]" : "h-6 w-6 text-[9px]"
       }`}
     >
       {roleCodeOf(role)}

@@ -53,7 +53,7 @@ export function TaskSettings({ detail }: { detail: TaskDetail }) {
   return (
     <div className="h-full overflow-y-auto px-6 py-8">
       <div className="mx-auto max-w-[720px]">
-        <h3 className="text-[15px] font-semibold text-ink">Zona berbahaya</h3>
+        <h3 className="text-xs font-semibold text-ink">Zona berbahaya</h3>
         <div data-danger-zone className="mt-3 rounded-xl border border-tag-red-ink/40">
           <div className="flex flex-wrap items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
@@ -75,7 +75,7 @@ export function TaskSettings({ detail }: { detail: TaskDetail }) {
               data-delete-open
               onClick={() => setConfirming(true)}
               disabled={active}
-              className="shrink-0 rounded-lg border border-tag-red-ink/40 px-3 py-1.5 text-[13px] font-medium text-tag-red-ink hover:bg-tag-red disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              className="shrink-0 rounded-lg border border-tag-red-ink/40 px-3 py-1.5 text-sm font-medium text-tag-red-ink hover:bg-tag-red disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             >
               Hapus tugas ini…
             </button>
@@ -136,7 +136,7 @@ function DeleteTaskDialog({
         className="w-full max-w-md rounded-xl border border-line bg-raised p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 id="delete-task-title" className="text-base font-semibold text-ink">
+        <h3 id="delete-task-title" className="text-sm font-semibold text-ink">
           Hapus {task.id}?
         </h3>
         <p className="mt-1 truncate text-xs text-muted" title={task.title}>

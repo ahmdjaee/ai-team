@@ -11,7 +11,7 @@ import { ENGINE_SHORT, useEngines } from "./EnginePicker.tsx";
 import { SpinnerIcon, StatusCard } from "./ChatBits.tsx";
 import { PageHeader } from "./PageHeader.tsx";
 import { TabBar } from "./TabBar.tsx";
-import { TabToolsProvider } from "./TabTools.tsx";
+import { TabToolsProvider, ToolRow } from "./TabTools.tsx";
 import { TaskThread } from "./TaskThread.tsx";
 import { OwnerMessage } from "./thread/ThreadMessages.tsx";
 import { Tooltip } from "./Tooltip.tsx";
@@ -37,9 +37,11 @@ function EngineWarning({ engine = "claude" }: { engine?: EngineId }) {
     <Link
       to={settingsPath("accounts")}
       title={info.reason}
+      aria-label={`${ENGINE_SHORT[engine]} · akun belum siap`}
       className="shrink-0 rounded bg-tag-yellow px-1.5 py-0.5 text-[11px] text-tag-yellow-ink hover:underline"
     >
-      {ENGINE_SHORT[engine]} · akun belum siap
+      {ENGINE_SHORT[engine]}
+      <span className="hidden @4xl:inline"> · akun belum siap</span>
     </Link>
   );
 }
@@ -224,7 +226,7 @@ export function TaskDetail({
   // Pindah tugas tidak boleh meninggalkan nama tugas sebelumnya di kotak sunting.
   useEffect(() => setTitleDraft(undefined), [taskId]);
 
-  // Tempat alat konteks di kanan baris tab; diisi isi tab lewat `TabTools`.
+  // Baris alat di bawah kepala halaman; diisi isi tab lewat `TabTools`.
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const diffFiles = useDiffFileCount(taskId, detail?.task.id === taskId ? detail.task.projectId : undefined, busy, tab === "diff");
 
@@ -310,7 +312,7 @@ export function TaskDetail({
                   if (e.key === "Enter") saveTitle();
                   if (e.key === "Escape") setTitleDraft(undefined);
                 }}
-                className="-mx-1.5 w-[min(30rem,45vw)] min-w-0 rounded border border-accent bg-page px-1.5 text-[15px] font-semibold text-ink outline-none"
+                className="-mx-1.5 w-[min(30rem,45vw)] min-w-0 rounded border border-accent bg-page px-1.5 text-[13px] font-semibold text-ink outline-none"
               />
             )
           }
@@ -327,12 +329,26 @@ export function TaskDetail({
                   type="button"
                   onClick={() => onTab("diff")}
                   title={`Worktree terisolasi: ${task.worktree.branch} (${task.worktree.path})`}
-                  className="hidden max-w-40 truncate rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink hover:opacity-90 lg:block"
+                  className="hidden max-w-40 truncate rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-accent-ink hover:opacity-90 @5xl:block"
                 >
                   {task.worktree.branch}
                 </button>
               )}
             </>
+          }
+          tabs={
+            <TabBar
+              ariaLabel="Tampilan tugas"
+              tabs={taskTabs({
+                live: live.active,
+                assets: detail.assets.length,
+                docs: detail.docs.length,
+                notes: detail.hasNotes,
+                diffFiles,
+              })}
+              value={tab}
+              onChange={(next) => onTab(next)}
+            />
           }
           actions={
             <>
@@ -341,7 +357,7 @@ export function TaskDetail({
                 onClick={() => setAsking((value) => !value)}
                 title="Tanya soal tugas ini tanpa mengganggu percakapan utama (Ctrl+K)"
                 aria-pressed={asking}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                   asking ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-hover hover:text-ink"
                 }`}
               >
@@ -354,7 +370,7 @@ export function TaskDetail({
                   type="button"
                   onClick={() => void api.interrupt(task.id).then(onChanged)}
                   title="Hentikan giliran agen (Esc)"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-tag-red-ink transition-colors hover:bg-tag-red"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-tag-red-ink transition-colors hover:bg-tag-red"
                 >
                   <span className="h-2 w-2 rounded-[2px] bg-current" aria-hidden="true" />
                   <span>Stop</span>
@@ -378,19 +394,7 @@ export function TaskDetail({
             </>
           }
         />
-        <TabBar
-          ariaLabel="Tampilan tugas"
-          tabs={taskTabs({
-            live: live.active,
-            assets: detail.assets.length,
-            docs: detail.docs.length,
-            notes: detail.hasNotes,
-            diffFiles,
-          })}
-          value={tab}
-          onChange={(next) => onTab(next)}
-          right={<div ref={setTools} className="flex items-center gap-2" />}
-        />
+        <ToolRow slot={setTools} />
       </div>
 
       <div className="min-h-0 flex-1">

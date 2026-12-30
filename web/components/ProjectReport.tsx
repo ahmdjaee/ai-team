@@ -53,9 +53,9 @@ const COVERAGE_LABEL: Record<CoverageState, string> = {
 const SEVERITY_RANK: FindingSeverity[] = ["blocker", "major", "minor"];
 
 const BOX = "mx-auto max-w-[720px] text-sm text-muted";
-const TITLE = "text-base font-semibold text-ink";
+const TITLE = "text-sm font-semibold text-ink";
 const TOGGLE = "flex w-full items-center gap-2 py-3 text-left text-sm font-medium text-ink hover:text-muted";
-const TH = "py-2.5 text-xs font-medium text-muted";
+const TH = "py-2.5 font-medium text-muted";
 
 const VERDICT_STYLE: Record<ReportVerdict, string> = {
   SIAP: "bg-tag-green text-tag-green-ink",
@@ -81,7 +81,7 @@ function Disclosure({
       <button type="button" onClick={onToggle} className={TOGGLE} aria-expanded={open}>
         <span aria-hidden className="text-faint">{open ? "▾" : "▸"}</span>
         <span>{title}</span>
-        {note && <span className="text-xs font-normal text-faint">{note}</span>}
+        {note && <span className="text-[11px] font-normal text-faint">{note}</span>}
       </button>
       {open && <div className="pb-4">{children}</div>}
     </>
@@ -237,7 +237,38 @@ export function ProjectReport({
 
   return (
     <div>
-      <TabTools>
+      <TabTools
+        end={
+          <>
+            {section === "findings" && (
+              <Segmented
+                ariaLabel="Tampilan register"
+                options={[
+                  { value: "board", label: "Papan" },
+                  { value: "list", label: "Daftar" },
+                ]}
+                value={board ? "board" : "list"}
+                onChange={(next) => setBoard(next === "board")}
+              />
+            )}
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={sync}
+              disabled={curator.running || !curator.engine}
+              title={
+                curator.engine
+                  ? "Jalankan kurator sekarang: tautkan laporan baru ke register, perbarui status, rapikan memori"
+                  : "Kurator butuh akun Claude atau Gemini — tambahkan di Pengaturan → Akun AI"
+              }
+            >
+              {curator.running ? "Mengurasi…" : "Sinkronkan"}
+              {!curator.running && curator.pending > 0 ? ` (${curator.pending})` : ""}
+            </Button>
+            <ExportMenu ariaLabel="Ekspor report" items={exports} />
+          </>
+        }
+      >
         <Segmented
           ariaLabel="Bagian report"
           options={[
@@ -247,39 +278,13 @@ export function ProjectReport({
           value={section}
           onChange={setSection}
         />
-        {section === "findings" && (
-          <Segmented
-            ariaLabel="Tampilan register"
-            options={[
-              { value: "board", label: "Papan" },
-              { value: "list", label: "Daftar" },
-            ]}
-            value={board ? "board" : "list"}
-            onChange={(next) => setBoard(next === "board")}
-          />
-        )}
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={sync}
-          disabled={curator.running || !curator.engine}
-          title={
-            curator.engine
-              ? "Jalankan kurator sekarang: tautkan laporan baru ke register, perbarui status, rapikan memori"
-              : "Kurator butuh akun Claude atau Gemini — tambahkan di Pengaturan → Akun AI"
-          }
-        >
-          {curator.running ? "Mengurasi…" : "Sinkronkan"}
-          {!curator.running && curator.pending > 0 ? ` (${curator.pending})` : ""}
-        </Button>
-        <ExportMenu ariaLabel="Ekspor report" items={exports} />
       </TabTools>
 
       {section === "summary" ? (
         <div className="mx-auto max-w-[720px] space-y-9">
           {/* ---------- kesimpulan ---------- */}
           <section data-report-summary>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
               <span
                 data-report-verdict={verdict ?? ""}
                 className={`rounded-md px-2 py-0.5 text-xs font-medium ${verdict ? VERDICT_STYLE[verdict] : "bg-hover text-muted"}`}
@@ -289,11 +294,11 @@ export function ProjectReport({
               <span>{openCountsText(counts)}</span>
               <span className="ml-auto text-xs text-faint">{curatorStamp(curator)}</span>
             </div>
-            <h2 className="mt-3 text-2xl font-semibold text-ink">{projectName ? `Status ${projectName}` : "Status project"}</h2>
+            <h2 className="mt-3 text-xl font-semibold text-ink">{projectName ? `Status ${projectName}` : "Status project"}</h2>
             {report.state.trim() ? (
               <div className="markdown mt-3" dangerouslySetInnerHTML={{ __html: stateHtml }} />
             ) : (
-              <p className="mt-3 text-sm text-muted">
+              <p className="mt-3 text-[13px] text-muted">
                 Kesimpulan ditulis kurator setelah laporan pertama dikurasi. Tekan Sinkronkan untuk memulai.
               </p>
             )}
@@ -303,7 +308,7 @@ export function ProjectReport({
               </p>
             )}
             {curator.lastError && <p className="mt-3 text-xs text-tag-red-ink">Kurasi terakhir gagal: {curator.lastError}</p>}
-            <p className="mt-3 text-xs text-faint">
+            <p className="mt-3 text-[11px] text-faint">
               {curatorDetails(curator)} · {active.length} temuan tercatat
             </p>
           </section>
@@ -325,7 +330,7 @@ export function ProjectReport({
           {perArea.length > 0 && (
             <section data-report-areas>
               <h3 className={TITLE}>Per area</h3>
-              <table className="mt-1 w-full table-fixed text-sm">
+              <table className="mt-1 w-full table-fixed text-[11.5px]">
                 <thead>
                   <tr className="border-b border-line">
                     <th scope="col" className={`${TH} text-left`}>Area</th>
@@ -361,7 +366,7 @@ export function ProjectReport({
                 >
                   <ul className="divide-y divide-line">
                     {report.unlinked.map((item) => (
-                      <li key={`${item.taskId}-${item.id}`} data-unlinked-row className="flex items-baseline gap-2 py-2 text-xs">
+                      <li key={`${item.taskId}-${item.id}`} data-unlinked-row className="flex items-baseline gap-2 py-2 text-[11px]">
                         <TaskRef taskId={item.taskId} deleted={report.deletedTasks} search={search} />
                         <span className="shrink-0 font-mono text-faint">{item.id}</span>
                         <span className="shrink-0 rounded bg-hover px-1 text-muted">{item.severity}</span>
@@ -382,7 +387,7 @@ export function ProjectReport({
               >
                 <ul className="divide-y divide-line">
                   {report.log.map((entry, index) => (
-                    <li key={`${entry.at}-${index}`} data-log-row className="flex items-start gap-2 py-2 text-xs">
+                    <li key={`${entry.at}-${index}`} data-log-row className="flex items-start gap-2 py-2 text-[11px]">
                       <span className="shrink-0 text-faint">{stamp(entry.at)}</span>
                       <span className="shrink-0 rounded bg-hover px-1 text-muted">{entry.by}</span>
                       <span className="min-w-0 flex-1 break-words text-ink">
@@ -466,7 +471,7 @@ export function ProjectReport({
                 )}
               </div>
               {visible.length === 0 ? (
-                <p className="py-3 text-sm text-muted">
+                <p className="py-3 text-[13px] text-muted">
                   {active.length === 0 ? "Register masih kosong — terisi setelah kurator membaca laporan." : "Tidak ada temuan di saringan ini."}
                 </p>
               ) : (
@@ -517,7 +522,7 @@ function CoverageMatrix({
         <p className="mt-2 text-sm text-muted">Belum ada data cakupan — diisi kurator dari tabel `## Cakupan uji` di laporan QA.</p>
       ) : (
         <div className="mt-1 overflow-x-auto">
-          <table className="w-full text-[13px]">
+          <table className="w-full text-xs">
             <thead>
               <tr>
                 <th className={`${TH} pr-3 text-left`}>area</th>
@@ -535,7 +540,7 @@ function CoverageMatrix({
                   {subjects.map((subject) => {
                     const cell = at(area, subject);
                     return (
-                      <td key={subject} className="px-2 py-2 text-xs">
+                      <td key={subject} className="px-2 py-2">
                         {cell ? (
                           cell.taskId && !deleted[cell.taskId] ? (
                             <Link

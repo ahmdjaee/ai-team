@@ -21,7 +21,7 @@ export function TaskRef({ taskId, deleted, search }: { taskId: string; deleted: 
   return (
     <span data-task-ref-deleted={taskId} title={`${gone.title} — dihapus ${stamp(gone.deletedAt)}`} className="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap">
       <span className="font-mono text-faint line-through">{taskId}</span>
-      <span className="rounded bg-hover px-1 text-[11px] text-muted">dihapus</span>
+      <span className="rounded bg-hover px-1 text-[10px] text-muted">dihapus</span>
     </span>
   );
 }

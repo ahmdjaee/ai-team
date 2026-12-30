@@ -183,7 +183,7 @@ function FindingCard({
           )}
           <button
             type="button"
-            className={`group/id inline-flex items-center gap-1 font-mono text-xs transition-colors ${
+            className={`group/id inline-flex items-center gap-1 font-mono text-[11.5px] transition-colors ${
               checked ? "font-medium text-tag-yellow-ink" : "text-muted hover:text-ink"
             }`}
             title={"Salin ID " + item.id}
@@ -233,14 +233,14 @@ function FindingCard({
                 target="_blank"
                 rel="noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-0.5 rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-ink hover:underline"
+                className="inline-flex items-center gap-0.5 rounded bg-hover px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent-ink hover:underline"
               >
                 {ref.tracker === "github" ? "GH" : "PM"} {ref.id} ↗
               </a>
             ) : (
               <span
                 key={`${ref.tracker}-${ref.id}`}
-                className="inline-flex items-center rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                className="inline-flex items-center rounded bg-hover px-1.5 py-0.5 font-mono text-[10px] text-muted"
               >
                 {ref.tracker === "github" ? "GH" : "PM"} {ref.id}
               </span>
@@ -252,7 +252,7 @@ function FindingCard({
       {/* Bottom row: fixed 24px height — metadata swaps cleanly to 2 primary actions on hover (0px shift) */}
       <div className="relative h-6">
         <div
-          className={`flex h-full items-center gap-1.5 text-xs text-muted transition-opacity duration-150 ${
+          className={`flex h-full items-center gap-1.5 text-[11.5px] text-muted transition-opacity duration-150 ${
             canAct ? "group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:opacity-0" : ""
           }`}
         >
@@ -431,7 +431,7 @@ export function FindingBoard({
           {!query && (
             <kbd
               aria-hidden="true"
-              className="hidden h-4 w-4 items-center justify-center rounded bg-hover font-mono text-[11px] text-faint sm:inline-flex"
+              className="hidden h-4 w-4 items-center justify-center rounded bg-hover font-mono text-[10px] text-faint sm:inline-flex"
             >
               /
             </kbd>
@@ -465,7 +465,7 @@ export function FindingBoard({
         />
 
         <div className="flex items-center gap-2.5 sm:ml-auto">
-          <span className={`hidden text-xs lg:inline ${selection.length ? "text-tag-yellow-ink" : "text-faint"}`}>
+          <span className={`hidden text-[11.5px] lg:inline ${selection.length ? "text-tag-yellow-ink" : "text-faint"}`}>
             {summaryText}
           </span>
           <span className="hidden h-3.5 w-px bg-line lg:inline-block" aria-hidden="true" />
@@ -518,11 +518,11 @@ export function FindingBoard({
             >
               <header className="mb-2.5 flex h-6 items-center gap-2 px-1.5">
                 <LaneStatusIcon status={status} className={color} />
-                <h3 className="text-[13px] font-medium text-ink">{title}</h3>
-                <span className="font-mono text-xs text-faint">{items.length}</span>
+                <h3 className="text-[12.5px] font-medium text-ink">{title}</h3>
+                <span className="font-mono text-[11.5px] text-faint">{items.length}</span>
                 {items[0] && actionable(items[0]) && (
                   <label
-                    className={`ml-auto inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium transition-colors ${
+                    className={`ml-auto inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] font-medium transition-colors ${
                       disabled
                         ? "cursor-not-allowed opacity-35"
                         : selectedInLane > 0

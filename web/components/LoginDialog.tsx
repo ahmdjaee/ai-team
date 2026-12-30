@@ -54,7 +54,7 @@ export function AccountDialog({
         className="max-h-full w-full max-w-[480px] overflow-y-auto rounded-xl border border-line bg-raised p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
-          <h2 id={id} className="text-base font-semibold text-ink">
+          <h2 id={id} className="text-sm font-semibold text-ink">
             {title}
           </h2>
           <Tooltip label="Tutup dialog">
@@ -70,10 +70,10 @@ export function AccountDialog({
             </button>
           </Tooltip>
         </div>
-        <p className="mt-1 text-[13px] leading-5 text-muted">{description}</p>
+        <p className="mt-1 text-xs leading-5 text-muted">{description}</p>
         <div className="mt-5">{children}</div>
         <div className="mt-6 flex items-center gap-2">
-          <span className="mr-auto text-xs text-faint">{status}</span>
+          <span className="mr-auto text-[11px] text-faint">{status}</span>
           {actions}
         </div>
       </div>
@@ -84,10 +84,10 @@ export function AccountDialog({
 function Step({ number, title, hint, children }: { number: number; title: string; hint: string; children: ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-hover text-[11px] font-medium text-muted">{number}</span>
+      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-hover text-[10.5px] font-medium text-muted">{number}</span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">{title}</p>
-        <p className="mt-0.5 text-[13px] leading-5 text-muted">{hint}</p>
+        <p className="text-[13px] font-medium text-ink">{title}</p>
+        <p className="mt-0.5 text-xs leading-5 text-muted">{hint}</p>
         <div className="mt-2.5">{children}</div>
       </div>
     </li>
@@ -150,7 +150,7 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
             </Button>
           </>
         ) : phase === "done" ? (
-          <Button size="sm" onClick={() => void close(false)}>
+          <Button onClick={() => void close(false)}>
             Selesai
           </Button>
         ) : (
@@ -158,7 +158,7 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
             <Button variant="secondary" size="sm" onClick={() => void close(false)}>
               Tutup
             </Button>
-            <Button size="sm" onClick={() => void flow.start()} disabled={busy}>
+            <Button onClick={() => void flow.start()} disabled={busy}>
               Coba lagi
             </Button>
           </>
@@ -191,7 +191,7 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
                 </Button>
               </div>
             ) : (
-              <span className="text-[13px] text-faint">Menyiapkan halaman login…</span>
+              <span className="text-xs text-faint">Menyiapkan halaman login…</span>
             )}
           </Step>
           <Step number={2} title="Tempel kode dari halaman itu" hint={HINT[provider].code}>
@@ -208,7 +208,7 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
               spellCheck={false}
               className={`${FIELD} font-mono`}
             />
-            {error && active && <p className="mt-1.5 text-[13px] text-tag-red-ink">{error}</p>}
+            {error && active && <p className="mt-1.5 text-xs text-tag-red-ink">{error}</p>}
           </Step>
         </ol>
       )}

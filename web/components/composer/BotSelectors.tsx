@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { accountForEngine, engineAccount, useAccounts } from "../../accounts.ts";
 import { type EngineId, type EngineInfo, type RoleInfo, type RoleId, type SettingsView } from "../../api.ts";
@@ -7,7 +7,7 @@ import { ENGINE_SHORT, botDefaultModel, modelName } from "../../lib/engines.ts";
 import { Combobox } from "../Combobox.tsx";
 import { Select } from "../Select.tsx";
 import { EngineIcon, RoleAvatar, GlobeIcon, ArrowRightIcon } from "./ComposerIcons.tsx";
-import { roleTitle, urlChipLabel } from "../../lib/composer.ts";
+import { roleTitle } from "../../lib/composer.ts";
 import { settingsPath } from "../../lib/settings-tabs.ts";
 import type { BotChoiceState } from "../../hooks/useBotChoice.ts";
 
@@ -144,77 +144,7 @@ export function ModelChip({ roles, choice, disabled }: { roles: RoleInfo[]; choi
   );
 }
 
-/**
- * Chip URL uji di toolbar kotak chat, untuk bot yang memakai browser. Diklik → menjadi kolom isian di tempat yang sama;
- * Enter atau pindah fokus menyimpan, Esc mengembalikan isi sebelumnya.
- */
-export function UrlChip({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
-  // undefined = tidak sedang disunting; isinya nilai sebelum disunting.
-  const [before, setBefore] = useState<string>();
-  const button = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
-  const editing = before !== undefined;
-
-  useEffect(() => {
-    if (editing || !refocus.current) return;
-    refocus.current = false;
-    button.current?.focus();
-  }, [editing]);
-
-  const finish = () => {
-    refocus.current = true;
-    setBefore(undefined);
-  };
-
-  if (editing && !disabled) {
-    return (
-      <span data-url-chip className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full bg-hover px-2.5 text-[13px]">
-        <GlobeIcon className="h-3.5 w-3.5 shrink-0 text-faint" />
-        <input
-          autoFocus
-          value={value}
-          onFocus={(event) => event.currentTarget.select()}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={() => setBefore(undefined)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Enter") {
-              event.preventDefault();
-              finish();
-            }
-            if (event.key === "Escape") {
-              // Esc hanya menutup isian ini, tidak ikut menghentikan bot atau menutup panel Tanya.
-              event.preventDefault();
-              event.stopPropagation();
-              onChange(before);
-              finish();
-            }
-          }}
-          aria-label="URL yang diuji"
-          placeholder="https://staging.contoh.com/login"
-          className="w-60 min-w-0 bg-transparent text-ink outline-none placeholder:text-faint"
-        />
-      </span>
-    );
-  }
-  return (
-    <button
-      ref={button}
-      type="button"
-      data-url-chip
-      disabled={disabled}
-      onClick={() => setBefore(value)}
-      aria-label={value.trim() ? `Ubah URL uji: ${value.trim()}` : "Isi URL uji"}
-      title={value.trim() ? `Diuji di ${value.trim()} — klik untuk mengubah` : "Isi URL yang diuji"}
-      className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2 text-[13px] text-muted outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40"
-    >
-      <GlobeIcon className="h-3.5 w-3.5 shrink-0" />
-      <span className="max-w-[11rem] truncate">{urlChipLabel(value)}</span>
-    </button>
-  );
-}
-
-/** Baris isian URL uji selebar wadahnya, untuk form (mis. dialog aksi temuan). Di kotak chat pakai `UrlChip`. */
+/** Baris URL uji di puncak kartu kotak chat dan dialog aksi temuan, untuk bot yang memakai browser. */
 export function UrlStrip({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (

@@ -5,9 +5,9 @@ import type { ReactNode } from "react";
 import type { EngineInfo, RoleInfo, StoredEvent } from "../web/api.ts";
 import { ApprovalCard } from "../web/components/Cards.tsx";
 import { ComposerCard } from "../web/components/ChatComposer.tsx";
-import { EngineModelChip, UrlChip } from "../web/components/composer/BotSelectors.tsx";
+import { EngineModelChip, UrlStrip } from "../web/components/composer/BotSelectors.tsx";
 import { renderItem } from "../web/components/thread/ThreadMessages.tsx";
-import { composerHint, urlChipLabel } from "../web/lib/composer.ts";
+import { composerHint } from "../web/lib/composer.ts";
 import { modelChipLabel, modelOptions, parseModelChoice, shortModel } from "../web/lib/engine-options.ts";
 import { newTaskExamples } from "../web/lib/new-task.ts";
 import { formatClock, formatProcessLine, formatResultLine, groupTimes } from "../web/lib/thread-format.ts";
@@ -73,11 +73,10 @@ expect(
 );
 expect("tugas tertutup menang atas semuanya", composerHint({ canSend: false, busy: true, handoffFrom: "QA" }), "Tugas sudah ditutup — buka lagi lewat review.");
 
-// ---------- chip URL ----------
-expect("URL uji ringkas", ["http://localhost:3000/", " https://a.test/login ", "a.test"].map(urlChipLabel), ["localhost:3000", "a.test/login", "a.test"]);
-expect("URL uji kosong", urlChipLabel("  "), "Isi URL uji");
-const url = render(<UrlChip value="http://localhost:3000" onChange={() => undefined} />);
-expect("chip URL bernama aksesibel dengan URL penuh", url.includes('aria-label="Ubah URL uji: http://localhost:3000"') && url.includes(">localhost:3000<"), true);
+// ---------- baris URL uji ----------
+const url = render(<UrlStrip value="http://localhost:3000" onChange={() => undefined} />);
+expect("baris URL memuat label, isian bernama, dan tombol Ubah", ["Diuji di", 'aria-label="URL yang diuji"', 'value="http://localhost:3000"', ">Ubah<"].map((part) => url.includes(part)), [true, true, true, true]);
+expect("baris URL terkunci saat tugas tidak bisa dikirimi", (render(<UrlStrip value="" onChange={() => undefined} disabled />).match(/disabled=""/g) ?? []).length, 2);
 
 // ---------- mesin + model ----------
 const claude: EngineInfo = {

@@ -109,7 +109,7 @@ export function Tooltip({
             id={id}
             role="tooltip"
             style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }}
-            className="pointer-events-none fixed z-[60] w-max max-w-72 rounded-md bg-ink px-2 py-[5px] text-xs font-medium text-page shadow-lg shadow-black/20"
+            className="pointer-events-none fixed z-[60] w-max max-w-72 rounded-md bg-ink px-2 py-[5px] text-[11px] font-medium text-page shadow-lg shadow-black/20"
           >
             {label}
           </div>,

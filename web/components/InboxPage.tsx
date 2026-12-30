@@ -58,49 +58,51 @@ export function InboxPage({
     <div className="flex h-full flex-col">
       <PageHeader
         title="Kotak Masuk"
-        actions={
-          onMarkRead && (
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={lists.unread.length === 0}
-              onClick={() => onMarkRead(lists.unread.map((task) => task.id))}
-            >
-              <CheckIcon />
-              Tandai semua dibaca
-            </Button>
-          )
-        }
-      />
-      <TabBar
-        ariaLabel="Saringan Kotak Masuk"
-        tabs={[
-          { id: "all", label: "Semua", count: lists.all.length },
-          { id: "unread", label: "Belum dibaca", count: lists.unread.length },
-          { id: "attention", label: "Butuh Anda", count: lists.attention.length },
-        ]}
-        value={tab}
-        onChange={setTab}
-        right={
-          <Select
-            value={scope}
-            onChange={setProject}
-            ariaLabel="Saring menurut project"
-            options={[{ value: "", label: "Semua project" }, ...projects.map((item) => ({ value: item.id, label: item.name }))]}
-            size="sm"
-            muted
-            className="max-w-48"
+        tabs={
+          <TabBar
+            ariaLabel="Saringan Kotak Masuk"
+            tabs={[
+              { id: "all", label: "Semua", count: lists.all.length },
+              { id: "unread", label: "Belum dibaca", count: lists.unread.length },
+              { id: "attention", label: "Butuh Anda", count: lists.attention.length },
+            ]}
+            value={tab}
+            onChange={setTab}
           />
+        }
+        actions={
+          <>
+            <Select
+              value={scope}
+              onChange={setProject}
+              ariaLabel="Saring menurut project"
+              options={[{ value: "", label: "Semua project" }, ...projects.map((item) => ({ value: item.id, label: item.name }))]}
+              size="sm"
+              muted
+              className="max-w-48"
+            />
+            {onMarkRead && (
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={lists.unread.length === 0}
+                onClick={() => onMarkRead(lists.unread.map((task) => task.id))}
+              >
+                <CheckIcon />
+                Tandai semua dibaca
+              </Button>
+            )}
+          </>
         }
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8">
         {days.length === 0 ? (
-          <p className="py-16 text-center text-[13px] text-faint">{EMPTY[tab]}</p>
+          <p className="py-16 text-center text-xs text-faint">{EMPTY[tab]}</p>
         ) : (
           days.map((day) => (
             <section key={day.label} className="pt-6">
-              <h2 className="pb-1 text-xs font-medium text-muted">{day.label}</h2>
+              <h2 className="pb-1 text-[11px] font-medium text-muted">{day.label}</h2>
               {day.tasks.map((task) => (
                 <ConversationRow
                   key={task.id}

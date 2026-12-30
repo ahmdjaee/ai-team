@@ -69,7 +69,7 @@ export function GatewayDialog({ gateway, onClose }: { gateway?: GatewayView; onC
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Batal
           </Button>
-          <Button size="sm" onClick={() => void submit()} disabled={!ready || busy}>
+          <Button onClick={() => void submit()} disabled={!ready || busy}>
             Simpan & uji
           </Button>
         </>
@@ -106,7 +106,7 @@ export function GatewayDialog({ gateway, onClose }: { gateway?: GatewayView; onC
           />
         </label>
         {!editing && (
-          <label className="flex items-center gap-2 text-[13px] text-ink">
+          <label className="flex items-center gap-2 text-xs text-ink">
             <input
               type="checkbox"
               checked={activate}

@@ -47,6 +47,8 @@ export const ALL_SUITES: readonly TestSuite[] = [
   { name: "project-page", script: "scripts/check-project-page.ts", category: "unit" },
   { name: "settings-tabs", script: "scripts/check-settings-tabs.ts", category: "unit" },
   { name: "markdown-editor", script: "scripts/check-markdown-editor.ts", category: "unit" },
+  { name: "type-scale", script: "scripts/check-type-scale.ts", category: "unit" },
+  { name: "page-header", script: "scripts/check-page-header.tsx", category: "unit" },
   { name: "button", script: "scripts/check-button.ts", category: "unit" },
   { name: "clipboard", script: "scripts/check-clipboard.ts", category: "unit" },
   { name: "notifications", script: "scripts/check-notifications.ts", category: "unit" },

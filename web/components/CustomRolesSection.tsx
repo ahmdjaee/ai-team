@@ -257,7 +257,7 @@ export function CustomRolesSection({
         <div className="flex items-start justify-between gap-6">
           <div>
             <h2 className={SECTION_TITLE}>Peran khusus</h2>
-            <p className="mt-0.5 text-[13px] leading-5 text-muted">
+            <p className="mt-0.5 text-xs leading-5 text-muted">
               Bot tambahan di luar bot bawaan, mis. Security Auditor atau Technical Writer, tanpa mengubah kode server.
             </p>
           </div>
@@ -271,7 +271,7 @@ export function CustomRolesSection({
         {/* Preset cepat */}
         {!editing && presets.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-faint">Preset cepat:</span>
+            <span className="text-[11px] text-faint">Preset cepat:</span>
             {presets.map((preset) => {
               const exists = customRoles.some((r) => r.id === preset.id);
               return (
@@ -279,7 +279,7 @@ export function CustomRolesSection({
                   key={preset.id}
                   type="button"
                   onClick={() => startFromPreset(preset)}
-                  className="rounded-md bg-hover px-2 py-1 text-xs text-muted transition-colors hover:text-ink"
+                  className="rounded-md bg-hover px-2 py-1 text-[11.5px] text-muted transition-colors hover:text-ink"
                 >
                   + {preset.title}
                   {exists ? " (terpasang)" : ""}
@@ -350,7 +350,7 @@ export function CustomRolesSection({
                     onChange={(val) => setEditing({ ...editing, tone: val as RoleTone })}
                     ariaLabel="Warna badge role"
                     size="lg"
-                    className="w-full"
+                    className="w-full !text-[11px] !font-normal"
                     options={TONE_OPTIONS}
                   />
                 </div>
@@ -363,7 +363,7 @@ export function CustomRolesSection({
                     onChange={(val) => setEditing({ ...editing, defaultEffort: val as Effort })}
                     ariaLabel="Penalaran bawaan role"
                     size="lg"
-                    className="w-full"
+                    className="w-full !text-[11px] !font-normal"
                     options={EFFORT_OPTIONS}
                   />
                 </div>
@@ -386,7 +386,7 @@ export function CustomRolesSection({
                     }}
                     ariaLabel="Kapabilitas role"
                     size="lg"
-                    className="w-full"
+                    className="w-full !text-[11px] !font-normal"
                     options={CAPABILITY_OPTIONS}
                   />
                 </div>
@@ -404,7 +404,7 @@ export function CustomRolesSection({
             </div>
 
             <div className="flex flex-wrap items-center gap-6 pt-1">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink">
                 <Switch
                   id="custom-role-browser"
                   checked={editing.capability === "browser_audit" ? true : editing.usesBrowser}
@@ -413,7 +413,7 @@ export function CustomRolesSection({
                 />
                 <span>Pasang tool browser (`mcp__browser__*`)</span>
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink">
                 <Switch
                   id="custom-role-report"
                   checked={editing.producesReport}
@@ -456,18 +456,18 @@ export function CustomRolesSection({
               const tone = TONE_CLASSES[role.tone] ?? TONE_CLASSES.gray;
               return (
                 <div key={role.id} data-custom-role-row={role.id} className="flex items-center gap-3 py-3">
-                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${tone.surface} ${tone.ink}`}>
+                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${tone.surface} ${tone.ink}`}>
                     {role.code}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-ink">{role.title}</span>
-                      <span className="font-mono text-xs text-faint">@{role.id}</span>
-                      <span className="text-xs text-faint">
+                      <span className="text-[13px] font-medium text-ink">{role.title}</span>
+                      <span className="font-mono text-[10.5px] text-faint">@{role.id}</span>
+                      <span className="text-[11px] text-faint">
                         {[CAPABILITY_LABEL[role.capability], role.usesBrowser && "browser"].filter(Boolean).join(" · ")}
                       </span>
                     </div>
-                    {role.blurb && <p className="mt-0.5 truncate text-[13px] text-muted" title={role.blurb}>{role.blurb}</p>}
+                    {role.blurb && <p className="mt-0.5 truncate text-xs text-muted" title={role.blurb}>{role.blurb}</p>}
                   </div>
                   <div className={ROW_ACTIONS}>
                     {confirmDelete === role.id ? (
@@ -512,7 +512,7 @@ export function CustomRolesSection({
       {/* Override prompt global per bot */}
       <section>
         <h2 className={SECTION_TITLE}>Aturan tambahan per bot</h2>
-        <p className="mt-0.5 text-[13px] leading-5 text-muted">
+        <p className="mt-0.5 text-[11px] leading-5 text-muted">
           Ditambahkan ke prompt bot yang dipilih di semua project. Aturan khusus satu project diatur di Hub Project → Setelan.
         </p>
 
@@ -523,7 +523,7 @@ export function CustomRolesSection({
               onChange={onSelectOverrideRole}
               ariaLabel="Pilih bot untuk aturan prompt global"
               size="lg"
-              className="w-full"
+              className="w-full !text-[11px] !font-normal"
               options={roles.map((r) => ({
                 value: r.id,
                 label: `${r.title}${overrides[r.id]?.trim() ? " •" : ""}`,

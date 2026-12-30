@@ -135,7 +135,7 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
           </p>
         </div>
         {saved && (
-          <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${saved.enabled ? "bg-tag-green text-tag-green-ink" : "bg-hover text-muted"}`}>
+          <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium ${saved.enabled ? "bg-tag-green text-tag-green-ink" : "bg-hover text-muted"}`}>
             {saved.enabled ? "Aktif" : "Nonaktif"}
           </span>
         )}
@@ -146,7 +146,7 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
           <label htmlFor="project-db-enabled" className="min-w-0 flex-1 cursor-pointer">
             <span className={FIELD_LABEL}>Aktifkan akses DB read-only untuk tugas project ini</span>
             {saved?.hasDsn && (
-              <span className="mt-0.5 block break-all font-mono text-xs text-faint">Tersimpan: {saved.maskedDsn}</span>
+              <span className="mt-0.5 block break-all font-mono text-[11px] text-faint">Tersimpan: {saved.maskedDsn}</span>
             )}
           </label>
           <Switch id="project-db-enabled" checked={enabled} disabled={saving} onChange={setEnabled} />
@@ -161,7 +161,7 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
                 onChange={(val) => setEngine(val as DbEngine)}
                 ariaLabel="Engine database"
                 size="lg"
-                className="w-full"
+                className="w-full !text-[11px] !font-normal"
                 options={ENGINE_OPTIONS}
               />
             </div>
@@ -193,7 +193,7 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggleRole(role.id)}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  className={`rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     active
                       ? "border-accent/60 bg-accent-soft text-accent-ink"
                       : "border-line bg-page text-muted hover:border-line-strong hover:text-ink"
@@ -236,14 +236,14 @@ export function ProjectDbSection({ projectId, roles }: { projectId: string; role
         {testResult && <p className={noticeClass("ok")}>{testResult}</p>}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <Button size="sm"
             type="button"
             disabled={saving || (!saved?.hasDsn && !dsn.trim()) || allowedRoles.length === 0}
             onClick={() => void handleSave()}
           >
             {saving ? "Menyimpan…" : "Simpan konfigurasi DB"}
           </Button>
-          <Button
+          <Button size="sm"
             type="button"
             variant="secondary"
             disabled={testing || (!saved?.hasDsn && !dsn.trim())}

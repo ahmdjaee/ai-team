@@ -1,6 +1,6 @@
 import type { LiveState } from "../api.ts";
 
-/** Keterangan browser di baris tab Live: "Chromium · 1440 × 900". */
+/** Keterangan browser di baris alat tab Live: "Chromium · 1440 × 900". */
 export function liveBrowserLabel(live: Pick<LiveState, "active" | "viewport">): string {
   if (!live.active) return "Browser tidak aktif";
   return live.viewport ? `Chromium · ${live.viewport.width} × ${live.viewport.height}` : "Chromium";

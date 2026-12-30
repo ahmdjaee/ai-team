@@ -43,7 +43,7 @@ import {
 import { Button } from "./Button.tsx";
 import { ComposerCard } from "./ChatComposer.tsx";
 import { ArrowRightIcon } from "./composer/ComposerIcons.tsx";
-import { HandoffStrip, ModelChip, RoleChip, UrlChip } from "./composer/BotSelectors.tsx";
+import { HandoffStrip, ModelChip, RoleChip, UrlStrip } from "./composer/BotSelectors.tsx";
 import { useBotChoice } from "../hooks/useBotChoice.ts";
 import { type ComposerAttachment } from "./composer/types.ts";
 import { ENGINE_SHORT } from "./EnginePicker.tsx";
@@ -68,7 +68,7 @@ function SuggestionBar({ suggestion, onUse }: { suggestion: NonNullable<Task["su
   // Usul yang baru ditulis agen tidak boleh muncul dalam keadaan terbentang.
   useEffect(() => setOpen(false), [suggestion.at]);
   return (
-    <div data-suggestion className="mb-2.5 rounded-lg bg-bubble-user py-1.5 pl-3.5 pr-2 text-[13px] text-muted">
+    <div data-suggestion className="mb-2.5 rounded-lg bg-bubble-user py-1.5 pl-3.5 pr-2 text-xs text-muted">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -929,7 +929,7 @@ export function TaskThread({
           }
           inputRef={input}
           strips={
-            choice.handoff || findingRefs.length > 0 ? (
+            choice.handoff || usesBrowser || findingRefs.length > 0 ? (
               <>
                 {findingRefs.length > 0 && (
                   <nav aria-label="Rujukan temuan" className="flex gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5">
@@ -949,6 +949,7 @@ export function TaskThread({
                     onCancel={choice.reset}
                   />
                 )}
+                {usesBrowser && <UrlStrip value={targetUrl} onChange={setTargetUrl} disabled={!canSend} />}
               </>
             ) : undefined
           }
@@ -956,7 +957,6 @@ export function TaskThread({
             <>
               <RoleChip roles={roles} choice={choice} disabled={!canSend} highlight={choice.handoff} />
               {mode && onChangeMode && <ModeChip mode={mode} onChange={onChangeMode} disabled={!canSend} />}
-              {usesBrowser && <UrlChip key={choiceKey} value={targetUrl} onChange={setTargetUrl} disabled={!canSend} />}
             </>
           }
           toolbarRight={<ModelChip roles={roles} choice={choice} disabled={!canSend} />}

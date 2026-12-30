@@ -1,11 +1,11 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type KeyboardEvent } from "react";
 import { formatTabCount, nextTabIndex, tabDotClass, tabStopId, type TabItem } from "../lib/tabs.ts";
 
 export type { TabItem } from "../lib/tabs.ts";
 
 /**
- * Baris tab (40 px) bergaris bawah, dipasang tepat di bawah `PageHeader`. Alat milik tab yang terbuka (saringan, saklar
- * tampilan) masuk ke `right`.
+ * Tab halaman berbentuk pil bergaris, dipasang di `tabs` milik `PageHeader` supaya sebaris dengan judul. Alat milik tab
+ * yang terbuka (saringan, saklar tampilan) masuk ke `ToolRow` di bawah kepala halaman.
  *
  * ```tsx
  * <TabBar
@@ -13,7 +13,6 @@ export type { TabItem } from "../lib/tabs.ts";
  *   tabs={[{ id: "work", label: "Kerja" }, { id: "live", label: "Live", dot: true }, { id: "report", label: "Laporan", count: 4 }]}
  *   value={tab}
  *   onChange={setTab}
- *   right={<Select … />}
  * />
  * ```
  *
@@ -21,20 +20,18 @@ export type { TabItem } from "../lib/tabs.ts";
  *   dipanggil untuk tab yang sudah aktif.
  * - `value` boleh tidak ada di `tabs` (mis. halaman setelan yang dibuka dari menu): tidak ada tab yang ditandai aktif.
  * - Hitungan ikut nama aksesibel ("Laporan 4"). `dot` hanya hiasan, jadi jelaskan keadaannya di isi tab juga.
- * - Tab yang tidak muat bisa digulir mendatar; `right` tidak menyusut.
+ * - Tab yang tidak muat bisa digulir mendatar.
  */
 export function TabBar<Id extends string>({
   tabs,
   value,
   onChange,
   ariaLabel,
-  right,
 }: {
   tabs: readonly TabItem<Id>[];
   value: NoInfer<Id>;
   onChange: (id: NoInfer<Id>) => void;
   ariaLabel: string;
-  right?: ReactNode;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const stop = tabStopId(tabs, value);
@@ -49,41 +46,37 @@ export function TabBar<Id extends string>({
   };
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-3 border-b border-line pl-3.5 pr-4">
-      {/* Turun 1 px supaya garis tab aktif menimpa garis bawah baris ini. */}
-      <div
-        ref={list}
-        role="tablist"
-        aria-label={ariaLabel}
-        className="-mb-px flex h-10 min-w-0 flex-1 gap-1 self-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {tabs.map((tab, index) => {
-          const active = tab.id === value;
-          const count = formatTabCount(tab.count);
-          const dot = tabDotClass(tab.dot);
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              tabIndex={tab.id === stop ? 0 : -1}
-              onClick={() => active || onChange(tab.id)}
-              onKeyDown={(event) => onKeyDown(event, index)}
-              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 pt-0.5 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40 ${
-                active ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
-              }`}
-            >
-              {tab.label}
-              {/* Spasi ini tidak tampak di flex, tetapi memisahkan label dan angka di nama aksesibel. */}
-              {count !== null && " "}
-              {count !== null && <span className="text-xs font-normal tabular-nums text-faint">{count}</span>}
-              {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
-            </button>
-          );
-        })}
-      </div>
-      {right && <div className="flex shrink-0 items-center gap-2">{right}</div>}
+    <div
+      ref={list}
+      role="tablist"
+      aria-label={ariaLabel}
+      className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-panel p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {tabs.map((tab, index) => {
+        const active = tab.id === value;
+        const count = formatTabCount(tab.count);
+        const dot = tabDotClass(tab.dot);
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            tabIndex={tab.id === stop ? 0 : -1}
+            onClick={() => active || onChange(tab.id)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            className={`flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40 ${
+              active ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
+            }`}
+          >
+            {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
+            {tab.label}
+            {/* Spasi ini tidak tampak di flex, tetapi memisahkan label dan angka di nama aksesibel. */}
+            {count !== null && " "}
+            {count !== null && <span className="text-[11px] font-normal tabular-nums text-faint">{count}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { RoleLabel } from "./RoleLabel.tsx";
 import { RelativeTime } from "./RelativeTime.tsx";
 import { memo, useMemo } from "react";
 import {
@@ -9,13 +10,13 @@ import {
   type TaskListItem,
   type TaskStatus,
 } from "../api.ts";
-import { roleShortOf, roleToneOf } from "../lib/role-presentation.ts";
+import { roleShortOf } from "../lib/role-presentation.ts";
 import {
   sortSidebarTasks,
   isTaskUnread,
   taskMetaEmphasis,
   taskRowMarker,
-  taskStatusSummary,
+  taskRowStatus,
   type SidebarStatusTab,
   type TaskMetaEmphasis,
   type TaskRowMarker,
@@ -26,7 +27,6 @@ import { FilterIcon } from "./SidebarIcons.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
 const META_TONE: Record<TaskMetaEmphasis, string> = {
-  yellow: "text-tag-yellow-ink",
   red: "text-tag-red-ink",
   muted: "text-muted",
   faint: "text-faint",
@@ -52,23 +52,22 @@ function TaskRow({
   unread: boolean;
   onSelect: (id: string) => void;
 }) {
-  const summary = taskStatusSummary(task);
+  const status = taskRowStatus(task);
   const metaTone = taskMetaEmphasis(task);
   const marker = taskRowMarker(task, unread);
-  // Teks rutin ("perlu dibaca", "dikerjakan", "selesai") disembunyikan supaya nama project tidak terpotong.
-  const showSummary =
-    summary.text !== "perlu dibaca" && summary.text !== "dikerjakan" && summary.text !== "selesai";
   return (
     <button
       type="button"
       onClick={() => onSelect(task.id)}
-      className={`group block w-full rounded-lg px-2 py-2 text-left transition-colors ${
-        selected ? "bg-hover" : "hover:bg-hover/55"
+      className={`group block w-full rounded-lg border px-2.5 py-2.5 text-left transition-colors ${
+        selected ? "border-line bg-hover" : "border-transparent hover:bg-hover/55"
       }`}
     >
       <div className="flex items-center gap-2">
         <span
-          className={`min-w-0 flex-1 truncate text-[13px] leading-5 text-ink ${selected || unread ? "font-medium" : ""}`}
+          className={`min-w-0 flex-1 truncate text-[12.5px] leading-[1.35] ${
+            selected || unread ? "font-medium text-ink" : "text-ink/85 group-hover:text-ink"
+          }`}
         >
           {task.title}
         </span>
@@ -83,26 +82,29 @@ function TaskRow({
           />
         )}
       </div>
-      <div className="mt-0.5 flex items-center gap-1.5 text-xs leading-4 text-faint">
-        <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full bg-current ${roleToneOf(task.role).ink}`}
-          aria-hidden="true"
-        />
-        <span className="shrink-0 tabular-nums">{task.id}</span>
-        <span
-          className="min-w-0 truncate"
-          title={[roleShortOf(task.role), showSummary && summary.text, projectName].filter(Boolean).join(" · ")}
-        >
-          {roleShortOf(task.role)}
-          {showSummary && (
-            <>
-              {" · "}
-              <span className={META_TONE[metaTone]}>{summary.text}</span>
-            </>
-          )}
-          {projectName && ` · ${projectName}`}
+      <div className="mt-1.5 flex items-center gap-1.5 text-[10.5px] leading-4 text-faint">
+        <span className="shrink-0 tabular-nums text-faint/80">{task.id}</span>
+        <span className="text-faint/40" aria-hidden="true">
+          ·
         </span>
-        <span className="ml-auto shrink-0 tabular-nums">
+        <RoleLabel role={task.role} />
+        {status && (
+          <>
+            <span className="text-faint/40" aria-hidden="true">
+              ·
+            </span>
+            <span className={`min-w-0 truncate ${META_TONE[metaTone]}`}>{status}</span>
+          </>
+        )}
+        {projectName && (
+          <>
+            <span className="shrink-0 text-faint/40" aria-hidden="true">
+              ·
+            </span>
+            <span className="min-w-0 truncate text-faint/80">{projectName}</span>
+          </>
+        )}
+        <span className="ml-auto shrink-0 tabular-nums text-[10px] text-faint/75">
           <RelativeTime value={task.updatedAt} />
         </span>
       </div>
@@ -150,7 +152,7 @@ export function BotFilterSelect({
 
 /**
  * Daftar tugas terurut menurut aktivitas terbaru, tanpa pengelompokan status.
- * Tiap baris dua tingkat: judul, lalu bot dan umur.
+ * Tiap baris kartu dua tingkat: judul, lalu nomor, bot, status, dan umur.
  */
 export const TaskList = memo(function TaskList({
   tasks,
@@ -189,7 +191,7 @@ export const TaskList = memo(function TaskList({
     <div className="flex h-full flex-col">
       {/* Penanda ringan bila URL membawa filter status (mis. ?status=failed) */}
       {statusFilterLabel && (
-        <div className="flex items-center justify-between px-4.5 py-1.5 text-[11px] text-muted">
+        <div className="flex items-center justify-between px-4.5 py-1.5 text-[10.5px] text-muted">
           <span>Status: {statusFilterLabel}</span>
           <button type="button" onClick={() => onSelectStatusTab("all")} className="text-faint hover:text-ink">
             Reset
@@ -197,10 +199,10 @@ export const TaskList = memo(function TaskList({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-2.5 pt-0.5 pb-3">
+      <div className="flex-1 overflow-y-auto px-2 pt-2 pb-4">
         {tasks.length === 0 && <p className="px-2 py-6 text-xs text-faint">Belum ada tugas yang cocok.</p>}
 
-        <div className="space-y-0.5">
+        <div className="space-y-1.5">
           {orderedTasks.map((task) => (
             <TaskRow
               key={task.id}

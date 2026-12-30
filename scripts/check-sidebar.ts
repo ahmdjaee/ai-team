@@ -1,4 +1,5 @@
 /** Uji logika sidebar (rel ikon, pil project, resize, grup prioritas, saringan, pencarian palette). Deterministik: bun run check:sidebar */
+import { readFileSync } from "node:fs";
 import { workTargets } from "../web/lib/finding-actions.ts";
 import type { ProjectInfo, TaskListItem, TaskStatus } from "../web/api.ts";
 import {
@@ -26,6 +27,7 @@ import {
   searchPalette,
   taskMetaEmphasis,
   taskRowMarker,
+  taskRowStatus,
   taskStatusSummary,
   type RailItem,
   type RailState,
@@ -160,7 +162,9 @@ expect("alasan live dengan bukti", taskStatusSummary(sample[2]!), { text: "live 
 expect("alasan antre", taskStatusSummary(sample[4]!), { text: "antre", tone: "muted" });
 
 // 6b. Penekanan warna teks meta sidebar (tenang untuk rutin, berwarna hanya untuk mendesak)
-expect("meta waiting kuning", taskMetaEmphasis(sample[0]!), "yellow");
+expect("butuh Anda tidak ditulis di daftar, cukup titik", [taskRowStatus(makeTask("T-1", "waiting")), taskRowMarker(makeTask("T-1", "waiting"), false)?.label], [undefined, "Butuh Anda"]);
+expect("status rutin tidak ditulis di daftar", (["needs_review", "running", "done"] as const).map((status) => taskRowStatus(makeTask("T-1", status))), [undefined, undefined, undefined]);
+expect("status lain tetap ditulis di daftar", [taskRowStatus(makeTask("T-1", "failed")), taskRowStatus(makeTask("T-1", "cancelled")), taskRowStatus(sample[1]!), taskRowStatus(sample[2]!)], ["gagal", "dibatalkan", "usul operan → QA", "live · 6 bukti"]);
 expect("meta needs_review usul operan muted", taskMetaEmphasis(sample[1]!), "muted");
 expect("meta needs_review perlu dibaca faint", taskMetaEmphasis(makeTask("T-2", "needs_review")), "faint");
 expect("meta live merah", taskMetaEmphasis(sample[2]!), "red");
@@ -278,6 +282,14 @@ const activePills = (pathname: string, search: string) => {
 expect("Hub menyala di halaman project", activePills("/projects/ews", "tab=recap"), [true, false]);
 expect("Memori project menyala di tab memori", activePills("/projects/ews", "tab=memory"), [false, true]);
 expect("kedua pil padam di halaman project lain", activePills("/projects/portal", "tab=memory"), [false, false]);
+
+// 13b. Puncak panel: tulisan AI TEAM dengan "AI" di dalam blok, setinggi kepala halaman
+const componentSource = (name: string): string => readFileSync(new URL(`../web/components/${name}`, import.meta.url), "utf8");
+expect("tulisan AI TEAM: blok di AI, dan terbaca utuh oleh pembaca layar", [/bg-ink [^"]*text-page">AI<\/span>/, /<h1 aria-label="AI TEAM"/].map((part) => part.test(componentSource("SidebarPanel.tsx"))), [true, true]);
+expect("puncak panel setinggi kepala halaman dan bergaris bawah", [
+  /data-sidebar-topbar className="flex h-14 [^"]*border-b border-line /.test(componentSource("SidebarPanel.tsx")),
+  /<header className="[^"]*flex h-14 [^"]*border-b border-line /.test(componentSource("PageHeader.tsx")),
+], [true, true]);
 
 // 14. Titik penanda baris tugas
 expect("waiting menang atas belum dibuka", taskRowMarker(makeTask("T-1", "waiting"), true)?.kind, "attention");

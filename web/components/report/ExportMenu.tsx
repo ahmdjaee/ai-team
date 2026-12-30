@@ -28,7 +28,7 @@ function download(url: string): void {
 }
 
 /**
- * Tombol Ekspor di baris tab laporan (tugas maupun project). Memilih satu baris langsung mengunduh berkasnya.
+ * Tombol Ekspor di baris alat laporan (tugas maupun project). Memilih satu baris langsung mengunduh berkasnya.
  * Isi menunya dari `taskExportItems` / `projectExportItems` di `web/lib/report-export.ts`.
  */
 export function ExportMenu({ ariaLabel, items }: { ariaLabel: string; items: ExportItem[] }) {

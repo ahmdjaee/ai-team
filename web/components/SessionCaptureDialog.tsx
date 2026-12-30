@@ -183,10 +183,10 @@ export function SessionCaptureDialog({
       >
         <header className="flex items-start justify-between gap-3 px-6 pb-3 pt-5">
           <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold text-ink">
+            <h3 className="truncate text-[13px] font-semibold text-ink">
               {initialProfile ? `Perbarui sesi “${initialProfile}”` : "Login & simpan profil sesi"}
             </h3>
-            <p className="mt-1 text-[13px] leading-5 text-muted">
+            <p className="mt-1 text-xs leading-5 text-muted">
               Login di layar di bawah, lalu simpan agar bot QA &amp; UI/UX bisa langsung memakainya.
             </p>
           </div>
@@ -311,10 +311,10 @@ export function SessionCaptureDialog({
             <p className={FIELD_HELP}>Cookie &amp; localStorage disimpan lokal (chmod 0600); bot tidak pernah bisa membaca nilainya.</p>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Button type="button" variant="secondary" onClick={handleClose} disabled={saving}>
+            <Button size="sm" type="button" variant="secondary" onClick={handleClose} disabled={saving}>
               Batal
             </Button>
-            <Button type="submit" disabled={!captureId || !profileName.trim() || saving}>
+            <Button size="sm" type="submit" disabled={!captureId || !profileName.trim() || saving}>
               {saving ? "Menyimpan…" : "Simpan sesi"}
             </Button>
           </div>

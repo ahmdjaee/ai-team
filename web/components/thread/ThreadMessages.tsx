@@ -82,7 +82,7 @@ export function OwnerMessage({ text, attachments, taskId }: { text: string; atta
 /** Baris penutup giliran: teks redup kecil, merah hanya kalau gagal. */
 function ResultLine({ event }: { event: Extract<StoredEvent, { type: "result" }> }) {
   return (
-    <p data-thread-result className={`text-xs ${event.isError && !event.interrupted ? "text-tag-red-ink" : "text-faint"}`}>
+    <p data-thread-result className={`text-[11px] ${event.isError && !event.interrupted ? "text-tag-red-ink" : "text-faint"}`}>
       {formatResultLine(event)}
     </p>
   );
@@ -147,15 +147,15 @@ export const ProcessGroup = memo(function ProcessGroup({
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
         title={open ? "Lipat proses AI" : "Lihat rincian proses AI"}
-        className="flex max-w-full items-center gap-2 rounded py-0.5 text-left text-[13px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+        className="flex max-w-full items-center gap-2 rounded py-0.5 text-left text-xs text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
       >
         <span aria-hidden="true" className="flex shrink-0">
           {PROCESS_ICON[summary.state]}
         </span>
         <span className="min-w-0 truncate tabular-nums">{formatProcessLine(summary, stepCount)}</span>
-        {running && stepCount > 1 && <span className="shrink-0 text-xs tabular-nums text-faint">{stepCount} langkah</span>}
+        {running && stepCount > 1 && <span className="shrink-0 text-[11px] tabular-nums text-faint">{stepCount} langkah</span>}
         {summary.failedCount > 0 && summary.state !== "failed" && (
-          <span className="shrink-0 text-xs tabular-nums text-tag-red-ink">{summary.failedCount} gagal</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-tag-red-ink">{summary.failedCount} gagal</span>
         )}
         <ChevronIcon open={open} className="h-3.5 w-3.5 shrink-0 text-faint" />
       </button>
@@ -256,7 +256,7 @@ export function BotGroup({
           <RoleAvatar role={role} />
           {ROLE_SHORT[role] ?? role}
           {at && (
-            <time dateTime={at} title={new Date(at).toLocaleString("id-ID")} className="text-xs font-normal tabular-nums text-faint">
+            <time dateTime={at} title={new Date(at).toLocaleString("id-ID")} className="text-[11px] font-normal tabular-nums text-faint">
               {formatClock(at)}
             </time>
           )}
@@ -286,7 +286,7 @@ export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail, at
       // Operan dari chat utama bisa membawa lampiran.
       return (
         <div key={item.key}>
-          <div className="whitespace-pre-wrap break-words border-l-2 border-line pl-3 text-[13px] leading-relaxed text-muted">{item.event.text}</div>
+          <div className="whitespace-pre-wrap break-words border-l-2 border-line pl-3 text-xs leading-relaxed text-muted">{item.event.text}</div>
           {item.event.attachments && item.event.attachments.length > 0 && (
             <div className="flex justify-end">
               <MessageAttachments taskId={taskId} files={item.event.attachments} />
