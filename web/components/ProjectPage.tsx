@@ -1,48 +1,40 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ROLE_SHORT,
   STATUS_LABEL,
   STATUS_STYLE,
   api,
   type ProjectDetail,
   type ProjectInfo,
+  type RoleInfo,
   type TaskSummary,
 } from "../api.ts";
-import { formatProjectHeaderMeta, nextProjectSettingsTab, type ProjectPageTab } from "../lib/task-header.ts";
 import { taskPath } from "../lib/paths.ts";
-import { Button } from "./Button.tsx";
-import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
+import { FIELD_HELP, FIELD_INPUT, FIELD_INPUT_MONO, FIELD_LABEL, FORM_NOTE, FORM_TITLE, SWITCH_ROW, noticeClass } from "../lib/project-form.ts";
+import { projectHeaderText, projectNewTaskPath, projectTabs, resolveProjectTab } from "../lib/project-header.ts";
+import { TASK_FILTER_KEYS, projectTaskRows, readTaskFilter, taskFilterOptions } from "../lib/project-tasks.ts";
+import { roleToneOf } from "../lib/role-presentation.ts";
+import type { ProjectPageTab } from "../lib/task-header.ts";
+import { Button, buttonClass } from "./Button.tsx";
+import { MarkdownEditor, editorViewOf, type EditorView } from "./MarkdownEditor.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { PlaybooksSection } from "./PlaybooksSection.tsx";
+import { ProjectDbSection } from "./ProjectDbSection.tsx";
+import { ProjectPromptsSection } from "./ProjectPromptsSection.tsx";
 import { ProjectReport } from "./ProjectReport.tsx";
+import { ProjectSessionsSection } from "./ProjectSessionsSection.tsx";
+import { ProjectTrackerSection } from "./ProjectTrackerSection.tsx";
+import { RelativeTime } from "./RelativeTime.tsx";
 import { Select } from "./Select.tsx";
+import { Switch } from "./Switch.tsx";
+import { TabBar } from "./TabBar.tsx";
+import { TabTools, TabToolsProvider, ToolRow } from "./TabTools.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
-const HEADER_TABS = [
-  ["context", "Konteks", "Konteks project"],
-  ["memory", "Memori", "Memori project"],
-  ["tasks", "Tugas", "Daftar tugas project"],
-  ["recap", "Report", "Laporan & rekap project"],
-] as const;
-const VALID_TABS: readonly ProjectPageTab[] = ["context", "memory", "tasks", "recap", "settings"];
-
-function FolderIcon() {
+function PlusIcon() {
   return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted">
-      <path
-        d="M2.2 4.4A1.2 1.2 0 0 1 3.4 3.2h2.7l1.3 1.4h5.2a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4Z"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function DotsHorizontalIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="h-4 w-4">
-      <circle cx="3.25" cy="8" r="1.25" />
-      <circle cx="8" cy="8" r="1.25" />
-      <circle cx="12.75" cy="8" r="1.25" />
+    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="h-3 w-3">
+      <path d="M6 1.5v9M1.5 6h9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -50,30 +42,37 @@ function DotsHorizontalIcon() {
 function Settings({
   project,
   projects,
+  roles,
   onChanged,
 }: {
   project: ProjectInfo;
   projects: ProjectInfo[];
+  roles: RoleInfo[];
   onChanged: () => void;
 }) {
   const [targetUrl, setTargetUrl] = useState(project.targetUrl ?? "");
   const [workspaceDir, setWorkspaceDir] = useState(project.ownWorkspaceDir ?? "");
+  const [useWorktree, setUseWorktree] = useState(Boolean(project.useWorktree));
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setTargetUrl(project.targetUrl ?? "");
     setWorkspaceDir(project.ownWorkspaceDir ?? "");
+    setUseWorktree(Boolean(project.useWorktree));
     setError(undefined);
-  }, [project.id, project.targetUrl, project.ownWorkspaceDir]);
+  }, [project.id, project.targetUrl, project.ownWorkspaceDir, project.useWorktree]);
 
-  const dirty = targetUrl !== (project.targetUrl ?? "") || workspaceDir !== (project.ownWorkspaceDir ?? "");
+  const dirty =
+    targetUrl !== (project.targetUrl ?? "") ||
+    workspaceDir !== (project.ownWorkspaceDir ?? "") ||
+    useWorktree !== Boolean(project.useWorktree);
 
   const save = async () => {
     setSaving(true);
     setError(undefined);
     try {
-      await api.patchProject(project.id, { targetUrl, workspaceDir });
+      await api.patchProject(project.id, { targetUrl, workspaceDir, useWorktree });
       onChanged();
     } catch (cause) {
       setError((cause as Error).message);
@@ -93,123 +92,233 @@ function Settings({
   };
 
   return (
-    <div className="max-w-2xl space-y-5">
-      <label className="block">
-        <span className="text-xs text-muted">URL target bawaan</span>
-        <input
-          value={targetUrl}
-          onChange={(e) => setTargetUrl(e.target.value)}
-          placeholder="http://localhost:3000"
-          className="mt-1 w-full rounded-lg border border-line bg-page px-3 py-2 text-sm text-ink outline-none focus:border-accent"
-        />
-        <span className="mt-1 block text-[11px] text-faint">Mengisi sendiri kolom target saat Anda membuat tugas QA atau UI/UX di project ini.</span>
-      </label>
+    <div className="mx-auto max-w-[720px] pb-10">
+      <section>
+        <h3 className={FORM_TITLE}>Umum</h3>
+        <p className={FORM_NOTE}>Alamat dan folder yang dipakai bersama semua tugas di project ini.</p>
 
-      <label className="block">
-        <span className="text-xs text-muted">Folder workspace</span>
-        <input
-          value={workspaceDir}
-          onChange={(e) => setWorkspaceDir(e.target.value)}
-          placeholder={`kosong = ${project.workspaceDir}`}
-          spellCheck={false}
-          className="mt-1 w-full rounded-lg border border-line bg-page px-3 py-2 font-mono text-[13px] text-ink outline-none focus:border-accent"
-        />
-        <span className="mt-1 block text-[11px] text-faint">
-          Folder yang dipegang Engineer & DevOps di project ini. Yang berlaku sekarang:{" "}
-          <span className="font-mono text-muted">{project.workspaceDir}</span>. Folder sistem, folder data aplikasi, dan
-          folder sesi login Claude ditolak.
-        </span>
-      </label>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <label className="block min-w-0">
+            <span className={FIELD_LABEL}>URL target bawaan</span>
+            <input
+              value={targetUrl}
+              onChange={(e) => setTargetUrl(e.target.value)}
+              placeholder="http://localhost:3000"
+              className={FIELD_INPUT}
+            />
+            <span className={FIELD_HELP}>Terisi sendiri saat Anda membuat tugas QA atau UI/UX.</span>
+          </label>
 
-      {error && <p className="rounded-lg border border-line bg-tag-red p-3 text-xs text-tag-red-ink">{error}</p>}
+          <label className="block min-w-0">
+            <span className={FIELD_LABEL}>Folder workspace</span>
+            <input
+              value={workspaceDir}
+              onChange={(e) => setWorkspaceDir(e.target.value)}
+              placeholder={`kosong = ${project.workspaceDir}`}
+              spellCheck={false}
+              className={`${FIELD_INPUT_MONO} !text-[13px]`}
+            />
+            <span className={FIELD_HELP}>
+              Dipegang Engineer &amp; DevOps. Yang berlaku sekarang:{" "}
+              <span className="font-mono text-muted [overflow-wrap:anywhere]">{project.workspaceDir}</span>. Folder sistem, folder data
+              aplikasi, dan folder sesi login Claude ditolak.
+            </span>
+          </label>
+        </div>
 
-      <div className="flex items-center gap-2">
-        <Button onClick={() => void save()} disabled={saving || !dirty}>
-          {saving ? "Menyimpan…" : "Simpan setelan"}
-        </Button>
-        <button
-          onClick={() => void api.patchProject(project.id, { archived: !project.archived }).then(onChanged)}
-          className="rounded-lg border border-line-strong px-3 py-1.5 text-sm text-ink hover:bg-hover"
-        >
-          {project.archived ? "Keluarkan dari arsip" : "Arsipkan project"}
-        </button>
-        {project.taskCount === 0 && projects.length > 1 && (
-          <button onClick={() => void remove()} className="ml-auto text-sm text-muted hover:text-tag-red-ink">
-            Hapus project
-          </button>
-        )}
-      </div>
+        <div className={`mt-5 ${SWITCH_ROW}`}>
+          <label htmlFor="project-use-worktree" className="min-w-0 flex-1 cursor-pointer">
+            <span className={FIELD_LABEL}>Bawaan Git Worktree untuk Engineer &amp; DevOps</span>
+            <span className="mt-0.5 block text-[11px] text-faint">
+              Tiap tugas kode baru mendapat branch dan folder sendiri, jadi bisa berjalan paralel tanpa mengubah working
+              tree utama.
+            </span>
+          </label>
+          <Switch id="project-use-worktree" checked={useWorktree} disabled={saving} onChange={setUseWorktree} />
+        </div>
+
+        {error && <p className={`mt-4 ${noticeClass("err")}`}>{error}</p>}
+
+        <div className="mt-5 flex flex-wrap items-center gap-4">
+          <Button onClick={() => void save()} disabled={saving || !dirty}>
+            {saving ? "Menyimpan…" : "Simpan setelan"}
+          </Button>
+          <div className="ml-auto flex items-center gap-4 text-xs font-medium">
+            {project.taskCount === 0 && projects.length > 1 && (
+              <button type="button" onClick={() => void remove()} className="text-muted hover:text-tag-red-ink">
+                Hapus project
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void api.patchProject(project.id, { archived: !project.archived }).then(onChanged)}
+              className={`text-sm ${project.archived ? "text-muted hover:text-ink" : "text-tag-red-ink hover:underline"}`}
+            >
+              {project.archived ? "Keluarkan dari arsip" : "Arsipkan project"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <ProjectSessionsSection project={project} />
+
+      <ProjectDbSection projectId={project.id} roles={roles} />
+
+      <ProjectPromptsSection projectId={project.id} roles={roles} />
+
+      <ProjectTrackerSection projectId={project.id} />
+
+      <PlaybooksSection scope="project" projectId={project.id} roles={roles} />
     </div>
   );
 }
+
+const TH = "px-3 py-2.5 text-[11px] font-medium text-muted first:pl-0 last:pr-0";
+const TD = "px-3 py-3 first:pl-0 last:pr-0";
+const FILTER = "h-7 px-2.5 font-medium text-muted hover:bg-hover hover:text-ink";
 
 function Tasks({
   tasks,
   projects,
   projectId,
   search,
+  onFilter,
   onChanged,
 }: {
   tasks: TaskSummary[];
   projects: ProjectInfo[];
   projectId: string;
   search: URLSearchParams;
+  onFilter: (key: string, value: string) => void;
   onChanged: () => void;
 }) {
-  if (tasks.length === 0) {
-    return <p className="rounded-lg border border-line bg-panel p-3 text-sm text-muted">Belum ada tugas di project ini.</p>;
-  }
+  if (tasks.length === 0) return <p className="text-sm text-muted">Belum ada tugas di project ini.</p>;
   const others = projects.filter((project) => project.id !== projectId);
+  const filter = readTaskFilter(search);
+  const options = taskFilterOptions(tasks, filter);
+  const rows = projectTaskRows(tasks, filter);
 
   return (
-    <div className="space-y-1.5">
-      {tasks.map((task) => (
-        <div key={task.id} className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
-          <Link to={taskPath(task.id, undefined, search)} className="min-w-0 flex-1">
-            <span className="font-mono text-[11px] text-muted">{task.id}</span>
-            <span className="ml-2 text-sm text-ink hover:underline">{task.title}</span>
-          </Link>
-          <span className="shrink-0 text-[11px] text-faint">{ROLE_SHORT[task.role]}</span>
-          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[task.status]}`}>
-            {STATUS_LABEL[task.status]}
-          </span>
-          {task.costUsd > 0 && <span className="shrink-0 text-[11px] text-faint">${task.costUsd.toFixed(4)}</span>}
-          {others.length > 0 && (
-            <Select
-              value=""
-              onChange={(value) => void api.moveTask(task.id, value).then(onChanged)}
-              ariaLabel={`Pindahkan ${task.id} ke project lain`}
-              title="Pindahkan tugas ini ke project lain"
-              placeholder="pindah ke…"
-              size="sm"
-              className="shrink-0"
-              options={others.map((project) => ({ value: project.id, label: project.name }))}
-            />
-          )}
+    <>
+      <TabTools>
+        {/* Digeser sebesar jarak dalam chip, supaya teksnya rata dengan judul. */}
+        <div className="-ml-2.5 flex items-center gap-1">
+          <Select
+            variant="chip"
+            className={FILTER}
+            ariaLabel="Saring tugas project menurut status"
+            value={filter.status}
+            onChange={(value) => onFilter(TASK_FILTER_KEYS.status, value)}
+            options={options.status}
+          />
+          <Select
+            variant="chip"
+            className={FILTER}
+            ariaLabel="Saring tugas project menurut bot"
+            value={filter.role}
+            onChange={(value) => onFilter(TASK_FILTER_KEYS.role, value)}
+            options={options.role}
+          />
         </div>
-      ))}
-    </div>
+      </TabTools>
+
+      {rows.length === 0 ? (
+        <p className="text-[13px] text-muted">Tidak ada tugas di saringan ini.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] table-fixed text-left text-xs">
+            <thead>
+              <tr className="border-b border-line">
+                <th scope="col" className={`${TH} w-20`}>ID</th>
+                <th scope="col" className={TH}>Tugas</th>
+                <th scope="col" className={`${TH} w-32`}>Bot</th>
+                <th scope="col" className={`${TH} w-32`}>Status</th>
+                <th scope="col" className={`${TH} w-20 text-right`}>Biaya</th>
+                <th scope="col" className={`${TH} w-24 text-right`}>Terakhir</th>
+                {others.length > 0 && (
+                  <th scope="col" className={`${TH} w-12`}>
+                    <span className="sr-only">Aksi</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} data-project-task={row.id} className="border-b border-line hover:bg-hover/40">
+                  <td className={`${TD} font-mono text-[11px] text-muted`}>{row.id}</td>
+                  <td className={TD}>
+                    <Link
+                      to={taskPath(row.id, undefined, search)}
+                      title={row.title}
+                      className={`block truncate text-sm text-ink hover:underline ${row.strong ? "font-medium" : ""}`}
+                    >
+                      {row.title}
+                    </Link>
+                  </td>
+                  <td className={TD}>
+                    <span className="flex min-w-0 items-center gap-2 text-[11px] text-muted">
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full bg-current ${roleToneOf(row.role).ink}`} />
+                      <span className="truncate">{row.roleLabel}</span>
+                    </span>
+                  </td>
+                  <td className={TD}>
+                    <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[row.status]}`}>
+                      {STATUS_LABEL[row.status]}
+                    </span>
+                  </td>
+                  <td title={row.costTitle} className={`${TD} text-right tabular-nums text-muted`}>{row.cost}</td>
+                  <td
+                    title={new Date(row.updatedAt).toLocaleString("id-ID")}
+                    className={`${TD} whitespace-nowrap text-right text-[11px] text-faint`}
+                  >
+                    <RelativeTime value={row.updatedAt} />
+                  </td>
+                  {others.length > 0 && (
+                    <td className={`${TD} text-right`}>
+                      <Tooltip label="Pindahkan tugas ini ke project lain">
+                        <Select
+                          variant="chip"
+                          trigger={<span aria-hidden="true">•••</span>}
+                          className="h-6 w-7 justify-center rounded-md text-[10.5px] text-faint hover:bg-hover hover:text-ink [&>svg]:hidden"
+                          value=""
+                          onChange={(value) => void api.moveTask(row.id, value).then(onChanged)}
+                          ariaLabel={`Pindahkan ${row.id} ke project lain`}
+                          renderGroup={() => "pindah ke…"}
+                          options={others.map((project) => ({ value: project.id, label: project.name, group: "move" }))}
+                        />
+                      </Tooltip>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
 
+/** Kerangka tab Konteks dan Memori: catatan redup di atas, editor mengisi sisa tinggi. */
 export function ProjectPage({
   projectId,
   projects,
+  roles = [],
   onChanged,
 }: {
   projectId: string;
   projects: ProjectInfo[];
+  roles?: RoleInfo[];
   onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<ProjectDetail>();
   const [error, setError] = useState<string>();
   const [search, setSearch] = useSearchParams();
   const [nameDraft, setNameDraft] = useState<string | undefined>(undefined);
-  const tabFromUrl = search.get("tab");
-  const tab: ProjectPageTab = (VALID_TABS.find((value) => value === tabFromUrl) ?? "context") as ProjectPageTab;
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const tab = resolveProjectTab(search.get("tab"));
   // Mode baca/tulis dipakai bersama kedua editor, jadi berpindah tab tidak mengubahnya.
-  const viewFromUrl = search.get("view");
-  const view: EditorView = isEditorView(viewFromUrl) ? viewFromUrl : "write";
+  const view = editorViewOf(search.get("view"));
 
   const currentProject = useRef(projectId);
   currentProject.current = projectId;
@@ -231,17 +340,15 @@ export function ProjectPage({
     load();
   }, [projectId]);
 
-  const setTab = (next: ProjectPageTab) => {
+  /** Nilai kosong menghapus parameternya. */
+  const setParam = (key: string, value: string) => {
     const params = new URLSearchParams(search);
-    params.set("tab", next);
+    if (value) params.set(key, value);
+    else params.delete(key);
     setSearch(params, { replace: true });
   };
-
-  const setView = (next: EditorView) => {
-    const params = new URLSearchParams(search);
-    params.set("view", next);
-    setSearch(params, { replace: true });
-  };
+  const setTab = (next: ProjectPageTab) => setParam("tab", next);
+  const setView = (next: EditorView) => setParam("view", next);
 
   const refresh = () => {
     load();
@@ -262,7 +369,7 @@ export function ProjectPage({
   }
   if (!detail) return <p className="p-6 text-sm text-faint">Memuat project…</p>;
   const { project } = detail;
-  // Angka di label tab Rekap datang dari data yang sudah ada — tanpa request tambahan.
+  // Angka di label tab Report datang dari data yang sudah ada — tanpa request tambahan.
   const reportCount = detail.tasks.filter((task) => task.hasReport).length;
 
   const saveName = () => {
@@ -275,144 +382,118 @@ export function ProjectPage({
       .catch((cause: Error) => alert(cause.message));
   };
 
-  const meta = formatProjectHeaderMeta(project);
+  const text = projectHeaderText(project);
 
   return (
-    <div className="flex h-full flex-col">
-      <header data-project-header className="border-b border-line px-4">
-        <div className="flex h-12 min-w-0 items-center gap-3">
-          {/* Kiri: ikon folder + nama project (klik untuk ganti nama) + path workspace halus */}
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <FolderIcon />
-            {nameDraft === undefined ? (
-              <h2
-                onClick={() => setNameDraft(project.name)}
-                title={`${project.id} · ${project.workspaceDir} — klik untuk mengganti nama`}
-                className="min-w-0 cursor-text truncate rounded px-1 py-0.5 text-[13px] font-semibold text-ink hover:bg-hover"
-              >
-                {project.name}
-              </h2>
-            ) : (
-              <input
-                autoFocus
-                value={nameDraft}
-                maxLength={80}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={saveName}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") saveName();
-                  if (e.key === "Escape") setNameDraft(undefined);
-                }}
-                className="min-w-0 max-w-xs flex-1 rounded border border-accent bg-page px-1.5 py-0.5 text-[13px] font-semibold text-ink outline-none"
-              />
-            )}
-            {project.archived && (
-              <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10.5px] font-medium text-muted">arsip</span>
-            )}
-            <span
-              title={project.workspaceDir}
-              className="hidden min-w-0 truncate font-mono text-[11px] text-faint lg:inline"
-            >
-              {project.workspaceDir}
-            </span>
-          </div>
-
-          {/* Tengah-kanan: segmented switcher selaras dengan Task Header */}
-          <nav
-            aria-label="Tampilan project"
-            className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-xs"
-          >
-            {HEADER_TABS.map(([value, label, hint]) => (
-              <button
-                key={value}
-                type="button"
-                title={hint}
-                onClick={() => setTab(value)}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
-                  tab === value ? "bg-hover font-medium text-ink" : "text-muted hover:bg-hover/70 hover:text-ink"
-                }`}
-              >
-                <span>{label}</span>
-                {value === "tasks" && project.taskCount > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-faint">{project.taskCount}</span>
-                )}
-                {value === "recap" && reportCount > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-faint">{reportCount}</span>
-                )}
-              </button>
-            ))}
-          </nav>
-
-          {/* Kanan: ringkasan senyap + tombol ⋯ langsung ke Setelan project */}
-          <div className="flex shrink-0 items-center gap-2">
-            {(meta.waiting || meta.cost) && (
-              <div
-                data-project-meta
-                title={meta.title}
-                className="hidden items-center gap-2 text-[11px] sm:flex"
-              >
-                {meta.waiting && (
-                  <span className="flex items-center gap-1 text-tag-yellow-ink">
-                    <span className="h-1.5 w-1.5 rounded-full bg-tag-yellow-ink" />
-                    <span>{meta.waiting}</span>
-                  </span>
-                )}
-                {meta.cost && <span className="font-mono tabular-nums text-faint">{meta.cost}</span>}
-              </div>
-            )}
-
+    <div data-project-page className="flex h-full flex-col">
+      <PageHeader
+        breadcrumb="Project"
+        title={
+          nameDraft === undefined ? (
             <button
               type="button"
-              data-project-settings-trigger
-              onClick={() => setTab(nextProjectSettingsTab(tab))}
-              title="Setelan project"
-              aria-label="Setelan project"
-              aria-pressed={tab === "settings"}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-                tab === "settings" ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
-              }`}
+              onClick={() => setNameDraft(project.name)}
+              title={`${project.name} (${project.id}) — klik untuk mengganti nama`}
+              className="-mx-1 min-w-0 cursor-text truncate rounded px-1 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40"
             >
-              <DotsHorizontalIcon />
+              {project.name}
             </button>
-          </div>
-        </div>
-      </header>
+          ) : (
+            <input
+              autoFocus
+              aria-label="Nama project"
+              value={nameDraft}
+              maxLength={80}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={saveName}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveName();
+                if (e.key === "Escape") setNameDraft(undefined);
+              }}
+              className="-mx-1 w-64 min-w-0 rounded border border-accent bg-page px-1 outline-none"
+            />
+          )
+        }
+        meta={
+          <>
+            {project.archived && <span className="rounded-md bg-hover px-1.5 py-0.5 text-[10.5px] font-medium text-muted">arsip</span>}
+            <span title={project.workspaceDir} className="hidden max-w-48 truncate font-mono @5xl:block">
+              {project.workspaceDir}
+            </span>
+          </>
+        }
+        tabs={
+          <TabBar
+            ariaLabel="Tampilan project"
+            tabs={projectTabs({ tasks: project.taskCount, reports: reportCount })}
+            value={tab}
+            onChange={setTab}
+          />
+        }
+        actions={
+          <>
+            {(text.waiting || text.cost) && (
+              <div data-project-meta title={text.title} className="mr-1 hidden items-center gap-3 text-[11px] text-faint @4xl:flex">
+                {text.waiting && (
+                  <span className="flex items-center gap-1.5 text-tag-yellow-ink">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {text.waiting}
+                  </span>
+                )}
+                {text.cost && <span className="tabular-nums">{text.cost}</span>}
+              </div>
+            )}
+            <Link to={projectNewTaskPath(project.id, search)} className={buttonClass({ variant: "secondary", size: "xs" })}>
+              <PlusIcon />
+              Tugas baru
+            </Link>
+          </>
+        }
+      />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        {tab === "context" && (
-          <div className="h-full">
+      <TabToolsProvider target={tools}>
+        <ToolRow slot={setTools} />
+
+        {/* Baris alat sudah memberi jarak, jadi isi di bawahnya cukup 12 px. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 peer-[:not(:empty)]:pt-3">
+          {tab === "context" && (
             <MarkdownEditor
+              key="context"
+              ariaLabel="Konteks project"
               value={detail.context}
               view={view}
               onView={setView}
               note="Ditulis Anda. Semua bot di project ini membacanya di setiap tugas, sebelum instruksi tugas."
               onSave={async (text) => (await api.saveProjectContext(project.id, text)).text}
             />
-          </div>
-        )}
-        {tab === "memory" && (
-          <div className="h-full">
+          )}
+          {tab === "memory" && (
             <MarkdownEditor
+              key="memory"
+              ariaLabel="Memori project"
               value={detail.memory}
               view={view}
               onView={setView}
-              note="Bagian Catatan tim dirapikan otomatis oleh kurator dari catatan `remember` bot; bagian lain milik Anda. Isinya ikut dibaca setiap tugas di project ini."
+              note="Ikut dibaca setiap tugas di project ini. Bagian Catatan tim dirapikan otomatis oleh kurator dari catatan remember bot; bagian lain milik Anda."
               onSave={async (text) => (await api.saveProjectMemory(project.id, text)).text}
             />
-          </div>
-        )}
-        {tab === "tasks" && (
-          <Tasks
-            tasks={detail.tasks}
-            projects={projects}
-            projectId={project.id}
-            search={search}
-            onChanged={refresh}
-          />
-        )}
-        {tab === "recap" && <ProjectReport key={project.id} projectId={project.id} search={search} />}
-        {tab === "settings" && <Settings project={project} projects={projects} onChanged={refresh} />}
-      </div>
+          )}
+          {tab === "tasks" && (
+            <Tasks
+              tasks={detail.tasks}
+              projects={projects}
+              projectId={project.id}
+              search={search}
+              onFilter={setParam}
+              onChanged={refresh}
+            />
+          )}
+          {tab === "recap" && (
+            <ProjectReport key={project.id} projectId={project.id} projectName={project.name} search={search} />
+          )}
+          {tab === "settings" && <Settings project={project} projects={projects} roles={roles} onChanged={refresh} />}
+        </div>
+      </TabToolsProvider>
     </div>
   );
 }

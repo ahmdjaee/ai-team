@@ -1,15 +1,19 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatElapsed, toolPhrase } from "../activity.ts";
-import { api, type AskDefaults, type AskMessage, type EngineId } from "../api.ts";
+import { api, type AskDefaults, type AskMessage, type EngineId, type ServiceEngineId } from "../api.ts";
 import { subscribe } from "../realtime.ts";
 import { NO_STREAM, type Streaming } from "../useTaskThread.ts";
 import { NoteLine, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "./ChatBits.tsx";
 import { Button } from "./Button.tsx";
+import { ASK_DEFAULT_WIDTH, clampAskWidth, storedAskWidth } from "../lib/ask-panel.ts";
+import { isServiceEngine } from "../lib/engines.ts";
 import { useNow } from "../lib/clock.ts";
+import { settingsPath } from "../lib/settings-tabs.ts";
 import { RE_STICK_THRESHOLD, nextStickState } from "../lib/thread-scroll.ts";
 import { EngineModelChip } from "./composer/BotSelectors.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 import { ENGINE_SHORT, modelName, usableEngine, useEngines } from "./EnginePicker.tsx";
 
 type AskSnapshot = { messages: AskMessage[]; busy: boolean; costUsd: number; defaults: AskDefaults };
@@ -40,26 +44,21 @@ const ASK_INPUT_MAX = 160;
 const STREAM_FLUSH_MS = 100;
 
 const WIDTH_KEY = "ai-team-ask-width";
-const DEFAULT_WIDTH = 352;
-const MIN_WIDTH = 280;
-/** Sisakan ruang untuk isi tugas, berapa pun lebar layarnya. */
-const maxWidth = (): number => Math.max(MIN_WIDTH, Math.min(900, window.innerWidth - 420));
 
 function readWidth(): number {
   try {
-    const stored = Number(localStorage.getItem(WIDTH_KEY));
-    if (Number.isFinite(stored) && stored >= MIN_WIDTH) return stored;
+    return storedAskWidth(localStorage.getItem(WIDTH_KEY));
   } catch {
     // localStorage bisa diblokir; pakai bawaan
+    return ASK_DEFAULT_WIDTH;
   }
-  return DEFAULT_WIDTH;
 }
 
 /**
  * Mesin + model yang dipilih di panel, diingat selama tab ini terbuka (juga saat pindah tugas). Kosong =
  * bawaan Pengaturan → Bot (baris Panel Tanya); model kosong = model bawaan Tanya di mesin itu.
  */
-type Choice = { engine?: EngineId; model?: string };
+type Choice = { engine?: ServiceEngineId; model?: string };
 let lastChoice: Choice = {};
 
 /**
@@ -77,7 +76,7 @@ function AnswerMeta({ message }: { message: AskMessage }) {
   ].filter(Boolean);
   if (parts.length === 0) return null;
   return (
-    <p className="mt-1 text-[10px] text-faint" title={message.model}>
+    <p className="mt-1.5 text-[10px] text-faint" title={message.model}>
       {parts.join(" · ")}
     </p>
   );
@@ -119,7 +118,9 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
   const [messages, setMessages] = useState<AskMessage[]>([]);
   const [defaults, setDefaults] = useState<AskDefaults>();
   const [choice, setChoice] = useState<Choice>(() => lastChoice);
-  const { engines } = useEngines();
+  const { engines: allEngines } = useEngines();
+  // Panel Tanya hanya berjalan di mesin layanan (Claude, Gemini); mesin khusus tugas bot tidak ditawarkan.
+  const engines = useMemo(() => allEngines?.filter((item) => isServiceEngine(item.id)), [allEngines]);
   const [cost, setCost] = useState(0);
   const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState<Streaming>(NO_STREAM);
@@ -137,7 +138,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
 
   // Lebar disimpan di browser dan dijepit ulang saat jendela mengecil, supaya
   // panel tidak pernah menelan seluruh layar.
-  const clamp = (value: number) => Math.max(MIN_WIDTH, Math.min(maxWidth(), Math.round(value)));
+  const clamp = (value: number) => clampAskWidth(value, window.innerWidth);
 
   useEffect(() => {
     const onResize = () => setWidth((value) => clamp(value));
@@ -292,7 +293,8 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
   // Tanpa akun AI yang siap tidak ada yang bisa menjawab; undefined = belum dimuat.
   const noEngine = engines !== undefined && !engines.some((item) => item.available);
   // Mesin yang dipakai: pilihan panel, lalu bawaan Pengaturan; kalau akunnya belum siap, mesin lain yang siap.
-  const engine = usableEngine(choice.engine ?? defaults?.preferred ?? "claude", engines);
+  const usable = usableEngine(choice.engine ?? defaults?.preferred ?? "claude", engines);
+  const engine: ServiceEngineId = isServiceEngine(usable) ? usable : "claude";
   const engineModels = engines?.find((item) => item.id === engine)?.models ?? [];
   // Model pilihan hanya berlaku untuk mesinnya dan selama masih ada di daftar akun.
   const model =
@@ -300,6 +302,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
       ? choice.model
       : undefined;
   const pick = (next: EngineId, nextModel?: string) => {
+    if (!isServiceEngine(next)) return;
     lastChoice = { engine: next, model: nextModel };
     setChoice(lastChoice);
   };
@@ -369,7 +372,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         }}
         onPointerCancel={() => setDragging(false)}
         onLostPointerCapture={() => setDragging(false)}
-        onDoubleClick={() => setWidth(clamp(DEFAULT_WIDTH))}
+        onDoubleClick={() => setWidth(clamp(ASK_DEFAULT_WIDTH))}
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
@@ -379,23 +382,29 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
           dragging ? "bg-accent" : "hover:bg-accent-soft"
         }`}
       />
-      <div className={`flex items-center gap-2 border-b border-line px-4 py-3 ${dragging ? "select-none" : ""}`}>
+      <div className={`flex h-13 shrink-0 items-center gap-2 pl-5 pr-4 ${dragging ? "select-none" : ""}`}>
         <h3 className="text-sm font-semibold text-ink">Tanya</h3>
-        <span className="rounded bg-hover px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">incognito</span>
-        <button
-          onClick={onClose}
-          title="Tutup panel (Esc)"
-          aria-label="Tutup panel Tanya"
-          className="ml-auto rounded-lg px-2 py-1 text-muted hover:bg-hover hover:text-ink"
+        <span
+          title="Percakapan ini hilang saat server dimulai ulang"
+          className="rounded-md bg-hover px-2 py-0.5 text-[11px] font-medium text-muted"
         >
-          ✕
-        </button>
+          Tidak disimpan
+        </span>
+        <div className="ml-auto flex">
+          <Tooltip label="Tutup panel (Esc)" side="bottom">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup panel Tanya"
+              className="grid h-7 w-7 place-items-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true" className="h-3.5 w-3.5">
+                <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />
+              </svg>
+            </button>
+          </Tooltip>
+        </div>
       </div>
-
-      <p className="border-b border-line px-4 py-2 text-[11px] text-faint">
-        Tidak masuk percakapan utama, tidak dibaca bot yang mengerjakan tugas ini, dan tidak tersimpan — hilang saat
-        server dimulai ulang.
-      </p>
 
       <div
         ref={viewport}
@@ -411,14 +420,18 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        <div ref={content} className="space-y-3 px-4 py-3">
+        <div ref={content} className="space-y-4 px-5 pb-4 pt-1">
+          <p className="text-[11px] leading-5 text-muted">
+            Tanya apa saja soal tugas ini. Jawabannya tidak masuk percakapan utama, tidak dibaca bot yang sedang bekerja,
+            dan hilang saat server dimulai ulang.
+          </p>
           {messages.length === 0 && !streaming.text && !busy && (
-            <div data-ask-empty className="pt-2">
-              <p className="text-xs leading-relaxed text-muted">
-                Tanya apa saja soal tugas ini. Ia boleh membaca berkas tugas dan workspace, tapi tidak bisa mengubah apa pun.
+            <div data-ask-empty>
+              <p className="text-xs leading-5 text-muted">
+                Ia boleh membaca berkas tugas dan workspace, tapi tidak bisa mengubah apa pun.
               </p>
               {!noEngine && (
-                <div className="mt-3 flex flex-col items-start gap-1.5">
+                <div className="mt-4 flex flex-col items-start gap-2">
                   {STARTERS.map((starter) => (
                     <button
                       key={starter}
@@ -427,7 +440,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                         setText(starter);
                         input.current?.focus();
                       }}
-                      className="rounded-full border border-line px-3 py-1 text-left text-xs text-muted transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+                      className="rounded-full border border-line-strong px-3 py-1.5 text-left text-xs text-muted transition-colors hover:bg-hover hover:text-ink"
                     >
                       {starter}
                     </button>
@@ -439,7 +452,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
           {messages.map((message, index) =>
             message.role === "user" ? (
               <div key={`${message.ts}-${index}`} className="flex justify-end">
-                <div className="max-w-[90%] break-words whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-bubble-user-border bg-bubble-user px-3.5 py-2 text-[13.5px] leading-relaxed text-ink">
+                <div className="max-w-[90%] break-words whitespace-pre-wrap rounded-xl border border-bubble-user-border bg-bubble-user px-3 py-2 text-[13.5px] leading-relaxed text-ink">
                   {message.text}
                 </div>
               </div>
@@ -467,22 +480,22 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
               }
             />
           )}
-          {error && <p className="rounded-lg border border-line bg-tag-red p-2 text-xs text-tag-red-ink">{error}</p>}
+          {error && <p className="rounded-lg bg-tag-red px-3 py-2 text-xs text-tag-red-ink">{error}</p>}
           <div ref={bottom} />
         </div>
       </div>
 
-      <div className="px-3 pb-3 pt-2">
+      <div className="px-4 pb-3 pt-2">
         <div
           data-ask-composer
-          className={`rounded-2xl border border-line bg-raised shadow-lg shadow-black/10 transition-colors focus-within:border-line-strong ${
+          className={`rounded-xl border border-line bg-raised transition-colors focus-within:border-line-strong ${
             noEngine ? "opacity-80" : ""
           }`}
         >
           {noEngine && (
-            <p className="rounded-t-2xl border-b border-line bg-tag-yellow px-3.5 py-2 text-[11px] text-tag-yellow-ink">
+            <p className="rounded-t-xl border-b border-line bg-tag-yellow px-3.5 py-2 text-[11px] text-tag-yellow-ink">
               Tanya butuh akun Claude atau Gemini —{" "}
-              <Link to="/settings" className="underline hover:text-ink">
+              <Link to={settingsPath("accounts")} className="underline hover:text-ink">
                 tambahkan di Pengaturan → Akun AI
               </Link>
               .
@@ -503,7 +516,7 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
             disabled={noEngine}
             aria-label="Pertanyaan untuk panel Tanya"
             placeholder={noEngine ? "Belum ada akun AI untuk menjawab" : "Tanya soal tugas ini…"}
-            className="block min-h-[48px] w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed text-ink outline-none placeholder:text-faint"
+            className="block min-h-11 w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed text-ink outline-none placeholder:text-faint"
           />
           <div className="flex items-center justify-between gap-2 px-2 pb-2">
             <div className="min-w-0">
@@ -512,9 +525,10 @@ export const AskPanel = memo(function AskPanel({ taskId, onClose }: { taskId: st
                   engines={engines}
                   engine={engine}
                   model={model}
-                  defaultModel={(id, info) => defaults?.models[id] ?? info?.defaultModel}
+                  defaultModel={(id, info) => (isServiceEngine(id) ? defaults?.models[id] : undefined) ?? info?.defaultModel}
                   defaultLabel="Bawaan Tanya"
                   align="start"
+                  scope="service"
                   onChange={pick}
                 />
               )}

@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
 import { useLoginFlow, type LoginActions } from "ai-agent-auth/react";
 import { api, type AccountView, type ProviderId } from "../api.ts";
 import { putAccount, useAccount } from "../accounts.ts";
+import { ERROR_NOTE, FIELD, SUCCESS_NOTE } from "../lib/settings-ui.ts";
 import { Button, buttonClass } from "./Button.tsx";
 import { GeminiRiskNote } from "./EnginePicker.tsx";
+import { Tooltip } from "./Tooltip.tsx";
 
 const HINT: Record<ProviderId, { page: string; code: string }> = {
   claude: {
@@ -13,6 +16,11 @@ const HINT: Record<ProviderId, { page: string; code: string }> = {
     page: "Masuk dengan akun Google yang ingin dipakai bot Gemini.",
     code: "Setelah login, Google membuka halaman Antigravity. Tempel kode yang tampil di sana, atau alamat lengkap halaman itu.",
   },
+  // OpenCode tidak memakai dialog ini (kunci API diisi di dialognya sendiri); teks ini hanya cadangan.
+  opencode: {
+    page: "Masuk dengan akun penyedia model yang ingin dipakai OpenCode.",
+    code: "Tempel kode yang ditampilkan halaman login penyedia.",
+  },
 };
 
 const LOGIN_ACTIONS: LoginActions<AccountView> = {
@@ -20,6 +28,76 @@ const LOGIN_ACTIONS: LoginActions<AccountView> = {
   submitCode: (provider, code) => api.submitLoginCode(provider as ProviderId, code),
   dismissLogin: (provider) => api.closeLogin(provider as ProviderId),
 };
+
+/** Kerangka dialog akun: 480 px, judul dengan tombol tutup, isi, lalu kaki (status di kiri, aksi di kanan). */
+export function AccountDialog({
+  id,
+  title,
+  description,
+  onDismiss,
+  dismissDisabled,
+  status,
+  actions,
+  children,
+}: {
+  /** Id judul, dipakai `aria-labelledby`. */
+  id: string;
+  title: string;
+  description: ReactNode;
+  onDismiss: () => void;
+  dismissDisabled?: boolean;
+  status?: ReactNode;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="fixed inset-0 z-30 grid place-items-center bg-scrim p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        className="max-h-full w-full max-w-[480px] overflow-y-auto rounded-xl border border-line bg-raised p-6 shadow-2xl"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <h2 id={id} className="text-sm font-semibold text-ink">
+            {title}
+          </h2>
+          <Tooltip label="Tutup dialog">
+            <button
+              type="button"
+              onClick={onDismiss}
+              disabled={dismissDisabled}
+              className="-mr-1.5 grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40"
+            >
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="h-4 w-4">
+                <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </Tooltip>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-muted">{description}</p>
+        <div className="mt-5">{children}</div>
+        <div className="mt-6 flex items-center gap-2">
+          <span className="mr-auto text-[11px] text-faint">{status}</span>
+          {actions}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Step({ number, title, hint, children }: { number: number; title: string; hint: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-hover text-[10.5px] font-medium text-muted">{number}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium text-ink">{title}</p>
+        <p className="mt-0.5 text-xs leading-5 text-muted">{hint}</p>
+        <div className="mt-2.5">{children}</div>
+      </div>
+    </li>
+  );
+}
 
 /**
  * Hubungkan akun lewat alur login resmi CLI-nya, dijalankan server sebagai proses milik app:
@@ -41,119 +119,106 @@ export function LoginDialog({ provider, onClose }: { provider: ProviderId; onClo
   const label = account?.label ?? (provider === "claude" ? "Claude" : "Gemini");
   const left = flow.remaining;
 
+  // Tombol × tidak membatalkan: login yang masih berjalan tetap hidup di server dan bisa dilanjutkan.
+  const dismiss = () => {
+    if (phase === "done" || phase === "failed") void close(false);
+    else onClose();
+  };
+
+  const failed = phase === "failed" || (!active && Boolean(error));
+
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-scrim p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="login-title"
-        className="w-full max-w-lg rounded-xl border border-line bg-raised p-5 shadow-2xl"
-      >
-        <h3 id="login-title" className="text-sm font-semibold text-ink">
-          Hubungkan akun {label}
-        </h3>
-        <p className="mt-1 text-xs text-faint">
-          Login ini milik app AI Team, terpisah dari {provider === "claude" ? "`claude`" : "`agy`"} yang Anda pakai di terminal.
-        </p>
-
-        {phase === "done" ? (
-          <div className="mt-4 rounded-lg border border-line bg-panel p-3">
-            <p className="text-sm text-tag-green-ink">✓ Terhubung{account?.email ? ` sebagai ${account.email}` : ""}{account?.plan ? ` (${account.plan})` : ""}</p>
-            <p className="mt-1 text-xs text-faint">Bot yang memakai {label} sekarang bisa dijalankan.</p>
-          </div>
-        ) : phase === "failed" || (!active && error) ? (
-          <div className="mt-4 rounded-lg border border-line bg-panel p-3">
-            <p className="text-sm text-tag-red-ink">Login belum berhasil.</p>
-            <p className="mt-1 text-xs text-muted">{login?.error ?? error}</p>
-          </div>
-        ) : (
-          <ol className="mt-4 space-y-4">
-            <li className="flex gap-3">
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] text-accent-ink">1</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm text-ink">Masuk di halaman login</p>
-                <p className="mt-0.5 text-xs text-faint">{HINT[provider].page}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {login?.url ? (
-                    <>
-                      <a
-                        href={login.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={buttonClass({ variant: "primary", size: "md" })}
-                      >
-                        Buka halaman login ↗
-                      </a>
-                      <button onClick={() => void flow.copy()} className="rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:border-line-strong">
-                        {copied ? "Tersalin" : "Salin tautan"}
-                      </button>
-                    </>
-                  ) : (
-                    <span className="text-xs text-faint">◌ Menyiapkan halaman login…</span>
-                  )}
-                </div>
-              </div>
-            </li>
-            <li className="flex gap-3">
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] text-accent-ink">2</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm text-ink">Tempel kode dari halaman itu</p>
-                <p className="mt-0.5 text-xs text-faint">{HINT[provider].code}</p>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    value={code}
-                    onChange={(event) => flow.setCode(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void flow.submit();
-                    }}
-                    disabled={phase !== "awaiting_code" || busy}
-                    placeholder={phase === "verifying" ? "Memeriksa…" : "Tempel kode di sini"}
-                    aria-label="Kode login"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="min-w-0 flex-1 rounded-lg border border-line bg-page px-3 py-1.5 font-mono text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
-                  />
-                  <button
-                    onClick={() => void flow.submit()}
-                    disabled={phase !== "awaiting_code" || busy || !code.trim()}
-                    className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink hover:border-line-strong disabled:opacity-40"
-                  >
-                    Kirim kode
-                  </button>
-                </div>
-                {error && active && <p className="mt-1 text-xs text-tag-red-ink">{error}</p>}
-              </div>
-            </li>
-          </ol>
-        )}
-
-        {provider === "gemini" && <GeminiRiskNote className="mt-4" />}
-
-        <div className="mt-5 flex items-center gap-2">
-          <span className="mr-auto text-[11px] text-faint">
-            {phase === "verifying" ? "◌ Memeriksa login…" : phase === "awaiting_code" ? "◌ Menunggu login…" : ""}
-            {left ? ` sisa ${left}` : ""}
-          </span>
-          {active ? (
-            <button onClick={() => void close(true)} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink">
+    <AccountDialog
+      id="login-title"
+      title={`Hubungkan akun ${label}`}
+      description={
+        <>
+          Login ini milik app AI Team, terpisah dari <code className="font-mono">{provider === "claude" ? "claude" : "agy"}</code> yang Anda
+          pakai di terminal.
+        </>
+      }
+      onDismiss={dismiss}
+      status={
+        <>
+          {phase === "verifying" ? "Memeriksa login…" : phase === "awaiting_code" ? "Menunggu login…" : ""}
+          {left ? ` sisa ${left}` : ""}
+        </>
+      }
+      actions={
+        active ? (
+          <>
+            <Button variant="secondary" size="sm" onClick={() => void close(true)}>
               Batal
-            </button>
-          ) : phase === "done" ? (
-            <Button onClick={() => void close(false)}>
-              Selesai
             </Button>
-          ) : (
-            <>
-              <button onClick={() => void close(false)} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink">
-                Tutup
-              </button>
-              <Button onClick={() => void flow.start()} disabled={busy}>
-                Coba lagi
-              </Button>
-            </>
-          )}
+            <Button size="sm" onClick={() => void flow.submit()} disabled={phase !== "awaiting_code" || busy || !code.trim()}>
+              Kirim kode
+            </Button>
+          </>
+        ) : phase === "done" ? (
+          <Button onClick={() => void close(false)}>
+            Selesai
+          </Button>
+        ) : (
+          <>
+            <Button variant="secondary" size="sm" onClick={() => void close(false)}>
+              Tutup
+            </Button>
+            <Button onClick={() => void flow.start()} disabled={busy}>
+              Coba lagi
+            </Button>
+          </>
+        )
+      }
+    >
+      {phase === "done" ? (
+        <div className={SUCCESS_NOTE}>
+          <p className="font-medium">
+            Terhubung{account?.email ? ` sebagai ${account.email}` : ""}
+            {account?.plan ? ` (${account.plan})` : ""}
+          </p>
+          <p className="mt-0.5">Bot yang memakai {label} sekarang bisa dijalankan.</p>
         </div>
-      </div>
-    </div>
+      ) : failed ? (
+        <div className={ERROR_NOTE}>
+          <p className="font-medium">Login belum berhasil.</p>
+          <p className="mt-0.5">{login?.error ?? error}</p>
+        </div>
+      ) : (
+        <ol className="space-y-5">
+          <Step number={1} title="Masuk di halaman login" hint={HINT[provider].page}>
+            {login?.url ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <a href={login.url} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: "secondary", size: "sm" })}>
+                  Buka halaman login ↗
+                </a>
+                <Button variant="ghost" size="sm" onClick={() => void flow.copy()}>
+                  {copied ? "Tersalin" : "Salin tautan"}
+                </Button>
+              </div>
+            ) : (
+              <span className="text-xs text-faint">Menyiapkan halaman login…</span>
+            )}
+          </Step>
+          <Step number={2} title="Tempel kode dari halaman itu" hint={HINT[provider].code}>
+            <input
+              value={code}
+              onChange={(event) => flow.setCode(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void flow.submit();
+              }}
+              disabled={phase !== "awaiting_code" || busy}
+              placeholder={phase === "verifying" ? "Memeriksa…" : "Tempel kode di sini"}
+              aria-label="Kode login"
+              autoComplete="off"
+              spellCheck={false}
+              className={`${FIELD} font-mono`}
+            />
+            {error && active && <p className="mt-1.5 text-xs text-tag-red-ink">{error}</p>}
+          </Step>
+        </ol>
+      )}
+
+      {provider === "gemini" && <GeminiRiskNote className="mt-5" />}
+    </AccountDialog>
   );
 }

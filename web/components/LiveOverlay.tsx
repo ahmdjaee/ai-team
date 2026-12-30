@@ -21,7 +21,7 @@ function Cursor({ point }: { point: Point }) {
       className="live-cursor absolute top-0 left-0 drop-shadow"
       style={{ transform: `translate(${point.x - 3}px, ${point.y - 2}px)` }}
     >
-      <path d="M3 2 L3 18 L7.5 13.8 L10.6 20.4 L13.4 19.1 L10.4 12.6 L16.6 12.6 Z" fill="#111" stroke="#fff" strokeWidth="1.4" />
+      <path d="M3 2 L3 18 L7.5 13.8 L10.6 20.4 L13.4 19.1 L10.4 12.6 L16.6 12.6 Z" fill="black" stroke="white" strokeWidth="1.4" />
     </svg>
   );
 }
@@ -31,7 +31,15 @@ function Cursor({ point }: { point: Point }) {
  * keterangan aksi. Murni tampilan (pointer-events: none) — halaman bot tidak pernah disentuh.
  * Menyimak topik `live:<id>` hanya selama terpasang; tanpa penyimak server tidak mengukur apa pun.
  */
-export const LiveOverlay = memo(function LiveOverlay({ taskId, viewport }: { taskId: string; viewport?: Size }) {
+export const LiveOverlay = memo(function LiveOverlay({
+  taskId,
+  viewport,
+  url,
+}: {
+  taskId: string;
+  viewport?: Size;
+  url?: string;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [action, setAction] = useState<Shown>();
@@ -76,6 +84,11 @@ export const LiveOverlay = memo(function LiveOverlay({ taskId, viewport }: { tas
       clearTimeout(offCaption);
     };
   }, [action]);
+
+  // Saat halaman berpindah URL, langsung hapus sorotan kotak dari halaman sebelumnya.
+  useEffect(() => {
+    setHighlight(false);
+  }, [url]);
 
   const fit = viewport ? fitContain(size, viewport) : undefined;
   const box = action?.box && fit ? { ...toScreen(action.box, fit), width: action.box.width * fit.scale, height: action.box.height * fit.scale } : undefined;

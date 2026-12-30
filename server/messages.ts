@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { projectOfTask, workspaceForTask } from "./context.ts";
-import { ROLES } from "./roles.ts";
+import { OPEN_STATUSES, readRegister } from "./findings.ts";
+import { roleOrFallback } from "./roles.ts";
 import { assetsDir, listAssets, reportPath, taskDir, type Assignment, type Task } from "./tasks.ts";
 
 const CLOSING = [
@@ -19,14 +20,15 @@ const CLOSING = [
  * Dipisah jadi fungsi sendiri supaya bisa diuji gate tanpa menjalankan agen.
  */
 export function reportInstruction(task: Task): string {
-  if (!ROLES[task.role].producesReport) {
+  const role = roleOrFallback(task.role);
+  if (!role.producesReport) {
     return "Kalau Anda perlu menyimpan artefak (log, catatan, patch), taruh di run_dir.";
   }
   const path = reportPath(task.id);
   if (existsSync(path)) {
     return [
       `Laporan tugas ini sudah ada di ${path} — ditulis bot sebelumnya.`,
-      `TAMBAHKAN bagian Anda di akhir berkas itu, dengan heading \`## <Bagian> — ${ROLES[task.role].title} · <tanggal>\`.`,
+      `TAMBAHKAN bagian Anda di akhir berkas itu, dengan heading \`## <Bagian> — ${role.title} · <tanggal>\`.`,
       "Jangan mengubah, memotong, atau menghapus bagian yang sudah ada di sana.",
     ].join("\n");
   }
@@ -35,15 +37,16 @@ export function reportInstruction(task: Task): string {
 
 function workspaceBlock(task: Task): string {
   const project = projectOfTask(task.id);
+  const role = roleOrFallback(task.role);
   const lines: string[] = [];
   if (project) lines.push(`project: ${project.name}`);
   lines.push(`workspace: ${workspaceForTask(task.id)}`, `run_dir: ${taskDir(task.id)}`);
   lines.push(reportInstruction(task));
-  if (ROLES[task.role].producesReport) {
+  if (role.producesReport) {
     lines.push("Artefak lain (log, catatan kerja, patch) taruh juga di run_dir — isinya tampil di tab Lampiran.");
   }
   // Hanya role berbrowser yang punya folder bukti; menyebutnya ke role lain cuma menyesatkan.
-  if (ROLES[task.role].usesBrowser) {
+  if (role.usesBrowser) {
     lines.push(
       `Screenshot dari tool browser otomatis tersimpan di ${assetsDir(task.id)} — rujuk dengan path relatif ./assets/<nama>.png.`,
     );
@@ -75,7 +78,7 @@ export function composeHandoffMessage(task: Task, previous: Assignment, note?: s
     "",
     task.description,
     "",
-    `## Dikerjakan sebelumnya oleh ${ROLES[previous.role].title}`,
+    `## Dikerjakan sebelumnya oleh ${roleOrFallback(previous.role).title}`,
     previous.summary?.trim() || "(bot sebelumnya tidak meninggalkan ringkasan)",
   ];
 
@@ -89,6 +92,22 @@ export function composeHandoffMessage(task: Task, previous: Assignment, note?: s
   }
   artefacts.push(`laporan (kalau ada): ${reportPath(task.id)}`);
   lines.push("", "## Artefak yang sudah ada", ...artefacts.map((item) => `- ${item}`));
+
+  const linkedFindings = readRegister(task.projectId)
+    .findings.filter(
+      (finding) =>
+        OPEN_STATUSES.includes(finding.status) &&
+        !finding.mergedInto &&
+        (finding.occurrences.some((item) => item.taskId === task.id) || finding.fix?.taskId === task.id),
+    )
+    .slice(0, 15);
+  if (linkedFindings.length > 0) {
+    lines.push(
+      "",
+      "## Temuan register terkait tugas ini",
+      ...linkedFindings.map((f) => `- ${f.id} · ${f.severity} · ${f.status} · ${f.title}`),
+    );
+  }
 
   lines.push("", workspaceBlock(task), CLOSING);
   return lines.join("\n");

@@ -1,7 +1,7 @@
 /** Uji model tampilan thread dan potongan markdown chat. Deterministik, tanpa model: bun run check:thread-items */
 import type { StoredEvent } from "../web/api.ts";
 import { healMarkdownTail, splitMarkdownBlocks } from "../web/markdown.ts";
-import { threadItems, type BotBlock, type ThreadItem } from "../web/thread-items.ts";
+import { groupBotBlocks, summarizeProcess, threadItems, type BotBlock, type ThreadItem } from "../web/thread-items.ts";
 
 let failed = 0;
 function expect(name: string, actual: unknown, wanted: unknown): void {
@@ -118,6 +118,92 @@ expect("thinking kosong diabaikan", blocks(threadItems([user("x"), thought("  ")
   expect("error dan result di grup giliran", group.map((block) => block.kind), ["error", "result"]);
 }
 expect("result tanpa keluaran lain tetap punya grup berkepala", kinds(threadItems([user("x"), result({ interrupted: true })]).items), ["user", "bot:H"]);
+
+// ---------- grup lipat proses AI ----------
+{
+  const singleThink = blocks(threadItems([user("x"), thought("hmm"), said("jawab")]).items[1]);
+  expect("satu thinking tunggal tetap langsung (tidak dibungkus ganda)", groupBotBlocks(singleThink).map((b) => b.kind), ["thinking", "text"]);
+
+  const singleTool = blocks(threadItems([user("x"), tool("t1"), done("t1"), said("jawab")]).items[1]);
+  expect("satu tool tunggal tetap langsung", groupBotBlocks(singleTool).map((b) => b.kind), ["tool", "text"]);
+
+  const trailingTool = blocks(threadItems([user("x"), tool("t1"), done("t1")]).items[1]);
+  expect("satu tool terakhir + liveThinking digabung ke grup proses", groupBotBlocks(trailingTool, { hasLiveThinking: true }).map((b) => b.kind), ["process"]);
+
+  const multi = blocks(
+    threadItems([
+      user("x"),
+      thought("rencana"),
+      tool("t1"),
+      done("t1"),
+      thought("cek lagi"),
+      tool("t2"),
+      done("t2"),
+      said("Ini progres awal."),
+      tool("t3"),
+      done("t3"),
+      tool("t4"),
+      done("t4"),
+      said("Selesai."),
+      result(),
+    ]).items[1],
+  );
+  const grouped = groupBotBlocks(multi);
+  expect("deretan proses dipisah oleh teks jawaban", grouped.map((b) => b.kind), ["process", "text", "process", "text", "result"]);
+  expect("jumlah langkah pada grup proses pertama dan kedua", [
+    grouped[0]?.kind === "process" ? grouped[0].steps.length : 0,
+    grouped[2]?.kind === "process" ? grouped[2].steps.length : 0,
+  ], [4, 2]);
+  expect("key grup proses stabil mengikuti langkah pertama", grouped[0]?.kind === "process" ? grouped[0].key : "", `p-${multi[0]!.key}`);
+
+  const summaryDone = grouped[0]?.kind === "process" ? summarizeProcess(grouped[0].steps) : undefined;
+  expect("ringkasan proses selesai: state, jumlah aksi, dan label", [summaryDone?.state, summaryDone?.toolCount, summaryDone?.thinkingCount, summaryDone?.label], [
+    "done",
+    2,
+    2,
+    "Proses AI · 2 aksi",
+  ]);
+  expect("durasi proses gabungan terhitung", (summaryDone?.durationMs ?? 0) > 0, true);
+}
+{
+  const runningEvs = blocks(threadItems([user("x"), thought("cek"), tool("a"), tool("b")]).items[1]);
+  const g = groupBotBlocks(runningEvs)[0];
+  const s = g?.kind === "process" ? summarizeProcess(g.steps) : undefined;
+  expect("proses berjalan menampilkan tool terbaru + jumlah paralel", [s?.state, s?.activeLabel], ["running", "Menjalankan echo b +1 lainnya…"]);
+
+  const doneTool = blocks(threadItems([user("x"), tool("a"), done("a")]).items[1]);
+  const gThink = groupBotBlocks(doneTool, { hasLiveThinking: true })[0];
+  const sThink = gThink?.kind === "process" ? summarizeProcess(gThink.steps, "sedang menimbang") : undefined;
+  expect("proses dengan liveThinking menampilkan Sedang berpikir", [sThink?.state, sThink?.activeLabel], ["running", "Sedang berpikir…"]);
+}
+{
+  const partialFail = blocks(threadItems([user("x"), tool("a"), done("a", true), tool("b"), done("b", false)]).items[1]);
+  const gPartial = groupBotBlocks(partialFail)[0];
+  const sPartial = gPartial?.kind === "process" ? summarizeProcess(gPartial.steps) : undefined;
+  expect("sebagian tool gagal: state done dengan failedCount", [sPartial?.state, sPartial?.failedCount], ["done", 1]);
+
+  const allFail = blocks(threadItems([user("x"), tool("a"), done("a", true), tool("b"), done("b", true)]).items[1]);
+  const gAll = groupBotBlocks(allFail)[0];
+  const sAll = gAll?.kind === "process" ? summarizeProcess(gAll.steps) : undefined;
+  expect("semua tool gagal: state failed", [sAll?.state, sAll?.failedCount], ["failed", 2]);
+
+  const stoppedEvs = blocks(threadItems([user("x"), tool("a"), done("a"), tool("b"), result({ interrupted: true })]).items[1]);
+  const gStop = groupBotBlocks(stoppedEvs)[0];
+  const sStop = gStop?.kind === "process" ? summarizeProcess(gStop.steps) : undefined;
+  expect("proses dihentikan: state stopped dan label sesuai", [sStop?.state, sStop?.label], ["stopped", "Proses dihentikan · 2 aksi"]);
+}
+{
+  // Tool paralel dengan interval tumpang tindih tidak dihitung ganda.
+  const t0 = "2026-11-25T00:00:00.000Z";
+  const t2 = "2026-11-25T00:00:02.000Z";
+  const t5 = "2026-11-25T00:00:05.000Z";
+  const t6 = "2026-11-25T00:00:06.000Z";
+  const s = summarizeProcess([
+    { kind: "tool", key: "1", name: "Bash", input: { command: "a" }, state: "done", startedAt: t0, endedAt: t5 },
+    { kind: "tool", key: "2", name: "Bash", input: { command: "b" }, state: "done", startedAt: t2, endedAt: t6 },
+  ]);
+  expect("interval tool paralel digabung (0..5 + 2..6 = 6 dtk, bukan 9 dtk)", s.durationMs, 6_000);
+}
 
 // ---------- markdown chat ----------
 expect("blok tingkat atas", splitMarkdownBlocks("satu\n\ndua\n- a\n- b\n\n```ts\nx\n\ny\n```\n\n# Judul"), [

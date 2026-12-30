@@ -56,12 +56,9 @@ export function ModeChip({
       title={`Mode: ${MODE_LABEL[mode]} — ${MODE_NOTE[mode]}`}
       disabled={disabled}
       listWidth={300}
-      className="py-1 pl-2 pr-2 !text-xs font-medium text-muted hover:bg-hover hover:text-ink"
+      className="h-8 px-2 !text-xs text-muted hover:bg-hover hover:text-ink"
       trigger={
-        <>
-          <ModeIcon mode={mode} />
-          <span className="truncate">{MODE_LABEL[mode]}</span>
-        </>
+        <span className="truncate">{MODE_LABEL[mode]}</span>
       }
       options={(["auto", "ask", "readonly"] as AutonomyMode[]).map((item) => ({
         value: item,

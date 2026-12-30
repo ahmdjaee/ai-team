@@ -6,6 +6,7 @@ import { CONFIG, agentEnv } from "../config.ts";
 import { launchAgyProcess } from "../engines/antigravity/process.ts";
 import type { ProviderId } from "../types.ts";
 import { migrateClaudeOnce } from "./claude.ts";
+import { opencodeProvider } from "./opencode.ts";
 
 /**
  * Akun AI milik app (ai-agent-auth). Folder dan format `accounts.json` sama seperti sebelum
@@ -23,6 +24,8 @@ export const auth = createAgentAuth<ProviderId>({
     claudeProvider({ dir: CONFIG.claudeDir, resolveFrom: import.meta.url, listModels: sdkModels(query) }),
     // Probe dan logout memakai peluncur yang sama dengan sesi bot: hooks.json pagar ditulis dulu.
     geminiProvider({ dir: CONFIG.antigravity.dir, bin: CONFIG.antigravity.bin, launch: launchAgyProcess }),
+    // Login OpenCode punya alurnya sendiri (kode perangkat), lihat `connectOpencode` di index.ts.
+    opencodeProvider({ dir: CONFIG.opencode.dir, bin: CONFIG.opencode.bin }),
   ],
   onLogin: (provider) => {
     if (provider === "claude") migrateClaudeOnce(auth.store);

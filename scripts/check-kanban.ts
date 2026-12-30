@@ -105,9 +105,9 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
-  await page.goto(base + "/projects/" + projectId + "?tab=recap");
-  await page.locator("[data-report-summary]").waitFor();
+  await page.goto(base + "/projects/" + projectId + "?tab=recap&section=findings");
   const card = page.locator('[data-finding-card="F-001"]');
+  await card.waitFor();
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   assert.equal(await page.locator("[data-finding-card]").count(), 6);
   if (process.env.BOARD_SCREEN) await page.screenshot({ path: process.env.BOARD_SCREEN });
@@ -185,7 +185,7 @@ try {
   await page.goto(base + "/tasks/" + id + "/report");
   await page.locator("[data-report-now]").waitFor();
   const reportTabs = await page.locator("[data-report-section]").allInnerTexts();
-  assert.deepEqual(reportTabs, ["Report utama", "Temuan (7)"]);
+  assert.deepEqual(reportTabs, ["Ringkasan", "Temuan 7"]);
   await page.locator('[data-report-section="findings"]').click();
   await page.locator('[data-finding-card="F-001"]').waitFor();
   assert.equal(await page.locator("[data-finding-card]").count(), 6);

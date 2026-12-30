@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api.ts";
-import { MarkdownEditor, isEditorView, type EditorView } from "./MarkdownEditor.tsx";
+import { MarkdownEditor, editorViewOf, type EditorView } from "./MarkdownEditor.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { TabToolsProvider } from "./TabTools.tsx";
 
 export function Memory() {
   const [text, setText] = useState<string>();
   const [search, setSearch] = useSearchParams();
-  const viewFromUrl = search.get("view");
-  const view: EditorView = isEditorView(viewFromUrl) ? viewFromUrl : "write";
+  const [tools, setTools] = useState<HTMLDivElement | null>(null);
+  const view = editorViewOf(search.get("view"));
 
   useEffect(() => {
     void api.memory().then((data) => setText(data.text));
@@ -19,20 +21,30 @@ export function Memory() {
     setSearch(params, { replace: true });
   };
 
-  if (text === undefined) return <p className="p-6 text-sm text-faint">Memuat memori…</p>;
-
   return (
-    <div className="flex h-full flex-col px-6 py-5">
-      <h2 className="mb-3 text-sm font-semibold text-ink">Memori global</h2>
-      <div className="min-h-0 flex-1">
-        <MarkdownEditor
-          value={text}
-          view={view}
-          onView={setView}
-          note="Dibaca semua bot di semua project. Catatan khusus satu proyek ada di halaman Project → Memori project — ke sana pula tool `remember` milik bot menulis."
-          onSave={async (next) => (await api.saveMemory(next)).text}
-        />
-      </div>
+    <div className="flex h-full flex-col">
+      {/* Halaman ini tanpa tab, jadi alat editor muat sebaris dengan judul. */}
+      <PageHeader
+        title="Memori"
+        meta={<span className="hidden @2xl:inline">Dibaca semua bot di semua project</span>}
+        actions={<div ref={setTools} className="flex items-center gap-2" />}
+      />
+      <TabToolsProvider target={tools}>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+          {text === undefined ? (
+            <p className="text-xs text-faint">Memuat memori…</p>
+          ) : (
+            <MarkdownEditor
+              ariaLabel="Memori global"
+              value={text}
+              view={view}
+              onView={setView}
+              footer="Catatan khusus satu project ada di Project → Memori. Bot juga menulis ke sana lewat tool remember."
+              onSave={async (next) => (await api.saveMemory(next)).text}
+            />
+          )}
+        </div>
+      </TabToolsProvider>
     </div>
   );
 }

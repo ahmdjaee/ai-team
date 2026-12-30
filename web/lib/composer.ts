@@ -43,3 +43,22 @@ export function choiceLabel(roles: RoleInfo[], choice: Pick<BotChoice, "role" | 
 export function roleTitle(roles: RoleInfo[], role: RoleId): string {
   return roles.find((item) => item.id === role)?.title ?? ROLE_SHORT[role] ?? role;
 }
+
+/** Baris petunjuk di bawah kotak chat tugas, menurut keadaan yang paling perlu diketahui. */
+export function composerHint(state: {
+  canSend: boolean;
+  /** Bot sedang bekerja, bersiap, atau menunggu keputusan. */
+  busy: boolean;
+  /** Mesin bawaan bot tujuan belum punya akun, jadi operan memakai mesin lain. */
+  switched?: { from: string; to: string };
+  /** Kirim berarti oper; isinya bot yang memegang tugas sekarang. */
+  handoffFrom?: string;
+}): string {
+  if (!state.canSend) return "Tugas sudah ditutup — buka lagi lewat review.";
+  if (state.switched) {
+    return `Mesin bawaan bot ini (${state.switched.from}) belum punya akun, jadi operan ini memakai ${state.switched.to}.`;
+  }
+  if (state.handoffFrom) return `Enter oper · pilih ${state.handoffFrom} lagi untuk batal oper · @ sebut bot`;
+  if (state.busy) return "Esc menghentikan bot · Enter kirim · Shift+Enter baris baru";
+  return "Enter kirim · Shift+Enter baris baru · @ untuk mengoper ke bot lain";
+}

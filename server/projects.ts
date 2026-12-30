@@ -16,6 +16,8 @@ export type Project = {
   targetUrl?: string;
   /** Kosong = pakai CONFIG.workspaceDir. */
   workspaceDir?: string;
+  /** true = tugas Engineer/DevOps baru bawaannya memakai git worktree terisolasi. */
+  useWorktree?: boolean;
   archived?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -121,6 +123,7 @@ export function createProject(input: {
   name: string;
   targetUrl?: string;
   workspaceDir?: string;
+  useWorktree?: boolean;
   context?: string;
   memory?: string;
   createdAt?: string;
@@ -132,6 +135,7 @@ export function createProject(input: {
     name,
     targetUrl: input.targetUrl?.trim() || undefined,
     workspaceDir: input.workspaceDir?.trim() || undefined,
+    ...(input.useWorktree ? { useWorktree: true } : {}),
     createdAt: input.createdAt ?? now,
     updatedAt: now,
   };
@@ -151,6 +155,9 @@ export function updateProject(id: string, patch: Partial<Project>): Project | un
 export function deleteProject(id: string): boolean {
   if (!index.has(id)) return false;
   rmSync(projectDir(id), { recursive: true, force: true });
+  rmSync(join(CONFIG.browserSessionsDir, id), { recursive: true, force: true });
+  // Id project adalah slug namanya: project baru bernama sama tidak boleh mewarisi DSN dan token yang lama.
+  for (const dir of [CONFIG.dbConfigsDir, CONFIG.trackerConfigsDir]) rmSync(join(dir, `${id}.json`), { force: true });
   return index.delete(id);
 }
 

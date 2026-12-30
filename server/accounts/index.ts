@@ -2,9 +2,20 @@ import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { AccountView as BaseAccountView } from "ai-agent-auth";
 import { CONFIG } from "../config.ts";
-import { PROVIDER_ENGINE, PROVIDER_IDS, type AccountView, type ClaudeSource, type EngineId, type ProviderId } from "../types.ts";
+import {
+  ENGINE_PROVIDER,
+  PROVIDER_ENGINE,
+  PROVIDER_IDS,
+  SERVICE_ENGINE_IDS,
+  type AccountView,
+  type ClaudeSource,
+  type EngineId,
+  type ProviderId,
+  type ServiceEngineId,
+} from "../types.ts";
 import { auth } from "./auth.ts";
 import { migrateClaudeOnce } from "./claude.ts";
+import { isOpencodeIntegration, opencodePlan, opencodeRuntime, type OpencodeIntegration } from "./opencode.ts";
 import {
   checkGateway,
   gatewayActive,
@@ -25,10 +36,10 @@ import {
  */
 export { auth };
 
-export const PROVIDER_LABEL: Record<ProviderId, string> = { claude: "Claude", gemini: "Gemini" };
+export const PROVIDER_LABEL: Record<ProviderId, string> = { claude: "Claude", gemini: "Gemini", opencode: "OpenCode" };
 
 export function providerOf(engine: EngineId): ProviderId {
-  return engine === "claude" ? "claude" : "gemini";
+  return ENGINE_PROVIDER[engine];
 }
 
 /**
@@ -37,6 +48,10 @@ export function providerOf(engine: EngineId): ProviderId {
  */
 export function withEngine(view: BaseAccountView<ProviderId>): AccountView {
   const base: AccountView = { ...view, engine: PROVIDER_ENGINE[view.provider] };
+  if (view.provider === "opencode") {
+    const login = opencodeRuntime().loginView();
+    return login ? { ...base, opencodeLogin: login } : base;
+  }
   if (view.provider !== "claude") return base;
   return { ...base, gateway: gatewayView(), claudeSource: gatewayActive() ? "gateway" : "oauth" };
 }
@@ -104,6 +119,15 @@ export function pickEngine(preferred: EngineId): EngineId | undefined {
 }
 
 /**
+ * Sama dengan `pickEngine`, tetapi hanya di antara mesin yang bisa menjalankan kurator, panel Tanya, dan pemberi
+ * judul. Mesin khusus tugas bot (mis. OpenCode) tidak pernah dipilih di sini walau akunnya siap.
+ */
+export function pickServiceEngine(preferred: ServiceEngineId): ServiceEngineId | undefined {
+  if (engineUsable(preferred).ok) return preferred;
+  return SERVICE_ENGINE_IDS.find((engine) => engineUsable(engine).ok);
+}
+
+/**
  * Galat login saat tugas berjalan: tandai akun perlu login ulang supaya UI dan scheduler tahu. Kalau
  * bot Claude sedang memakai gateway, yang ditandai gateway-nya, bukan login claude.ai.
  */
@@ -127,10 +151,50 @@ export const logoutAccount = (provider: ProviderId): Promise<void> => auth.logou
 export function onAccountsChanged(listener: () => void): () => void {
   const offAuth = auth.onChange(listener);
   const offGateway = onGatewayChanged(listener);
+  const offOpencode = opencodeRuntime().onLoginChange(listener);
   return () => {
     offAuth();
     offGateway();
+    offOpencode();
   };
+}
+
+/** Baca daftar model OpenCode dengan login yang ada, lalu simpan akunnya sebagai siap pakai. */
+async function saveOpencodeAccount(): Promise<void> {
+  const info = await opencodeRuntime().info();
+  if (info.models.length === 0) throw new Error("OpenCode tidak mengembalikan satu pun model");
+  const now = new Date().toISOString();
+  auth.store.save("opencode", {
+    addedAt: auth.store.get("opencode")?.addedAt ?? now,
+    plan: opencodePlan(info.models),
+    models: info.models,
+    defaultModel: info.defaultModel,
+    status: "ok",
+    checkedAt: now,
+  });
+}
+
+export { isOpencodeIntegration };
+
+/**
+ * Tambah akun OpenCode. `free` memakai model gratis OpenCode tanpa login; selain itu memulai login kode perangkat
+ * penyedianya, dan kemajuannya muncul di `opencodeLogin` pada view akun.
+ */
+export async function connectOpencode(target: "free" | OpencodeIntegration): Promise<void> {
+  const runtime = opencodeRuntime();
+  const missing = runtime.missing();
+  if (missing) throw new Error(missing);
+  auth.ensureDir("opencode");
+  if (target === "free") {
+    await saveOpencodeAccount();
+    return;
+  }
+  runtime.startLogin(target, saveOpencodeAccount);
+}
+
+/** Batalkan login OpenCode yang berjalan dan lupakan status dialognya. */
+export function dismissOpencodeLogin(): void {
+  opencodeRuntime().clearLogin();
 }
 
 /**

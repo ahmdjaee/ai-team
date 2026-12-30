@@ -139,9 +139,9 @@ inkremental. Cache cargo kontainer disimpan di `src-tauri/target/docker-home/`. 
   langsung dimuat ulang; halaman yang sedang dipakai menampilkan bilah "Versi baru AI Team sudah dirilis" dengan
   tombol **Muat ulang**, dan ikut dimuat ulang begitu disembunyikan. Draf chat tetap tersimpan
   (`web/version.ts`).
-- **Tab Live** membaca aliran yang sama lewat `fetch` (`web/lib/mjpeg.ts`, endpoint `…/live?raw=1`), bukan
-  `<img>`. WebKitGTK menampilkan MJPEG di `<img>`, tetapi tidak pernah menutup sambungannya, sehingga screencast
-  bot tidak akan berhenti. Pemisah frame-nya diuji `bun run check:mjpeg`.
+- **Tab Live** menggambar frame dari WebSocket `/api/ws/live/:taskId` ke `<canvas>` (`web/lib/live-canvas.ts`), sama
+  seperti di browser. MJPEG di `<img>` tidak dipakai karena WebKitGTK tidak pernah menutup sambungannya, sehingga
+  screencast bot tidak akan berhenti. Kalau jendela kembali dari tray dalam keadaan kosong, alirannya disambung ulang.
 - Paket dari `desktop:docker:build` dibangun di Ubuntu 22.04, jadi jalan di 22.04 dan rilis sesudahnya.
 
 ## Akun AI
@@ -223,7 +223,7 @@ sudah jalan.
 2. Maksimal `MAX_CONCURRENT_AGENTS` tugas berjalan bersamaan (default 2). Tugas **Engineer/DevOps** saling menunggu hanya kalau **workspace-nya sama** — dua project dengan folder berbeda boleh menulis bersamaan; tugas QA, UI/UX, dan Reviewer selalu boleh paralel (Reviewer hanya membaca, jadi ia bisa me-review working tree yang sedang diubah tugas Engineer lain di folder yang sama; basis review-nya tercatat di laporan). Selama bot menunggu keputusan Anda, slotnya dipakai tugas lain, tapi folder kerjanya tetap terkunci sampai turn itu selesai — termasuk setelah Stop, sampai proses Claude benar-benar berhenti.
 3. Saat bot minta izin menjalankan sesuatu, muncul **kartu persetujuan**: *Izinkan*, *Izinkan & ingat*, atau *Tolak* dengan alasan. Agen berhenti sampai Anda memutuskan, dan alasan penolakan dibacanya.
 4. Setelah selesai, status jadi **perlu dibaca**. Buka tab **Laporan** (QA, UI/UX, Reviewer) atau **Perubahan** (kode), lalu **Review**: *Setuju* menutup tugas; *Perlu perbaikan* mengirim komentar Anda ke bot yang sama dan tugas kembali dikerjakan.
-   - Tab **Laporan** punya tiga bagian. **Report utama** menampilkan verdict terkini dan `report.md` per putaran (laporan awal, perbaikan, uji ulang), yang terbaru di atas, plus galeri bukti. **Temuan** berisi temuan terbuka per severity beserta detail dari laporan; temuan yang belum dikurasi berlabel *belum masuk register*. **Resolved** berisi temuan yang sudah ditangani: *menunggu uji ulang*, *terverifikasi*, *diperbaiki*, *tidak diperbaiki*, atau *bukan masalah*. Isinya memuat ulang sendiri, dan tombol **Download temuan** mengunduh temuan tugas itu.
+   - Tab **Laporan** punya dua bagian, dipilih lewat saklar di bawah kepala halaman. **Ringkasan** menampilkan verdict terkini dan `report.md` per putaran (laporan awal, perbaikan, uji ulang), yang terbaru di atas, plus galeri bukti. **Temuan** berisi temuan tugas itu sebagai **Papan** atau **Daftar**; temuan yang belum dikurasi berlabel *belum masuk register*. Di Daftar, saringan **selesai** menampilkan temuan yang sudah ditangani: *menunggu uji ulang*, *terverifikasi*, *diperbaiki*, *tidak diperbaiki*, atau *bukan masalah*. Isinya memuat ulang sendiri, dan menu **Ekspor** mengunduh laporan (PDF atau HTML) atau temuannya saja (PDF atau Markdown). Report project punya pilihan yang sama, ditambah report lengkap sebagai Markdown. PDF dirender Chromium yang juga dipakai bot QA, tanpa JavaScript dan tanpa jaringan.
    - Status temuan berubah saat bot melapor: Engineer/DevOps lewat `finding_report_fixed` (pindah ke Resolved, menunggu uji ulang), QA lewat `finding_retest` (lolos jadi terverifikasi; gagal kembali ke Temuan dengan tanda regresi), dan Reviewer lewat `finding_retest` yang sama untuk temuan kode setelah me-review ulang perbaikannya. Hanya QA dan Reviewer yang bisa memverifikasi; yang memperbaiki tidak pernah memverifikasi perbaikannya sendiri. UI/UX melaporkan temuan lewat `report.md` dan tidak mengubah statusnya.
    - Berkas lain di folder tugas — laporan tambahan `.md`, bukti data `.tsv`/`.txt`, patch, skrip uji, berkas uji unggahan di `uploads/`, dan hasil ekspor yang diunduh bot saat menguji di `downloads/` — tampil di tab **Lampiran**: daftar berkas di kiri, isinya dirender di kanan (`.md` sebagai markdown, teks lain apa adanya, berkas biner seperti xlsx/pdf cukup dengan tombolnya), dengan tombol **Unduh** per berkas. Tidak perlu lagi membuka `data/tasks/` dari terminal.
 5. Tab **Kerja** hanya ikut turun kalau Anda memang sedang berada di dasar. Begitu Anda scroll ke atas untuk membaca chat lama, tampilan diam walau agen terus menulis; yang muncul cuma tombol **Pesan baru ↓** (berubah kuning jadi **Menunggu keputusan Anda ↓** kalau ada kartu persetujuan). Kembali ke dasar — lewat tombol itu atau scroll sendiri — membuatnya mengikuti lagi.
@@ -262,11 +262,12 @@ Posisi Anda tersimpan di alamat, jadi refresh — termasuk setelah `systemctl --
 /                                 daftar; langsung membuka tugas teratas
 /tasks/T-015                      tab bawaan (Kerja), atau Live kalau browser QA sedang hidup
 /tasks/T-015/report               tab: work · live · report · docs · notes · diff · settings
-/tasks/T-015/report?section=findings   bagian laporan: findings · resolved (bawaan: Report utama)
+/tasks/T-015/report?section=findings   bagian laporan: findings · resolved (bawaan: Ringkasan)
 /tasks/T-015/docs?doc=audit.md    lampiran yang sedang dibaca
-/tasks/T-015/notes?view=preview   catatan pribadi Anda untuk tugas itu
-/projects/ews-local               halaman project; ?tab=context|memory|tasks|settings
+/tasks/T-015/notes?view=raw       catatan pribadi Anda untuk tugas itu; view: editor (bawaan) · raw
+/projects/ews-local               halaman project; ?tab=context|memory|tasks|recap|settings
 /memory, /settings                memori global & pengaturan
+/settings?tab=bots                tab pengaturan: accounts · bots · roles · guardrails · playbooks · notifications · storage
 ?project=ews-local&role=qa        filter daftar; ikut terbawa saat pindah tugas
 ```
 
@@ -274,7 +275,9 @@ Satu tugas atau satu lampiran bisa di-bookmark. Alamat tugas yang sudah tidak ad
 
 ## Sidebar
 
-Tombol **«** di sebelah judul — atau **Ctrl+B** (Cmd+B di Mac) dari mana saja — melipat sidebar jadi rel sempit; isi tugas memakai ruang yang kosong itu. Di rel masih tersedia **»** untuk membuka lagi, tombol **+** untuk tugas baru, dan pengganti tema. Pilihannya tersimpan di browser Anda, jadi bertahan setelah muat ulang.
+Sidebar terdiri dari dua bagian. **Rel ikon** di kiri memuat hal yang berlaku untuk semua project: lipat sidebar, project baru, cari (Ctrl+P), notifikasi, sedang berjalan, memori global, analitik, pengaturan, dan tema. Arahkan kursor ke ikon untuk melihat keterangannya. **Panel** di sebelahnya milik project yang dipilih: pemilih project, saringan, tombol tugas baru (ikon tulis), daftar riwayat tugas, lalu **Hub** dan **Memori project** di dasar.
+
+Ikon paling atas di rel — atau **Ctrl+B** (Cmd+B di Mac) dari mana saja — melipat sidebar sampai tinggal rel; isi tugas memakai ruang yang kosong itu. Saat terlipat, tombol tugas baru pindah ke rel, di bawah project baru. Pilihannya tersimpan di browser Anda, jadi bertahan setelah muat ulang.
 
 Daftar tugas diurutkan dari aktivitas terakhir (updatedAt) terbaru, seperti daftar chat. Tugas yang baru diperbarui naik ke atas tanpa pengelompokan status. Filter status tetap membatasi tugas yang terlihat.
 
@@ -282,7 +285,7 @@ Status akun AI ada di Pengaturan → Akun AI. Kalau belum ada akun yang siap sam
 
 ## Tema
 
-Tampilannya memakai palet bergaya Notion: abu hangat, teks `#37352f`, aksen biru `#2383e2` — tanpa ungu. Tersedia **terang**, **gelap** (`#191919`), dan **ikut sistem**; tombolnya ada di pojok kiri bawah sidebar dan pilihannya tersimpan di browser Anda.
+Tampilan terang memakai abu netral: latar putih, teks `#1a1a1e`, garis tipis, dan aksen biru untuk hal yang bisa diklik — tanpa ungu. Tersedia **terang**, **gelap**, dan **ikut sistem**; tombolnya ada di dasar rel ikon dan pilihannya tersimpan di browser Anda. Nilai warnanya ada di `web/styles.css` dan kontrasnya dijaga `bun run check:tokens`.
 
 Pada aplikasi desktop, pilihan tema juga diteruskan ke dekorasi jendela native. Perubahan integrasi ini memerlukan build dan pemasangan ulang aplikasi desktop; muat ulang halaman saja hanya memperbarui UI web.
 
@@ -370,9 +373,22 @@ Yang ia **lihat**: instruksi tugas, status, ringkasan serah terima, 40 kejadian 
 Tab **Catatan** di tiap tugas berisi satu berkas Markdown (`data/tasks/<id>/notes.md`) yang **hanya milik Anda**: kesimpulan sementara, daftar yang perlu dicek ulang, dugaan penyebab, pertanyaan yang belum terjawab.
 
 - **Tidak pernah dikirim ke bot.** Isinya tidak ikut ke konteks agen, dan karena folder tugas memang boleh dibaca agen, ada deny eksplisit `Read(//<DATA_DIR>/tasks/**/notes.md)` untuk ketiga role.
-- Punya tab **Tulis** dan **Pratinjau** seperti konteks project, dan alamat sendiri (`/tasks/T-015/notes`).
-- **Tersimpan sendiri** saat Anda berpindah tab atau menutup halaman, jadi catatan setengah jadi tidak hilang; tombol **Simpan** tetap ada.
+- Memakai editor Markdown yang sama dengan konteks project (lihat **Editor Markdown** di bawah), dan punya alamat sendiri (`/tasks/T-015/notes`).
+- **Tersimpan sendiri** sekitar satu detik setelah Anda berhenti mengetik, dan juga saat Anda berpindah tab atau menutup halaman. Tidak ada tombol Simpan.
 - Tidak ikut tampil di tab Lampiran, dan titik kecil di tab menandakan tugas itu sudah punya catatan.
+
+## Editor Markdown
+
+Memori global, Konteks dan Memori project, Catatan tugas, dan kotak **Aturan tambahan per bot** di Pengaturan memakai editor yang sama, dengan dua mode di saklar **Editor | Raw**:
+
+- **Editor**: isi langsung tampil jadi. Ketik `/` untuk menyisipkan blok (paragraf, daftar butir, bernomor, centang, kutipan, judul, blok kode, tabel, garis pemisah). Penulisan Markdown juga langsung jadi, mis. `## `, `- `, `- [ ] `, dan `` ``` ``.
+- **Raw**: sumber Markdown apa adanya, dengan nomor baris.
+
+Berkas-berkas ini dibaca bot sebagai teks mentah, jadi editor menjaga isinya:
+
+- Membuka dokumen di Editor tidak mengubah teksnya. Teks baru ditulis ulang setelah Anda menyunting, dan yang dirapikan hanya spasi, baris kosong, tanda butir (`*` menjadi `-`), dan lebar kolom tabel.
+- Teks biasa tidak diberi escape: `nama_berkas`, alamat URL, alamat email, dan baris `- [tanggal] (T-xxx)` milik kurator tetap seperti aslinya.
+- Dokumen yang isinya akan berubah kalau ditulis ulang (mis. memuat gambar, HTML yang dikenali browser, atau entitas seperti `&lt;`) hanya dibuka di Raw, dengan keterangan di atasnya.
 
 ## Project (induk tugas)
 
@@ -493,6 +509,37 @@ Kalau server tidak bisa dihubungi, hook menolak.
 - Perintah panjang bisa dipindah `agy` ke latar. Turn yang dimulai agen sendiri ditandai "dimulai agen sendiri".
 - `agy` memperbarui dirinya sendiri. Kalau perilakunya berubah, mulai pemeriksaan dari status di Pengaturan dan
   `bun run check:acp`.
+
+## Mesin OpenCode
+
+Mesin ketiga untuk **tugas bot**, di samping Claude dan Gemini. Kurator memori, panel Tanya, dan pemberi judul tetap memakai Claude atau Gemini. Butuh OpenCode CLI 2.x terpasang (`opencode` di `PATH`, atau `OPENCODE_BIN`).
+
+**Akun.** Pengaturan → Akun AI → OpenCode → **Tambah akun**:
+
+- **Model gratis OpenCode**: tanpa login, langsung bisa dipakai.
+- **Akun OpenCode (Go / Zen)** atau **ChatGPT (OpenAI)**: login dengan kode. App menampilkan kode dan halaman loginnya, lalu menunggu sampai login selesai.
+- Kunci API belum bisa diisi dari app, karena CLI-nya hanya menerima kunci lewat terminal interaktif.
+
+Semua data OpenCode milik app (login, sesi, config) ada di `data/accounts/opencode/`, terpisah dari `opencode` di terminal dan dari layanan latarnya. Kredensial penyedia dari shell (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, dan sejenisnya) dibuang dari proses OpenCode milik app. **Keluar** menghapus folder itu, termasuk riwayat sesi OpenCode; tugas berikutnya memulai sesi baru.
+
+**Pagar.** Aturannya sama dengan mesin Gemini, lewat jalur yang berbeda:
+
+- Config OpenCode milik app ditulis ulang setiap sesi: semua tool wajib bertanya, dan subagen, skill, tool `question`, pembuatan gambar, serta Code Mode ditolak di sumbernya.
+- Setiap permintaan izin dinilai `decideTool` yang sama dengan mesin Gemini: pagar perintah, folder terlindung, aturan per bot, dan mode (Auto, Minta approval, Hanya baca). Kartu persetujuan muncul seperti biasa.
+- AI Team hanya menjawab "sekali ini" atau "tolak". "Selalu izinkan" tidak pernah dipilih.
+- Kalau sebuah tool ditolak, OpenCode menghentikan giliran tanpa memberi tahu alasannya ke model. AI Team langsung mengirim alasannya sebagai pesan lanjutan di giliran yang sama, paling banyak empat kali berturut-turut.
+- Pencarian (`grep`, `glob`, `list`) ditolak di folder yang memuat folder terlindung, karena hasilnya tidak bisa disaring per berkas.
+
+**Batasan.**
+
+- Mesin ini tidak dijalankan di workspace yang punya `opencode.json`, `opencode.jsonc`, atau `.opencode/`. Agen juga tidak boleh membuat berkas itu. Config OpenCode di folder induk workspace dan variabel config dari shell diabaikan, jadi yang berlaku hanya config app.
+- Kalau ada tool yang berjalan tanpa meminta izin, giliran itu langsung dihentikan dan alasannya tampil di chat.
+- Persona bot dikirim sebagai pembuka pesan pertama setiap proses mulai, karena OpenCode tidak punya system prompt per sesi lewat ACP.
+- Biaya dan kuota OpenCode tidak terbaca, jadi tidak ada di Analitik maupun di kartu pemakaian akun.
+- **Sebelum kembali ke versi tanpa OpenCode**, selesaikan atau batalkan dulu semua tugas OpenCode yang masih aktif. Versi lama tidak mengenal mesinnya dan bisa gagal menyala saat mencoba melanjutkan tugas itu.
+- `OPENCODE_TRACE=<berkas>` mencatat JSON-RPC mentah untuk diagnosis. Isinya memuat percakapan, jadi jangan dinyalakan permanen.
+
+Uji: `bun run check:opencode` (pengenal tool, keputusan izin, akun, dan runner melawan agen tiruan, tanpa model).
 
 ## Konfigurasi (`.env`)
 

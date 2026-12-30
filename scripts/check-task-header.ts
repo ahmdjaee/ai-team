@@ -1,4 +1,7 @@
 /** Uji logika header tugas Opsi 4 & telemetri kotak chat. Deterministik: bun run check:task-header */
+import { STATUS_LABEL, type TaskStatus } from "../web/api.ts";
+import { TABS } from "../web/lib/paths.ts";
+import { formatTabCount } from "../web/lib/tabs.ts";
 import {
   CONTEXT_WARN_PERCENT,
   formatCompactCost,
@@ -6,6 +9,8 @@ import {
   formatProjectHeaderMeta,
   nextProjectSettingsTab,
   nextSettingsTab,
+  taskStatusTag,
+  taskTabs,
 } from "../web/lib/task-header.ts";
 
 let failed = 0;
@@ -22,6 +27,29 @@ expect("⋯ dari work buka settings", nextSettingsTab("work"), "settings");
 expect("⋯ dari report buka settings", nextSettingsTab("report"), "settings");
 expect("⋯ dari settings kembali ke work", nextSettingsTab("settings"), "work");
 
+// 2. Tab tugas dan hitungannya
+const tabs = taskTabs({ live: true, assets: 4, docs: 12, diffFiles: 3 });
+expect("urutan tab tugas", tabs.map((tab) => tab.label), ["Kerja", "Live", "Laporan", "Lampiran", "Catatan", "Diff"]);
+expect("semua tab selain setelan ada di baris tab", tabs.map((tab) => tab.id), TABS.filter((tab) => tab !== "settings"));
+expect("hitungan hanya di Laporan, Lampiran, dan Diff", tabs.map((tab) => tab.count ?? null), [null, null, 4, 12, null, 3]);
+expect("titik merah hanya di Live saat browser hidup", tabs.filter((tab) => tab.dot).map((tab) => tab.id), ["live"]);
+expect(
+  "catatan yang sudah ditulis diberi titik biru",
+  taskTabs({ live: false, assets: 0, docs: 0, notes: true }).filter((tab) => tab.dot).map((tab) => [tab.id, tab.dot]),
+  [["notes", "mark"]],
+);
+const quiet = taskTabs({ live: false, assets: 0, docs: 0 });
+expect("tanpa isi: tidak ada hitungan maupun titik", quiet.some((tab) => tab.dot || formatTabCount(tab.count) !== null), false);
+
+// 3. Tag status di samping judul
+expect("perlu dibaca tidak ditampilkan", taskStatusTag("needs_review"), undefined);
+expect("butuh Anda tampil kuning", taskStatusTag("waiting"), { label: "butuh Anda", className: "bg-tag-yellow text-tag-yellow-ink" });
+expect(
+  "status lain semuanya punya tag",
+  (Object.keys(STATUS_LABEL) as TaskStatus[]).filter((status) => !taskStatusTag(status)),
+  ["needs_review"],
+);
+
 // 4. Format biaya ringkas
 expect("biaya 0 kosong", formatCompactCost(0), "");
 expect("biaya negatif kosong", formatCompactCost(-1), "");
@@ -33,7 +61,7 @@ expect("biaya < $0.01 pakai 4 desimal", formatCompactCost(0.0042), "$0.0042");
 // 5. Telemetri kotak chat
 expect("kosong saat tanpa konteks & biaya 0", formatComposerTelemetry(undefined, 0), undefined);
 expect("hanya konteks", formatComposerTelemetry({ usedTokens: 731_000, maxTokens: 1_000_000, percentage: 73 }, 0), {
-  label: "73%",
+  label: "73% konteks",
   title: "Konteks 73% (731k / 1M)",
   warn: false,
 });
@@ -43,7 +71,7 @@ expect("hanya biaya", formatComposerTelemetry(undefined, 25.521), {
   warn: false,
 });
 expect("konteks + biaya normal", formatComposerTelemetry({ usedTokens: 731_000, maxTokens: 1_000_000, percentage: 73 }, 25.521), {
-  label: "73% · $25.52",
+  label: "73% konteks · $25.52",
   title: "Konteks 73% (731k / 1M) · Biaya $25.5210",
   warn: false,
 });
@@ -51,7 +79,7 @@ expect(
   "konteks melewati ambang peringatan",
   formatComposerTelemetry({ usedTokens: 820_000, maxTokens: 1_000_000, percentage: CONTEXT_WARN_PERCENT }, 1.5),
   {
-    label: "80% · $1.50",
+    label: "80% konteks · $1.50",
     title: "Konteks 80% (820k / 1M) — mendekati batas ringkas otomatis · Biaya $1.5000",
     warn: true,
   },

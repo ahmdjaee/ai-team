@@ -1,5 +1,4 @@
-import { ROLE_TONE } from "../../lib/role-presentation.ts";
-import { ROLE_CODE } from "../../lib/sidebar.ts";
+import { roleCodeOf, roleToneOf } from "../../lib/role-presentation.ts";
 import type { EngineId, RoleId } from "../../api.ts";
 
 // ---------- ikon ----------
@@ -47,8 +46,12 @@ export function ArrowRightIcon({ className = "h-3.5 w-3.5" }: { className?: stri
   );
 }
 
-/** Warna ikon tiap mesin: Claude oranye, Gemini biru. */
-const ENGINE_TONE: Record<EngineId, string> = { claude: "text-tag-orange-ink", antigravity: "text-tag-blue-ink" };
+/** Warna ikon tiap mesin: Claude oranye, Gemini biru, OpenCode hijau. */
+const ENGINE_TONE: Record<EngineId, string> = {
+  claude: "text-tag-orange-ink",
+  antigravity: "text-tag-blue-ink",
+  opencode: "text-tag-green-ink",
+};
 
 export function EngineIcon({ engine, className = "h-3.5 w-3.5" }: { engine: EngineId; className?: string }) {
   return (
@@ -61,15 +64,15 @@ export function EngineIcon({ engine, className = "h-3.5 w-3.5" }: { engine: Engi
 // ---------- avatar bot ----------
 
 export function RoleAvatar({ role, size = "sm" }: { role: RoleId; size?: "sm" | "md" }) {
-  const tone = ROLE_TONE[role] ?? { ink: "text-tag-gray-ink", surface: "bg-tag-gray" };
+  const tone = roleToneOf(role);
   return (
     <span
       aria-hidden="true"
       className={`flex shrink-0 items-center justify-center rounded-full font-bold ${tone.surface} ${tone.ink} ${
-        size === "md" ? "h-[26px] w-[26px] text-[10px]" : "h-[22px] w-[22px] text-[9px]"
+        size === "md" ? "h-7 w-7 text-[10px]" : "h-6 w-6 text-[9px]"
       }`}
     >
-      {ROLE_CODE[role] ?? role.slice(0, 2).toUpperCase()}
+      {roleCodeOf(role)}
     </span>
   );
 }

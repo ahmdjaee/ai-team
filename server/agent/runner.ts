@@ -13,11 +13,16 @@ import { isClaudeAuthError } from "ai-agent-auth/claude";
 import { claudeSessionExists } from "../accounts/claude.ts";
 import { claudeEnv, claudeSettings, markAccountExpired } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
-import { effortFor, modelFor } from "../settings.ts";
+import { projectDbEnabledFor } from "../db/config.ts";
+import { createDbServer } from "../db/mcp.ts";
+import { promptOverrideBlock } from "../prompt-overrides.ts";
+import { effortFor, guardrailsSettings, modelFor } from "../settings.ts";
 import { contextBlock, workspaceForTask } from "../context.ts";
-import { ARTIFACT_TOOLS, ROLES, permissionsFor, resolvePermissionMode } from "../roles.ts";
+import { ARTIFACT_TOOLS, permissionsFor, resolvePermissionMode, roleOrFallback } from "../roles.ts";
 import { isReadOnlySshAllowed } from "../ssh-readonly.ts";
-import { matchBashRules } from "../engines/antigravity/rules.ts";
+import { getTask } from "../tasks.ts";
+import { READONLY_MODE_NOTE, READ_ONLY_ESCAPES, stripHarmlessCd } from "../engines/antigravity/permissions.ts";
+import { hasHiddenEffects, matchBashRules } from "../engines/antigravity/rules.ts";
 import { createTeamServer } from "../team/mcp.ts";
 import type { AskQuestion, AutonomyMode, ContextUsage, RoleId, UiEvent, WorkerStatus } from "../types.ts";
 import { bus } from "./bus.ts";
@@ -89,6 +94,8 @@ export type RunnerHooks = {
    * termasuk saat menunggu keputusan owner. undefined = role ini tidak butuh kunci.
    */
   lockWorkspace?: (role: RoleId, dir: string) => Promise<(() => void) | undefined>;
+  /** Dipanggil tepat sebelum turn dimulai (setelah memegang kunci workspace), mis. untuk auto-checkpoint. */
+  onBeforeTurn?: (taskId: string, role: RoleId, dir: string, mode: AutonomyMode) => Promise<void>;
   onStatus: (taskId: string, status: WorkerStatus) => void;
   /** Dipanggil begitu sesi Claude punya id, supaya tersimpan walau server mati di tengah turn. */
   onSession: (taskId: string, sessionId: string) => void;
@@ -104,6 +111,43 @@ export type RunnerHooks = {
   /** Pemakaian konteks yang layak disimpan: akhir turn dan sesudah compact, bukan tiap pembaruan live. */
   onContext: (taskId: string, usage: ContextUsage) => void;
 };
+
+/**
+ * Auto-allow perintah Bash aman di jalur Claude Code yang terlewat oleh pencocokan awalan statis SDK:
+ * 1) `cd <workspace|taskDir> && <perintah di allow-list role>` (padanan `stripHarmlessCd` Antigravity);
+ * 2) `ssh` / `timeout <N> ssh` murni read-only khusus role DevOps.
+ * Selalu mengecek pagar keras `commandVerdict` dan aturan `deny` role lebih dulu.
+ */
+export function shouldAutoAllowClaudeBash(input: {
+  taskId: string;
+  role: RoleId;
+  mode: AutonomyMode;
+  workspaceDir: string;
+  command: string;
+}): boolean {
+  const { taskId, role, mode, workspaceDir, command } = input;
+  if (!command.trim() || mode === "readonly") return false;
+  if (commandVerdict(taskId, role, command).decision !== "pass") return false;
+  const permissions = permissionsFor(role, workspaceDir);
+  if (matchBashRules(permissions.deny, command, "some")) return false;
+
+  const stripped = stripHarmlessCd(workspaceDir, command);
+  if (stripped !== command) {
+    if (!stripped.trim()) return true;
+    if (
+      !hasHiddenEffects(stripped) &&
+      !READ_ONLY_ESCAPES.test(stripped) &&
+      matchBashRules(permissions.allow, stripped, "every")
+    ) {
+      return true;
+    }
+  }
+  if (role === "devops") {
+    if (isReadOnlySshAllowed(command, permissions)) return true;
+    if (stripped !== command && isReadOnlySshAllowed(stripped, permissions)) return true;
+  }
+  return false;
+}
 
 /**
  * Satu runner = satu penugasan aktif (satu tugas yang sedang dipegang satu bot).
@@ -155,6 +199,8 @@ export class TaskRunner implements AgentRunner {
   /** Satu browser per runner — sesi Claude boleh di-restart setelah idle tanpa meninggalkan Chromium lama. */
   private browser?: BrowserSession;
   private contextCheckedAt = 0;
+  /** Catatan perubahan mode di tengah sesi (diselipkan ke pesan berikutnya agar model langsung menyesuaikan). */
+  private pendingModeNote?: string;
 
   constructor(
     readonly taskId: string,
@@ -175,10 +221,17 @@ export class TaskRunner implements AgentRunner {
   /** Ganti mode di tengah jalan; sesi yang sedang hidup ikut berubah seketika. */
   async setMode(mode: AutonomyMode): Promise<void> {
     if (this.mode === mode) return;
+    const prev = this.mode;
     this.mode = mode;
     this.warnedFallback = false;
     if (this.q) {
-      await this.q.setPermissionMode(resolvePermissionMode(ROLES[this.role], mode)).catch(() => undefined);
+      await this.q.setPermissionMode(resolvePermissionMode(roleOrFallback(this.role), mode)).catch(() => undefined);
+      if (mode === "readonly") {
+        this.pendingModeNote =
+          "[Sistem: Mode tugas diubah ke Hanya baca — jangan membuat/mengubah berkas atau menjalankan perintah tulis; gunakan hanya tool baca dan jawab di chat.]";
+      } else if (prev === "readonly") {
+        this.pendingModeNote = `[Sistem: Mode tugas diubah dari Hanya baca ke ${MODE_LABEL[mode]} — operasi tulis sesuai aturan role sekarang diizinkan kembali.]`;
+      }
     }
     this.emit({ type: "notice", text: `Mode tugas diubah ke ${MODE_LABEL[mode]}.` });
   }
@@ -255,6 +308,7 @@ export class TaskRunner implements AgentRunner {
     }
 
     this.setStatus("starting");
+    await this.hooks.onBeforeTurn?.(this.taskId, this.role, dir, this.mode).catch(() => undefined);
     this.ensureStarted();
     this.lastText = "";
     this.pendingTurn = text;
@@ -276,8 +330,11 @@ export class TaskRunner implements AgentRunner {
         });
         continue;
       }
-      const text = this.pendingTurn;
+      const rawText = this.pendingTurn;
       this.pendingTurn = undefined;
+      const modeNote = this.pendingModeNote;
+      this.pendingModeNote = undefined;
+      const text = modeNote ? `${rawText}\n\n${modeNote}` : rawText;
       // uuid ini di-echo SDK di `result` turn yang menjawabnya (user_message_uuids).
       const uuid = randomUUID();
       this.turn = { uuid, stopped: false };
@@ -343,7 +400,8 @@ export class TaskRunner implements AgentRunner {
   }
 
   private options(workspaceDir: string): Options {
-    const role = ROLES[this.role];
+    const role = roleOrFallback(this.role);
+    const projectId = getTask(this.taskId)?.projectId;
     const mcpServers: NonNullable<Options["mcpServers"]> = {
       team: createTeamServer(this.taskId, this.role),
     };
@@ -351,12 +409,15 @@ export class TaskRunner implements AgentRunner {
       this.browser ??= new BrowserSession(() => this.taskId);
       mcpServers.browser = createBrowserServer(this.browser, () => this.taskId);
     }
+    if (projectId && projectDbEnabledFor(projectId, this.role)) {
+      mcpServers.db = createDbServer(projectId);
+    }
 
     return {
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
-        append: `${role.persona}${contextBlock(this.taskId)}`,
+        append: `${role.persona}${promptOverrideBlock(this.role, projectId)}${contextBlock(this.taskId)}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`,
       },
       model: modelFor(this.role, "claude", this.model),
       effort: effortFor(this.role),
@@ -380,6 +441,7 @@ export class TaskRunner implements AgentRunner {
       includePartialMessages: true,
       canUseTool: this.handlePermission,
       resume: this.sessionId,
+      ...(guardrailsSettings().maxTurnsPerRun > 0 ? { maxTurns: guardrailsSettings().maxTurnsPerRun } : {}),
       env: claudeEnv(),
     };
   }
@@ -770,19 +832,12 @@ export class TaskRunner implements AgentRunner {
       return { behavior: "allow", updatedInput: { questions, answers } };
     }
 
-    // DevOps (kecuali mode Hanya baca): `ssh host '<perintah read-only>'` tidak perlu memunculkan
-    // kartu persetujuan setiap kali, selama lulus pagar keras, tidak melanggar deny, dan semua
-    // perintah jarak jauhnya murni read-only.
-    if (toolName === "Bash" && this.role === "devops" && this.mode !== "readonly") {
+    // Auto-allow perintah Bash aman yang terlewat pencocokan awalan statis SDK
+    // (`cd <workspace|taskDir> && <cmd allow-list>`, serta `ssh` / `timeout ssh` read-only DevOps).
+    if (toolName === "Bash" && this.mode !== "readonly") {
       const command = typeof input.command === "string" ? input.command : "";
       const workspaceDir = this.queryDir ?? workspaceForTask(this.taskId);
-      const permissions = permissionsFor(this.role, workspaceDir);
-      if (
-        command &&
-        commandVerdict(this.taskId, this.role, command).decision === "pass" &&
-        !matchBashRules(permissions.deny, command, "some") &&
-        isReadOnlySshAllowed(command, permissions)
-      ) {
+      if (shouldAutoAllowClaudeBash({ taskId: this.taskId, role: this.role, mode: this.mode, workspaceDir, command })) {
         return { behavior: "allow", updatedInput: input };
       }
     }
@@ -847,8 +902,8 @@ export class TaskRunner implements AgentRunner {
       role: this.role,
       title:
         kind === "approval"
-          ? `${ROLES[this.role].title} butuh persetujuan`
-          : `${ROLES[this.role].title} bertanya`,
+          ? `${roleOrFallback(this.role).title} butuh persetujuan`
+          : `${roleOrFallback(this.role).title} bertanya`,
       detail: describeRequest(event),
       at: new Date().toISOString(),
     });

@@ -20,12 +20,17 @@ import {
   type TaskUnlinkedFinding,
 } from "../api.ts";
 import { renderMarkdown } from "../markdown.ts";
-
 import { subscribe } from "../realtime.ts";
 import { FindingBoard } from "./FindingBoard.tsx";
+import { ExportMenu } from "./report/ExportMenu.tsx";
+import { taskExportItems } from "../lib/report-export.ts";
 import { FindingRow } from "./report/FindingRow.tsx";
+import { Segmented } from "./report/Segmented.tsx";
 import { SEVERITY_STYLE, STATUS_LABEL } from "../lib/finding-presentation.ts";
+import { openFindingsText, reportSectionLabel, roundBodyWithoutTitle, settledFindingsText } from "../lib/report-summary.ts";
+import { ChevronDownIcon, ChevronRightIcon } from "./SidebarIcons.tsx";
 import { Select } from "./Select.tsx";
+import { TabTools } from "./TabTools.tsx";
 
 const SEVERITIES: FindingSeverity[] = ["blocker", "major", "minor"];
 
@@ -55,55 +60,84 @@ function ReportBlocks({ blocks, taskId }: { blocks: TaskFinding["blocks"]; taskI
   );
 }
 
-function Markdown({ text, taskId }: { text: string; taskId: string }) {
+function Markdown({ text, taskId, className = "" }: { text: string; taskId: string; className?: string }) {
   const html = useMemo(() => renderMarkdown(text, taskId), [text, taskId]);
-  return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`markdown ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/**
+ * Satu putaran laporan. `latest` tampil sebagai isi utama dengan judul besar; putaran lama berupa baris bergaris tipis
+ * yang bisa dibuka.
+ */
 function Round({
   round,
   taskId,
-  defaultOpen,
+  latest,
   label,
   evidence,
   view,
 }: {
   round: ReportRound;
   taskId: string;
-  defaultOpen: boolean;
+  latest: boolean;
   label: string;
   evidence: EvidenceItem[];
   view: EvidenceMode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(latest);
+  const body = useMemo(() => roundBodyWithoutTitle(round.body, round.title), [round.body, round.title]);
+  const verdict = round.verdict && <span className={`${TAG} ${TONE_STYLE[round.verdict.tone]}`}>{round.verdict.text}</span>;
+  const count = evidence.length > 0 && (
+    <span
+      data-round-evidence-count={evidence.length}
+      title={`${evidence.length} bukti di putaran ini`}
+      className="flex shrink-0 items-center gap-1"
+    >
+      <CameraIcon />
+      {evidence.length}
+    </span>
+  );
   return (
-    <section data-report-round className="rounded-lg border border-line bg-panel">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-hover"
-      >
-        <span aria-hidden className="shrink-0 text-muted">{open ? "▾" : "▸"}</span>
-        <span className="shrink-0 text-[11px] text-faint">{label}</span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{round.title}</span>
-        {evidence.length > 0 && (
-          <span
-            data-round-evidence-count={evidence.length}
-            title={`${evidence.length} bukti di putaran ini`}
-            className={`${TAG} flex items-center gap-1 bg-hover text-muted`}
-          >
-            <CameraIcon />
-            {evidence.length}
-          </span>
-        )}
-        {round.verdict && <span className={`${TAG} ${TONE_STYLE[round.verdict.tone]}`}>{round.verdict.text}</span>}
-      </button>
+    <section data-report-round className={latest ? "" : "border-b border-line"}>
+      {latest ? (
+        <>
+          <h2>
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+              className="group flex w-full items-start gap-2 text-left text-sm font-semibold text-ink"
+            >
+              <span className="min-w-0 break-words">{round.title}</span>
+              <span className="mt-2.5 shrink-0 text-faint group-hover:text-ink">
+                {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+              </span>
+            </button>
+          </h2>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-faint">
+            <span>{label}</span>
+            {count}
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex w-full items-center gap-2.5 px-1 py-3 text-left text-[11px] text-faint hover:bg-hover"
+        >
+          <span className="shrink-0">{open ? <ChevronDownIcon /> : <ChevronRightIcon />}</span>
+          <span className="shrink-0">{label}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{round.title}</span>
+          {count}
+          {verdict}
+        </button>
+      )}
       {open && (
-        <div className="border-t border-line px-4 py-3">
-          <Markdown text={round.body} taskId={taskId} />
+        <div className={latest ? "mt-5" : "pb-6 pl-6 pt-1"}>
+          <Markdown text={body} taskId={taskId} />
           {evidence.length > 0 && (
-            <div data-round-evidence className="mt-4 border-t border-line pt-3">
+            <div data-round-evidence className="mt-8">
               <EvidenceHeader title={`Bukti putaran ini (${evidence.length})`} view={view} />
               <EvidenceGallery items={evidence} taskId={taskId} mode={view.mode} />
             </div>
@@ -257,7 +291,7 @@ function TaskFindingsSection({
             />
           )}
           {view.unlinked.length > 0 && (
-            <section data-task-unlinked-section className="rounded-lg border border-line bg-panel">
+            <section data-task-unlinked-section className="rounded-lg border border-line">
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-sm font-semibold text-ink">
                 <span>Belum masuk register</span>
                 <span className="rounded-md bg-hover px-1.5 py-0.5 text-xs font-normal text-muted">{view.unlinked.length}</span>
@@ -276,7 +310,7 @@ function TaskFindingsSection({
           )}
         </div>
       ) : (
-        <div className="rounded-lg border border-line bg-panel">
+        <div className="rounded-lg border border-line">
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs">
             <span className="flex flex-wrap items-center gap-1">
               {(
@@ -462,132 +496,113 @@ export const TaskReport = memo(function TaskReport({
     };
   }, [taskId, revision, projectTick]);
 
-  if (error && !view) return <div className="px-6 py-5"><p className={BOX}>{error}</p></div>;
-  if (!view) return <div className="px-6 py-5"><p className={BOX}>Membaca laporan…</p></div>;
+  if (error && !view) return <div className="px-6 py-8"><p className={BOX}>{error}</p></div>;
+  if (!view) return <div className="px-6 py-8"><p className="text-[13px] text-faint">Membaca laporan…</p></div>;
 
   const totalFindings = view.opened.length + view.resolved.length + view.unlinked.length;
-  const count = (severity: FindingSeverity): number =>
-    view.opened.filter(({ finding }) => finding.severity === severity).length + view.unlinked.filter((item) => item.severity === severity).length;
   const waiting = view.resolved.filter(({ finding }) => finding.status === "needs_retest").length;
-  const tabs: Array<[Section, string]> = [
-    ["main", "Report utama"],
-    ["findings", `Temuan (${totalFindings})`],
-  ];
+  const openText = totalFindings === 0
+    ? "Belum ada temuan"
+    : openFindingsText([...view.opened.map(({ finding }) => finding.severity), ...view.unlinked.map((item) => item.severity)]);
+  const settledText = settledFindingsText(waiting, view.resolved.length - waiting);
   const newestFirst = view.rounds.map((round, index) => ({ round, index })).reverse();
   const evidenceOf = (index: number): EvidenceItem[] => view.evidence.filter((item) => item.round === index);
   const untraced = view.evidence.filter((item) => item.round === undefined);
+  const renderRound = ({ round, index }: { round: ReportRound; index: number }, latest: boolean) => (
+    <Round
+      key={index}
+      round={round}
+      taskId={taskId}
+      latest={latest}
+      label={latest ? (view.rounds.length > 1 ? `Terbaru · putaran ${index + 1} dari ${view.rounds.length}` : "Terbaru") : `Putaran ${index + 1}`}
+      evidence={evidenceOf(index)}
+      view={evidenceView}
+    />
+  );
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-4">
-      <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-line pb-2">
-        <div className="flex items-center gap-5 text-[13px]">
-          {tabs.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              data-report-section={value}
-              onClick={() => choose(value)}
-              className={`relative -mb-[9px] pb-2.5 font-medium transition-colors ${
-                section === value
-                  ? "text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-ink"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <a
-            href={api.taskFindingsMarkdownUrl(taskId)}
-            download
-            data-task-findings-download
-            title="Unduh temuan tugas ini sebagai berkas Markdown, dibagi Temuan dan Resolved"
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
-          >
-            <svg
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.35"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className="size-3 shrink-0"
-            >
-              <path d="M6 1.5v6.5M6 8 3.2 5.2M6 8l2.8-2.8M1.5 10.5h9" />
-            </svg>
-            Download temuan
-          </a>
-          {section === "findings" && totalFindings > 0 && (
-            <div className="flex rounded-lg border border-line bg-panel p-0.5 text-xs">
-              {["Papan", "Daftar"].map((label) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={board === (label === "Papan")}
-                  onClick={() => {
-                    const nextBoard = label === "Papan";
-                    setBoard(nextBoard);
-                    if (nextBoard && rawSection === "resolved") choose("findings");
-                  }}
-                  className="rounded-md px-2.5 py-1 font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-hover aria-pressed:text-ink"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-      {error && <p className="mb-3 text-xs text-tag-red-ink">Gagal memuat ulang: {error}</p>}
+    <div className="h-full overflow-y-auto">
+      <TabTools
+        end={
+          <>
+            {section === "findings" && totalFindings > 0 && (
+              <Segmented
+                ariaLabel="Tampilan temuan"
+                value={board ? "board" : "list"}
+                onChange={(next) => {
+                  setBoard(next === "board");
+                  if (next === "board" && rawSection === "resolved") choose("findings");
+                }}
+                options={[
+                  { value: "board", label: "Papan" },
+                  { value: "list", label: "Daftar" },
+                ]}
+              />
+            )}
+            <ExportMenu
+              ariaLabel="Ekspor laporan"
+              items={taskExportItems(api.taskExportUrls(taskId))}
+            />
+          </>
+        }
+      >
+        <Segmented
+          ariaLabel="Bagian laporan"
+          value={section}
+          onChange={choose}
+          options={(["main", "findings"] as const).map((value) => ({
+            value,
+            label: reportSectionLabel(value, totalFindings),
+            data: { "data-report-section": value },
+          }))}
+        />
+      </TabTools>
 
       {section === "main" && (
-        <div className="space-y-3">
-          <div data-report-now className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-sm">
+        <div className="px-6 pb-12 pt-3">
+          {error && <p className="mb-3 text-[11px] text-tag-red-ink">Gagal memuat ulang: {error}</p>}
+          <div data-report-now className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
             {view.verdict && (
-              <span data-report-now-verdict className={`rounded px-2 py-0.5 text-xs font-semibold ${TONE_STYLE[view.verdict.tone]}`}>
+              <span data-report-now-verdict className={`rounded-md px-2 py-0.5 text-xs font-medium ${TONE_STYLE[view.verdict.tone]}`}>
                 {view.verdict.text}
               </span>
             )}
-            <span className="text-ink">
-              {count("blocker")} blocker · {count("major")} major · {count("minor")} minor terbuka
-            </span>
-            <span className="text-xs text-faint">
-              · {waiting} menunggu uji ulang · {view.resolved.length - waiting} selesai
-            </span>
-            <Link to={`/projects/${encodeURIComponent(projectId)}?tab=recap`} className="ml-auto text-xs text-accent hover:underline">
+            <span>{openText}</span>
+            {settledText && <span className="text-faint">· {settledText}</span>}
+            <Link
+              to={`/projects/${encodeURIComponent(projectId)}?tab=recap`}
+              className="ml-auto font-medium text-accent-ink hover:underline"
+            >
               Report project
             </Link>
           </div>
-          {!view.hasReport && <p className={BOX}>Belum ada `report.md` untuk tugas ini.</p>}
-          {newestFirst.map(({ round, index }, position) => (
-            <Round
-              key={index}
-              round={round}
-              taskId={taskId}
-              defaultOpen={position === 0}
-              label={position === 0 ? "Terbaru" : `Putaran ${index + 1}`}
-              evidence={evidenceOf(index)}
-              view={evidenceView}
-            />
-          ))}
+          {!view.hasReport && <p className="py-4 text-[13px] text-muted">Belum ada `report.md` untuk tugas ini.</p>}
+          {newestFirst.slice(0, 1).map((item) => renderRound(item, true))}
+          {newestFirst.length > 1 && (
+            <div className="mt-10">
+              <h2 className="border-b border-line pb-2 text-sm font-semibold text-ink">Putaran sebelumnya</h2>
+              {newestFirst.slice(1).map((item) => renderRound(item, false))}
+            </div>
+          )}
           {untraced.length > 0 && <UntracedEvidence items={untraced} taskId={taskId} view={evidenceView} />}
         </div>
       )}
       {section === "findings" && (
-        <TaskFindingsSection
-          view={view}
-          taskId={taskId}
-          projectId={projectId}
-          search={search}
-          board={board}
-          initialResolved={rawSection === "resolved"}
-          onClearResolvedParam={() => {
-            if (rawSection === "resolved") choose("findings");
-          }}
-          onReload={() => setProjectTick((value) => value + 1)}
-        />
+        <div className="px-6 pb-4 pt-2">
+          {error && <p className="mb-3 text-[11px] text-tag-red-ink">Gagal memuat ulang: {error}</p>}
+          <TaskFindingsSection
+            view={view}
+            taskId={taskId}
+            projectId={projectId}
+            search={search}
+            board={board}
+            initialResolved={rawSection === "resolved"}
+            onClearResolvedParam={() => {
+              if (rawSection === "resolved") choose("findings");
+            }}
+            onReload={() => setProjectTick((value) => value + 1)}
+          />
+        </div>
       )}
     </div>
   );

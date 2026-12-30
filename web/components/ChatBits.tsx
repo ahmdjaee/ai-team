@@ -139,7 +139,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
-        className={`flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors hover:bg-hover/65 hover:text-muted ${
+        className={`-ml-2 flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors hover:bg-hover/65 hover:text-muted ${
           live ? "text-muted" : "text-faint"
         }`}
       >
@@ -192,7 +192,7 @@ export function StatusCard({
       role="status"
       aria-label={title}
       data-status-card={tone}
-      className="chat-in mb-2 flex items-center gap-2.5 rounded-xl border border-line bg-raised px-3 py-2.5 shadow-sm"
+      className="chat-in mb-2 flex items-center gap-2.5 rounded-xl border border-line bg-raised px-3 py-2.5"
     >
       <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}>
         {icon}

@@ -5,14 +5,14 @@
  */
 import { tmpdir } from "node:os";
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
-import { claudeEnv, claudeSettings, pickEngine } from "../accounts/index.ts";
+import { claudeEnv, claudeSettings, pickServiceEngine } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
 import { workspaceForTask } from "../context.ts";
 import { AgyChat, type ChatOptions } from "../engines/antigravity/chat.ts";
 import { ARTIFACT_TOOLS, DENY_ALWAYS } from "../roles.ts";
 import { validModelId } from "../settings.ts";
 import { currentAssignment, engineOf, getTask, taskDir, updateTask } from "../tasks.ts";
-import type { EngineId } from "../types.ts";
+import { isServiceEngineId, type ServiceEngineId } from "../types.ts";
 
 /** Batas waktu satu permintaan judul; lewat dari ini judul sementara tetap dipakai. */
 const TITLE_TIMEOUT_MS = 60_000;
@@ -113,7 +113,7 @@ async function geminiTitle(taskId: string, message: string, deps: Pick<ChatOptio
   }
 }
 
-export type TitleGenerator = (taskId: string, message: string, engine: EngineId) => Promise<string | undefined>;
+export type TitleGenerator = (taskId: string, message: string, engine: ServiceEngineId) => Promise<string | undefined>;
 
 export class Titler {
   constructor(
@@ -130,7 +130,9 @@ export class Titler {
     if (!CONFIG.autoTitles && !this.generate) return undefined;
     const task = getTask(taskId);
     if (!task) return undefined;
-    const engine = pickEngine(engineOf(currentAssignment(task)));
+    // Judul dibuat mesin layanan: mesin penugasan kalau bisa, kalau tidak Claude atau Gemini yang siap.
+    const assigned = engineOf(currentAssignment(task));
+    const engine = pickServiceEngine(isServiceEngineId(assigned) ? assigned : "claude");
     if (!engine) return undefined;
     try {
       const title = this.generate

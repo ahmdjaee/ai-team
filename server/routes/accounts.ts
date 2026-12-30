@@ -1,6 +1,18 @@
 import { Router } from "express";
 import { handleAuthRequest } from "ai-agent-auth/http";
-import { accountView, auth, checkGateway, hasGateway, removeGateway, saveClaudeGateway, setClaudeSource, withEngine } from "../accounts/index.ts";
+import {
+  accountView,
+  auth,
+  checkGateway,
+  connectOpencode,
+  dismissOpencodeLogin,
+  hasGateway,
+  isOpencodeIntegration,
+  removeGateway,
+  saveClaudeGateway,
+  setClaudeSource,
+  withEngine,
+} from "../accounts/index.ts";
 import { agentUsage } from "../accounts/usage.ts";
 import { isProviderId, PROVIDER_IDS } from "../types.ts";
 
@@ -74,6 +86,32 @@ accountsRouter.post("/accounts/claude/source", (req, res) => {
     return;
   }
   res.json({ account: accountView("claude") });
+});
+
+/**
+ * Akun OpenCode tidak memakai alur login pustaka (CLI-nya memakai kode perangkat, bukan kode tempel):
+ * - `POST /accounts/opencode/connect` `{ target: "free" | "opencode" | "openai" }`: `free` langsung memakai model
+ *   gratis; yang lain memulai login, dan URL serta kodenya muncul di `account.opencodeLogin`.
+ * - `DELETE /accounts/opencode/connect`: batalkan login yang berjalan dan tutup statusnya.
+ * Harus sebelum rute ai-agent-auth, yang memegang `/accounts/:provider/…`.
+ */
+accountsRouter.post("/accounts/opencode/connect", async (req, res) => {
+  const target = (req.body as { target?: unknown } | undefined)?.target;
+  if (target !== "free" && !isOpencodeIntegration(target)) {
+    res.status(400).json({ error: "target harus free, opencode, atau openai" });
+    return;
+  }
+  try {
+    await connectOpencode(target);
+    res.json({ account: accountView("opencode") });
+  } catch (error) {
+    res.status(409).json({ error: (error as Error).message });
+  }
+});
+
+accountsRouter.delete("/accounts/opencode/connect", (_req, res) => {
+  dismissOpencodeLogin();
+  res.json({ account: accountView("opencode") });
 });
 
 accountsRouter.use(async (req, res, next) => {

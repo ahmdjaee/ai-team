@@ -1,30 +1,54 @@
 import type { AccountView as BaseAccountView, ModelOption as BaseModelOption } from "ai-agent-auth/types";
+import type { OpencodeLoginView } from "./accounts/opencode.ts";
 
-export type RoleId = "qa" | "engineer" | "devops" | "uiux" | "reviewer";
+export type { OpencodeIntegration, OpencodeLoginView } from "./accounts/opencode.ts";
+
+export type BuiltInRoleId = "qa" | "engineer" | "devops" | "uiux" | "reviewer";
+
+/** Built-in role IDs atau slug custom role buatan pemilik (mis. `sec-auditor`, `tech-writer`). */
+export type RoleId = BuiltInRoleId | (string & {});
 
 /** Seberapa bebas agen bertindak dalam satu tugas. */
 export type AutonomyMode = "auto" | "ask" | "readonly";
 
-/** Mesin agen yang menjalankan satu penugasan: Claude Agent SDK, atau Antigravity CLI (`agy acp`). */
-export type EngineId = "claude" | "antigravity";
+/**
+ * Mesin agen yang menjalankan satu penugasan: Claude Agent SDK, Antigravity CLI (`agy acp`), atau OpenCode CLI
+ * (`opencode acp`).
+ */
+export type EngineId = "claude" | "antigravity" | "opencode";
 
-export const ENGINE_IDS: EngineId[] = ["claude", "antigravity"];
+export const ENGINE_IDS: EngineId[] = ["claude", "antigravity", "opencode"];
+
+/**
+ * Mesin yang juga bisa menjalankan pekerjaan di luar tugas bot: kurator memori, panel Tanya, dan pemberi judul.
+ * Mesin lain hanya untuk tugas bot.
+ */
+export type ServiceEngineId = "claude" | "antigravity";
+
+export const SERVICE_ENGINE_IDS: ServiceEngineId[] = ["claude", "antigravity"];
+
+export function isServiceEngineId(value: unknown): value is ServiceEngineId {
+  return typeof value === "string" && (SERVICE_ENGINE_IDS as string[]).includes(value);
+}
 
 export function isEngineId(value: unknown): value is EngineId {
   return typeof value === "string" && (ENGINE_IDS as string[]).includes(value);
 }
 
 /** Penyedia akun yang login di dalam app; satu akun per penyedia. */
-export type ProviderId = "claude" | "gemini";
+export type ProviderId = "claude" | "gemini" | "opencode";
 
-export const PROVIDER_IDS: ProviderId[] = ["claude", "gemini"];
+export const PROVIDER_IDS: ProviderId[] = ["claude", "gemini", "opencode"];
 
 export function isProviderId(value: unknown): value is ProviderId {
   return typeof value === "string" && (PROVIDER_IDS as string[]).includes(value);
 }
 
 /** Mesin agen yang dijalankan dengan akun penyedia ini. */
-export const PROVIDER_ENGINE: Record<ProviderId, EngineId> = { claude: "claude", gemini: "antigravity" };
+export const PROVIDER_ENGINE: Record<ProviderId, EngineId> = { claude: "claude", gemini: "antigravity", opencode: "opencode" };
+
+/** Penyedia akun yang dipakai mesin ini. */
+export const ENGINE_PROVIDER: Record<EngineId, ProviderId> = { claude: "claude", antigravity: "gemini", opencode: "opencode" };
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -58,7 +82,13 @@ export type GatewayView = {
  * View akun dari library + mesin agen yang memakai akun ini. Akun `claude` juga membawa gateway-nya
  * (kalau ada) dan akun mana yang sedang dipakai bot.
  */
-export type AccountView = BaseAccountView<ProviderId> & { engine: EngineId; gateway?: GatewayView; claudeSource?: ClaudeSource };
+export type AccountView = BaseAccountView<ProviderId> & {
+  engine: EngineId;
+  gateway?: GatewayView;
+  claudeSource?: ClaudeSource;
+  /** Hanya akun OpenCode: login kode perangkat yang sedang berjalan. */
+  opencodeLogin?: OpencodeLoginView;
+};
 
 /** Hal yang pantas menarik perhatian pemilik produk, lintas tugas. */
 export type AttentionEvent = {

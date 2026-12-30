@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EffortLevel, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { CONFIG } from "./config.ts";
+import { getCustomRole, listCustomRoles, type CustomRole, type RoleCapability, type RoleTone } from "./custom-roles.ts";
 import { ANTIGRAVITY_CODE_DIR, PERSONAL_GEMINI_DIR } from "./protected.ts";
-import type { AutonomyMode, RoleId } from "./types.ts";
+import type { AutonomyMode, BuiltInRoleId, RoleId } from "./types.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const persona = (name: string): string => readFileSync(join(here, "prompts", `${name}.md`), "utf8");
@@ -16,6 +17,11 @@ const abs = (path: string): string => `//${path.replace(/^\/+/, "")}`;
 export type RoleDef = {
   id: RoleId;
   title: string;
+  shortLabel?: string;
+  code?: string;
+  tone?: RoleTone;
+  custom?: boolean;
+  capability?: RoleCapability;
   blurb: string;
   model: string;
   effort: EffortLevel;
@@ -61,7 +67,17 @@ export const DENY_ALWAYS = [
   // Bot Claude yang menyunting salah satunya bisa mematikan pagar bot Gemini.
   // Akun AI milik app (token Claude, keyring Google) dan metadatanya.
   `Read(${abs(`${CONFIG.dataDir}/accounts.json`)})`,
-  ...[...new Set([CONFIG.accountsDir, CONFIG.antigravity.dir, PERSONAL_GEMINI_DIR])].flatMap((dir) => [
+  ...[
+    ...new Set([
+      CONFIG.accountsDir,
+      CONFIG.browserSessionsDir,
+      CONFIG.dbConfigsDir,
+      CONFIG.trackerConfigsDir,
+      CONFIG.antigravity.dir,
+      CONFIG.opencode.dir,
+      PERSONAL_GEMINI_DIR,
+    ]),
+  ].flatMap((dir) => [
     `Read(${abs(`${dir}/**`)})`,
     `Write(${abs(`${dir}/**`)})`,
     `Edit(${abs(`${dir}/**`)})`,
@@ -99,16 +115,19 @@ const GIT_WRITES = [
   "switch",
 ];
 
-export const ROLES: Record<RoleId, RoleDef> = {
+export const ROLES: Record<BuiltInRoleId, RoleDef> = {
   qa: {
     id: "qa",
     title: "QA Engineer",
+    shortLabel: "QA",
+    code: "QA",
+    tone: "green",
     blurb: "Menguji lewat browser, mengumpulkan bukti, menulis laporan Markdown.",
     model: CONFIG.models.qa,
     effort: CONFIG.effort.qa,
     permissionMode: "acceptEdits",
     permissions: {
-      allow: ["mcp__browser__*", "mcp__team__*", "Read", "Glob", "Grep", "TodoWrite"],
+      allow: ["mcp__browser__*", "mcp__team__*", "mcp__db__*", "Read", "Glob", "Grep", "TodoWrite"],
       // Catatan: rule `ask` dievaluasi SEBELUM rule `allow`, jadi menaruh "Bash" di sini
       // akan menelan seluruh allow-list. Perintah yang tidak ada di allow tetap minta
       // persetujuan lewat canUseTool karena tidak di-auto-approve oleh permissionMode.
@@ -130,6 +149,9 @@ export const ROLES: Record<RoleId, RoleDef> = {
   engineer: {
     id: "engineer",
     title: "Software Engineer",
+    shortLabel: "Engineer",
+    code: "EN",
+    tone: "blue",
     blurb: "Mengerjakan perubahan kode di workspace, menjalankan test, melaporkan diff.",
     model: CONFIG.models.engineer,
     effort: CONFIG.effort.engineer,
@@ -146,6 +168,16 @@ export const ROLES: Record<RoleId, RoleDef> = {
         "Bash(npm run typecheck:*)",
         "Bash(npm run lint:*)",
         "Bash(npm run build:*)",
+        "Bash(bun test:*)",
+        "Bash(bun run test:*)",
+        "Bash(bun run typecheck:*)",
+        "Bash(bun run lint:*)",
+        "Bash(bun run build:*)",
+        "Bash(./vendor/bin/phpunit:*)",
+        "Bash(vendor/bin/phpunit:*)",
+        "Bash(php artisan test:*)",
+        "Bash(composer test:*)",
+        "Bash(pytest:*)",
         "Bash(npx tsc:*)",
         "Bash(npx vitest:*)",
         "Bash(git status:*)",
@@ -159,6 +191,8 @@ export const ROLES: Record<RoleId, RoleDef> = {
         "Bash(head:*)",
         "Bash(tail:*)",
         "Bash(wc:*)",
+        "Bash(grep:*)",
+        "Bash(rg:*)",
       ],
       ask: [],
       deny: [
@@ -180,6 +214,9 @@ export const ROLES: Record<RoleId, RoleDef> = {
   devops: {
     id: "devops",
     title: "DevOps Engineer",
+    shortLabel: "DevOps",
+    code: "DO",
+    tone: "orange",
     blurb: "Inspeksi server, rencana + rollback, eksekusi setelah Anda setujui.",
     model: CONFIG.models.devops,
     effort: CONFIG.effort.devops,
@@ -187,6 +224,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     permissions: {
       allow: [
         "mcp__team__*",
+        "mcp__db__*",
         "Read",
         "Glob",
         "Grep",
@@ -245,6 +283,9 @@ export const ROLES: Record<RoleId, RoleDef> = {
   uiux: {
     id: "uiux",
     title: "UI/UX Designer",
+    shortLabel: "UI/UX",
+    code: "UX",
+    tone: "yellow",
     blurb: "Mengaudit tampilan dan alur lewat browser, menulis temuan dan spesifikasi untuk Engineer.",
     model: CONFIG.models.uiux,
     effort: CONFIG.effort.uiux,
@@ -269,6 +310,9 @@ export const ROLES: Record<RoleId, RoleDef> = {
   reviewer: {
     id: "reviewer",
     title: "Code Reviewer",
+    shortLabel: "Reviewer",
+    code: "RV",
+    tone: "purple",
     blurb: "Me-review diff dan kode di workspace, menulis temuan berlokasi file:baris untuk Engineer; tidak mengubah kode.",
     model: CONFIG.models.reviewer,
     effort: CONFIG.effort.reviewer,
@@ -312,15 +356,98 @@ export const ROLES: Record<RoleId, RoleDef> = {
 };
 
 /** Role yang hanya menilai: kodenya dibaca, perbaikannya tugas Engineer. */
-const READS_WORKSPACE_ONLY: RoleId[] = ["qa", "uiux", "reviewer"];
+const READS_WORKSPACE_ONLY = new Set<string>(["qa", "uiux", "reviewer"]);
+
+/** Konversi CustomRole menjadi RoleDef dengan pagar izin yang diturunkan dari preset kapabilitasnya. */
+export function customRoleToDef(custom: CustomRole): RoleDef {
+  const baseSource =
+    custom.capability === "write_code"
+      ? ROLES.engineer
+      : custom.capability === "browser_audit"
+        ? ROLES.uiux
+        : custom.capability === "ops_readonly"
+          ? ROLES.reviewer
+          : ROLES.reviewer;
+  const allow = [...new Set([...baseSource.permissions.allow, "mcp__db__*", ...(custom.usesBrowser ? ["mcp__browser__*"] : [])])];
+  return {
+    id: custom.id,
+    title: custom.title,
+    shortLabel: custom.shortLabel,
+    code: custom.code,
+    tone: custom.tone,
+    custom: true,
+    capability: custom.capability,
+    blurb: custom.blurb,
+    model: baseSource.model,
+    effort: custom.defaultEffort,
+    permissionMode: baseSource.permissionMode,
+    permissions: {
+      allow,
+      ask: [],
+      deny: [...baseSource.permissions.deny],
+    },
+    allowedTools: [],
+    disallowedTools: [],
+    persona: custom.persona,
+    usesBrowser: custom.usesBrowser,
+    producesReport: custom.producesReport,
+  };
+}
+
+export function getRole(id: string): RoleDef | undefined {
+  if (Object.hasOwn(ROLES, id)) return ROLES[id as BuiltInRoleId];
+  const custom = getCustomRole(id);
+  return custom ? customRoleToDef(custom) : undefined;
+}
+
+/** Selalu mengembalikan RoleDef (fallback aman bila custom role pernah dihapus tapi dirujuk tugas lama). */
+export function roleOrFallback(id: string): RoleDef {
+  return (
+    getRole(id) ?? {
+      ...ROLES.reviewer,
+      id,
+      title: id,
+      shortLabel: id.slice(0, 14),
+      code: id.slice(0, 2).toUpperCase(),
+      tone: "gray",
+      custom: true,
+    }
+  );
+}
+
+/** Semua role aktif: 5 role bawaan diikuti custom role. */
+export function allRoles(): RoleDef[] {
+  return [...Object.values(ROLES), ...listCustomRoles().map(customRoleToDef)];
+}
+
+export function allRoleIds(): RoleId[] {
+  return allRoles().map((role) => role.id);
+}
+
+/** Role yang diizinkan menulis ke folder workspace (memerlukan kunci workspace / worktree). */
+export function isWriteWorkspaceRole(roleId: RoleId): boolean {
+  if (roleId === "engineer" || roleId === "devops") return true;
+  return getCustomRole(roleId)?.capability === "write_code";
+}
+
+/** Role yang tunduk pada pagar read-only git (`server/readonly-repo.ts`). */
+export function isReadOnlyRepoRole(roleId: RoleId): boolean {
+  if (roleId === "reviewer") return true;
+  const cap = getCustomRole(roleId)?.capability;
+  return cap === "readonly_code" || cap === "ops_readonly";
+}
 
 /**
  * Aturan izin yang memuat path folder, dihitung per project.
  * Workspace tiap project berbeda, jadi rule ini tidak bisa dibekukan saat modul dimuat.
  */
 export function permissionsFor(roleId: RoleId, workspaceDir: string): RoleDef["permissions"] {
-  const base = ROLES[roleId].permissions;
-  if (!READS_WORKSPACE_ONLY.includes(roleId)) return base;
+  const role = roleOrFallback(roleId);
+  const base = role.permissions;
+  const readOnlyWorkspace =
+    READS_WORKSPACE_ONLY.has(roleId) ||
+    (role.custom && role.capability !== "write_code");
+  if (!readOnlyWorkspace) return base;
   return { ...base, deny: [`Edit(${abs(`${workspaceDir}/**`)})`, ...base.deny] };
 }
 
@@ -335,8 +462,9 @@ export function resolvePermissionMode(role: RoleDef, mode: AutonomyMode): Permis
   return role.permissionMode;
 }
 
-export const ROLE_IDS = Object.keys(ROLES) as RoleId[];
+export const BUILTIN_ROLE_IDS = Object.keys(ROLES) as BuiltInRoleId[];
+export const ROLE_IDS: BuiltInRoleId[] = BUILTIN_ROLE_IDS;
 
-export function isRoleId(value: string): value is RoleId {
-  return value in ROLES;
+export function isRoleId(value: string): boolean {
+  return Object.hasOwn(ROLES, value) || Boolean(getCustomRole(value));
 }

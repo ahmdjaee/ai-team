@@ -22,41 +22,41 @@
  */
 :root {
   --page: #ffffff;
-  --panel: #f8f8f8;
+  --panel: #f7f7f8;
   --raised: #ffffff;
-  --sunken: #f3f3f3;
-  --hover: #e8e8e8;
-  --line: #e5e5e5;
-  --line-strong: #cecece;
-  --ink: #3b3b3b;
-  --muted: #6e6e6e;
-  --faint: #8c8c8c;
+  --sunken: #f3f3f5;
+  --hover: #ededf0;
+  --line: #e8e8eb;
+  --line-strong: #d4d4d9;
+  --ink: #1a1a1e;
+  --muted: #55555e;
+  --faint: #696972;
   --accent: #005fb8;
   --accent-hover: #0258a8;
   --accent-ink: #005fb8;
-  --accent-soft: #e8f1fa;
+  --accent-soft: #eaf2fb;
   --on-accent: #ffffff;
   --primary: #005fb8;
   --primary-hover: #0258a8;
   --on-primary: #ffffff;
-  --bubble-user: #f3f5f8;
-  --bubble-user-border: #e1e6ec;
+  --bubble-user: #f3f3f5;
+  --bubble-user-border: #e8e8eb;
 
-  --tag-gray-bg: #efefef;
-  --tag-gray-ink: #595959;
-  --tag-blue-bg: #e6f2fa;
+  --tag-gray-bg: #efeff1;
+  --tag-gray-ink: #55555e;
+  --tag-blue-bg: #e6f0fa;
   --tag-blue-ink: #005fb8;
-  --tag-yellow-bg: #faf3dc;
-  --tag-yellow-ink: #8a6200;
-  --tag-orange-bg: #faece0;
-  --tag-orange-ink: #a34d1a;
-  --tag-green-bg: #e8f4ec;
-  --tag-green-ink: #1e7e46;
-  --tag-red-bg: #fdebec;
-  --tag-red-ink: #c72e2e;
+  --tag-yellow-bg: #fbf3d9;
+  --tag-yellow-ink: #7a5600;
+  --tag-orange-bg: #fbebdd;
+  --tag-orange-ink: #9a4513;
+  --tag-green-bg: #e6f4ea;
+  --tag-green-ink: #1a7340;
+  --tag-red-bg: #fdeaea;
+  --tag-red-ink: #b42323;
   --live-dot: #dc2626;
-  --tag-purple-bg: #f3edf8;
-  --tag-purple-ink: #7a3eb1;
+  --tag-purple-bg: #f2ecf9;
+  --tag-purple-ink: #6e36a8;
 
   --scrim: rgba(15, 17, 20, 0.48);
   --code-ink: #24292f;
@@ -79,15 +79,15 @@
     --line-strong: #2c2c2c;
     --ink: #d8d8d8;
     --muted: #8e8e8e;
-    --faint: #5e5e5e;
+    --faint: #848484;
     --accent: #287aa0;
     --accent-hover: #328db6;
     --accent-ink: #63aad4;
     --accent-soft: #0e1b26;
-    --on-accent: #edf6fa;
+    --on-accent: #f2f9fc;
     --primary: #287aa0;
     --primary-hover: #328db6;
-    --on-primary: #edf6fa;
+    --on-primary: #f2f9fc;
     --bubble-user: #141414;
     --bubble-user-border: #222222;
 
@@ -128,15 +128,15 @@
   --line-strong: #2c2c2c;
   --ink: #d8d8d8;
   --muted: #8e8e8e;
-  --faint: #5e5e5e;
+  --faint: #848484;
   --accent: #287aa0;
   --accent-hover: #328db6;
   --accent-ink: #63aad4;
   --accent-soft: #0e1b26;
-  --on-accent: #edf6fa;
+  --on-accent: #f2f9fc;
   --primary: #287aa0;
   --primary-hover: #328db6;
-  --on-primary: #edf6fa;
+  --on-primary: #f2f9fc;
   --bubble-user: #141414;
   --bubble-user-border: #222222;
 
@@ -279,6 +279,36 @@ body {
 /* Teks chat (komponen Markdown, per blok): jarak antarblok pesan diatur grupnya, bukan margin paragraf. */
 .markdown > .contents:first-child > :first-child { margin-top: 0; }
 .markdown > .contents:last-child > :last-child { margin-bottom: 0; }
+
+/* Editor Markdown (TipTap, web/components/markdown/RichEditor.tsx). Tipografinya ikut .markdown di atas; di sini hanya
+   hal yang khas penyuntingan: placeholder, daftar centang, tabel yang bisa diisi, dan ukuran judul sesuai desain. */
+.md-editor { @apply text-[15px] text-ink outline-none; min-height: 14rem; overflow-wrap: anywhere; }
+.md-box .md-editor { min-height: 7.5rem; }
+.md-editor > :first-child { margin-top: 0; }
+.md-editor > :last-child { margin-bottom: 0; }
+.md-editor h1 { @apply text-xl; }
+.md-editor h2 { @apply text-base; }
+.md-editor h3 { @apply text-[15px]; }
+.md-editor li p { @apply my-0; }
+.md-editor li ul, .md-editor li ol { @apply my-1.5; }
+.md-editor blockquote { @apply not-italic; }
+.md-editor blockquote > p { @apply text-muted; }
+.md-editor pre { white-space: pre; }
+.md-editor a { @apply cursor-text; }
+/* Petunjuk "Ketik / …" hanya di baris kosong terakhir, yang selalu ada (TrailingLine di RichEditor.tsx). */
+.md-editor > p.is-empty:last-child::before { content: attr(data-placeholder); @apply pointer-events-none float-left h-0 text-faint; }
+.md-editor ul[data-type="taskList"] { @apply list-none pl-0; }
+.md-editor ul[data-type="taskList"] > li { @apply flex items-start gap-2.5; }
+.md-editor ul[data-type="taskList"] > li > label { @apply mt-[4.5px] shrink-0 select-none; }
+.md-editor ul[data-type="taskList"] > li > div { @apply min-w-0 flex-1; }
+.md-editor ul[data-type="taskList"] > li[data-checked="true"] > div > p { @apply text-muted line-through; }
+.md-editor input[type="checkbox"] { @apply block size-4 cursor-pointer; accent-color: var(--accent); }
+.md-editor .tableWrapper { @apply my-4 overflow-x-auto; }
+.md-editor table { @apply my-0 table-fixed; }
+.md-editor th, .md-editor td { @apply relative border border-line px-2 py-1.5; min-width: 4rem; }
+.md-editor th { @apply bg-sunken; }
+.md-editor th > p, .md-editor td > p { @apply my-0; }
+.md-editor .selectedCell { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* Thread sudah dipaginasi per 300 event di useTaskThread; hindari `content-visibility: auto` pada grup
    turn besar karena tinggi taksiran 48px vs tinggi asli ribuan piksel membuat scrollbar melompat saat digulir naik. */

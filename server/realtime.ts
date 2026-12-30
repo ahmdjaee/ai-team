@@ -30,6 +30,7 @@ import { scheduler } from "./agent/scheduler.ts";
 import { control } from "./browser/control.ts";
 import { live } from "./browser/live.ts";
 import { browserActiveFor, ownerInput } from "./browser/mcp.ts";
+import { isCaptureSession, touchSessionCapture } from "./browser/session-capture.ts";
 import { onProjectChanged } from "./changes.ts";
 import { rejectReason } from "./http-guard.ts";
 import { getProject } from "./projects.ts";
@@ -37,6 +38,8 @@ import { threads } from "./store.ts";
 import { getTask, onTaskRemoved, onTasksChanged } from "./tasks.ts";
 
 export const REALTIME_PATH = "/api/ws";
+export const LIVE_STREAM_PREFIX = "/api/ws/live/";
+const LIVE_STREAM_RE = /^\/api\/ws\/live\/([A-Za-z0-9_-]{1,64})$/;
 
 const MAX_PAYLOAD = 64 * 1024;
 const MAX_SUBS = 64;
@@ -51,7 +54,7 @@ const HARD_BUFFER = 16 * 1024 * 1024;
 const REPLAY_MAX = 1_000;
 
 const ID = "[A-Za-z0-9_-]{1,64}";
-const TOPIC = new RegExp(`^(global|task:${ID}|ask:${ID}|project:${ID}|live:${ID})$`);
+const TOPIC = new RegExp(`^(global|task:${ID}|ask:${ID}|project:${ID}|live:${ID}|capture:${ID})$`);
 const Sid = z.number().int().min(1).max(1e9);
 const TaskId = z.string().regex(new RegExp(`^${ID}$`));
 /** Koordinat viewport dari UI; dijepit lagi ke ukuran viewport di sisi browser. */
@@ -59,6 +62,18 @@ const Coord = z.number().finite().min(-100_000).max(100_000);
 const Button = z.enum(["left", "right", "middle"]);
 const Clicks = z.number().int().min(1).max(3);
 const Delta = z.number().finite().min(-10_000).max(10_000);
+const HttpUrl = z
+  .string()
+  .min(1)
+  .max(2_048)
+  .refine((value) => {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  });
 const OwnerInputSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("move"), x: Coord, y: Coord }),
   z.object({ t: z.literal("down"), x: Coord, y: Coord, button: Button, clicks: Clicks }),
@@ -72,6 +87,8 @@ const OwnerInputSchema = z.discriminatedUnion("t", [
     meta: z.boolean().optional(),
   }),
   z.object({ t: z.literal("text"), text: z.string().min(1).max(5_000) }),
+  z.object({ t: z.literal("nav"), action: z.enum(["back", "forward", "reload"]) }),
+  z.object({ t: z.literal("goto"), url: HttpUrl }),
 ]);
 const ClientMessage = z.discriminatedUnion("op", [
   z.object({ op: z.literal("sub"), sid: Sid, topic: z.string().regex(TOPIC), after: z.number().int().min(0).optional() }),
@@ -216,6 +233,13 @@ function liveTopic(taskId: string, emit: Emit): (() => void) | string {
   return live.watchActions(taskId, (action) => emit({ type: "browser_action", ...action }, true));
 }
 
+/** Sesi login browser interaktif untuk menyimpan profil sesi project. */
+function captureTopic(captureId: string, emit: Emit): (() => void) | string {
+  if (!isCaptureSession(captureId)) return "sesi capture tidak ditemukan";
+  emit({ type: "live", ...live.view(captureId) });
+  return live.watch(captureId, (view) => emit({ type: "live", ...view }));
+}
+
 function openTopic(topic: string, after: number | undefined, emit: Emit): (() => void) | string {
   const colon = topic.indexOf(":");
   const kind = colon < 0 ? topic : topic.slice(0, colon);
@@ -225,6 +249,7 @@ function openTopic(topic: string, after: number | undefined, emit: Emit): (() =>
   if (kind === "ask") return askTopic(id, emit);
   if (kind === "project") return projectTopic(id, emit);
   if (kind === "live") return liveTopic(id, emit);
+  if (kind === "capture") return captureTopic(id, emit);
   return "topik tidak dikenal";
 }
 
@@ -287,7 +312,7 @@ function onControl(client: Client, taskId: string, action: "take" | "release"): 
     answer();
     return;
   }
-  if (!getTask(taskId)) return answer("tugas tidak ditemukan");
+  if (!getTask(taskId) && !isCaptureSession(taskId)) return answer("tugas tidak ditemukan");
   if (!browserActiveFor(taskId)) return answer("browser bot sedang tidak berjalan");
   control.take(taskId, client.id);
   answer();
@@ -304,6 +329,7 @@ function onInput(client: Client, taskId: string, input: z.infer<typeof OwnerInpu
   client.inputCount += 1;
   // Gerakan mouse boleh dibuang; tombol & ketikan tidak, supaya tidak ada key yang "nyangkut".
   if (client.inputCount > MAX_INPUT_PER_SECOND && input.t === "move") return;
+  touchSessionCapture(taskId);
   ownerInput(taskId, input);
 }
 
@@ -316,17 +342,48 @@ export type Realtime = { close: () => void; clientCount: () => number };
 
 export function attachRealtime(server: Server): Realtime {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
+  const liveWss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const clients = new Set<Client>();
+  const liveClients = new Set<{ ws: WebSocket; alive: boolean }>();
 
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const path = (req.url ?? "").split("?")[0];
-    if (path !== REALTIME_PATH) {
+    const path = (req.url ?? "").split("?")[0] ?? "";
+    const liveMatch = LIVE_STREAM_RE.exec(path);
+    if (path !== REALTIME_PATH && !liveMatch) {
       reject(socket, "404 Not Found");
       return;
     }
     // Wajib: WebSocket tidak dilindungi CORS, halaman mana pun boleh mencoba menyambung.
     if (rejectReason(req.headers)) {
       reject(socket, "403 Forbidden");
+      return;
+    }
+    if (liveMatch) {
+      const taskId = liveMatch[1]!;
+      if (!getTask(taskId) && !isCaptureSession(taskId)) {
+        reject(socket, "404 Not Found");
+        return;
+      }
+      liveWss.handleUpgrade(req, socket, head, (ws) => {
+        const entry = { ws, alive: true };
+        liveClients.add(entry);
+        const off = live.subscribeBinary(taskId, {
+          get bufferedAmount() {
+            return ws.bufferedAmount;
+          },
+          send(frame: Buffer) {
+            if (ws.readyState === WebSocket.OPEN) ws.send(frame, { binary: true });
+          },
+        });
+        ws.on("pong", () => {
+          entry.alive = true;
+        });
+        ws.on("close", () => {
+          liveClients.delete(entry);
+          off();
+        });
+        ws.on("error", () => ws.terminate());
+      });
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
@@ -363,6 +420,19 @@ export function attachRealtime(server: Server): Realtime {
       }
       send(client, { op: "hb" });
     }
+    for (const entry of liveClients) {
+      if (!entry.alive) {
+        entry.ws.terminate();
+        continue;
+      }
+      entry.alive = false;
+      try {
+        entry.ws.ping();
+        if (entry.ws.readyState === WebSocket.OPEN) entry.ws.send('{"op":"hb"}');
+      } catch {
+        // sambungan sedang ditutup
+      }
+    }
   }, HEARTBEAT_MS);
   heartbeat.unref();
 
@@ -370,7 +440,9 @@ export function attachRealtime(server: Server): Realtime {
     close: () => {
       clearInterval(heartbeat);
       for (const client of clients) client.ws.close(1001, "server berhenti");
+      for (const entry of liveClients) entry.ws.close(1001, "server berhenti");
       wss.close();
+      liveWss.close();
     },
     clientCount: () => clients.size,
   };

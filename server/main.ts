@@ -6,6 +6,7 @@ import { accountViews, disposeAccounts, initAccounts } from "./accounts/index.ts
 import { askHub } from "./agent/ask.ts";
 import { curator } from "./agent/curator.ts";
 import { scheduler } from "./agent/scheduler.ts";
+import { closeAllSessionCaptures } from "./browser/session-capture.ts";
 import { CONFIG, ensureDirs } from "./config.ts";
 import { httpGuard } from "./http-guard.ts";
 import { mcpRouter } from "./mcp-http.ts";
@@ -17,10 +18,16 @@ import { accountsRouter } from "./routes/accounts.ts";
 import { approvalsRouter } from "./routes/approvals.ts";
 import { askRouter } from "./routes/ask.ts";
 import { healthRouter } from "./routes/health.ts";
+import { maintenanceRouter } from "./routes/maintenance.ts";
 import { memoryRouter } from "./routes/memory.ts";
+import { playbooksRouter } from "./routes/playbooks.ts";
 import { projectsRouter } from "./routes/projects.ts";
+import { rolesRouter } from "./routes/roles.ts";
+import { analyticsRouter } from "./routes/analytics.ts";
+import { searchRouter } from "./routes/search.ts";
 import { settingsRouter } from "./routes/settings.ts";
 import { tasksRouter } from "./routes/tasks.ts";
+import { trackerRouter } from "./routes/tracker.ts";
 import { workspaceRouter } from "./routes/workspace.ts";
 import { ROLE_IDS } from "./roles.ts";
 import { loadTasks } from "./tasks.ts";
@@ -49,7 +56,7 @@ const app = express();
 // Pagar Host/Origin dulu: permintaan dari situs lain tidak boleh sampai membaca body sekalipun.
 app.use("/api", httpGuard);
 app.use(express.json({ limit: "20mb" }));
-app.use("/api", tasksRouter, askRouter, projectsRouter, approvalsRouter, memoryRouter, settingsRouter, workspaceRouter, healthRouter, accountsRouter);
+app.use("/api", tasksRouter, askRouter, projectsRouter, approvalsRouter, memoryRouter, settingsRouter, workspaceRouter, healthRouter, accountsRouter, maintenanceRouter, searchRouter, playbooksRouter, analyticsRouter, rolesRouter, trackerRouter);
 // Jalur internal untuk mesin Antigravity: server MCP lewat HTTP dan hook PreToolUse `agy`.
 app.use("/api", enginesRouter, mcpRouter, agyHookRouter);
 
@@ -96,7 +103,7 @@ const realtime = attachRealtime(server);
 async function shutdown(signal: string): Promise<void> {
   console.log(`\n${signal} — menutup sesi agen…`);
   realtime.close();
-  await Promise.all([askHub.closeAll(), curator.closeAll(), scheduler.closeAll()]);
+  await Promise.all([askHub.closeAll(), curator.closeAll(), scheduler.closeAll(), closeAllSessionCaptures()]);
   await disposeAccounts();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3_000).unref();

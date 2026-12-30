@@ -3,6 +3,7 @@ import { api, type Finding, type FindingStatus } from "../../api.ts";
 import { SEVERITY_STYLE, STATUS_STYLE, STATUS_LABEL, OPEN, STATUSES, stamp } from "../../lib/finding-presentation.ts";
 import { TaskRef, type DeletedTasks } from "./TaskRef.tsx";
 import { Button } from "../Button.tsx";
+import { ExportFindingPanel } from "../FindingActions.tsx";
 import { Select } from "../Select.tsx";
 
 export const FindingRow = memo(function FindingRow({
@@ -42,6 +43,7 @@ export const FindingRow = memo(function FindingRow({
   const mergeTargets = useMemo(() => others.filter((item) => item.id !== finding.id), [others, finding.id]);
 
   const [saving, setSaving] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const save = (): void => {
     setSaving(true);
     setError(undefined);
@@ -77,7 +79,7 @@ export const FindingRow = memo(function FindingRow({
             <span className="text-faint" aria-hidden="true">·</span>
             <span className="text-muted">{finding.area || "Tanpa area"}</span>
           </div>
-          <h3 className="break-words text-lg font-semibold leading-snug text-ink">{finding.title}</h3>
+          <h3 className="break-words text-base font-semibold leading-snug text-ink">{finding.title}</h3>
         </div>
       ) : <button
         type="button"
@@ -154,6 +156,40 @@ export const FindingRow = memo(function FindingRow({
           </div>
 
           {extra}
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
+            <Button type="button" size="xs" variant="secondary" onClick={() => setExportOpen(true)}>
+              Kirim ke Issue Tracker
+            </Button>
+            {finding.externalRefs?.map((ref) =>
+              ref.url ? (
+                <a
+                  key={`${ref.tracker}-${ref.id}`}
+                  href={ref.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded bg-hover px-2 py-0.5 font-mono text-[11px] text-accent-ink hover:underline"
+                >
+                  {ref.tracker === "github" ? "GH" : "PM"} {ref.id} ↗
+                </a>
+              ) : (
+                <span
+                  key={`${ref.tracker}-${ref.id}`}
+                  className="inline-flex items-center rounded bg-hover px-2 py-0.5 font-mono text-[11px] text-muted"
+                >
+                  {ref.tracker === "github" ? "GH" : "PM"} {ref.id}
+                </span>
+              ),
+            )}
+          </div>
+          {exportOpen && (
+            <ExportFindingPanel
+              finding={finding}
+              projectId={projectId}
+              close={() => setExportOpen(false)}
+              onExported={(updated) => onChanged(updated)}
+            />
+          )}
 
           <div className={drawer ? "space-y-3.5 border-t border-line pt-5" : "flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs"}>
             {drawer ? (

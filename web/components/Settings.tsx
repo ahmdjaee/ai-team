@@ -1,12 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, type RoleInfo, type SettingsView, type TaskListItem } from "../api.ts";
 import type { SettingsPatch } from "../../server/settings.ts";
 import { useEngines } from "../accounts.ts";
 import { AccountsSection } from "./AccountsSection.tsx";
 import { BotSettings } from "./BotSettings.tsx";
 import { Button } from "./Button.tsx";
+import { CustomRolesSection } from "./CustomRolesSection.tsx";
+import { GuardrailsSection } from "./GuardrailsSection.tsx";
+import { PageHeader } from "./PageHeader.tsx";
+import { PlaybooksSection } from "./PlaybooksSection.tsx";
+import { StorageSection } from "./StorageSection.tsx";
 import { Switch } from "./Switch.tsx";
+import { TabBar } from "./TabBar.tsx";
 import { isDesktop } from "../desktop.ts";
+import { SETTINGS_TABS, settingsTabNote, settingsTabOf, withSettingsTab, type SettingsTab } from "../lib/settings-tabs.ts";
+import { LINE_LIST, SECTION_TITLE, TAG, TEXT_BUTTON } from "../lib/settings-ui.ts";
 import { playNotificationSound } from "../lib/sound.ts";
 import { permissionState, requestPermission, secureAddresses } from "../notifications.ts";
 
@@ -35,21 +44,133 @@ const NOTIF_ITEMS: Array<{
     label: "Tugas gagal",
     description: "Saat tugas berhenti karena galat.",
   },
+  {
+    key: "sound",
+    label: "Suara notifikasi",
+    description: "Putar bunyi singkat saat notifikasi masuk (nada berbeda untuk permintaan, selesai, dan gagal).",
+  },
+  {
+    key: "onlyWhenHidden",
+    label: "Hanya saat AI Team tidak sedang dilihat",
+    description: "Kirim notifikasi hanya ketika jendela atau tab sedang tidak aktif.",
+  },
 ];
 
+/** Pengaturan → Notifikasi: izin browser/desktop, lalu saklar per kejadian. */
+function NotificationsSection({
+  notifications,
+  saving,
+  save,
+}: {
+  notifications: SettingsView["notifications"];
+  saving: boolean;
+  save: (patch: SettingsPatch) => void;
+}) {
+  const [permission, setPermission] = useState(permissionState());
+
+  return (
+    <section>
+      <div className="flex min-h-7 flex-wrap items-center gap-2.5">
+        <h2 className={SECTION_TITLE}>{isDesktop ? "Notifikasi desktop" : "Notifikasi browser"}</h2>
+        {permission === "granted" ? (
+          <span className={`${TAG} bg-tag-green text-tag-green-ink`}>Izin diberikan</span>
+        ) : permission === "unsupported" ? (
+          <span className={`${TAG} bg-tag-gray text-tag-gray-ink`}>Tidak didukung browser</span>
+        ) : permission === "insecure" ? (
+          <span className={`${TAG} bg-tag-gray text-tag-gray-ink`}>Butuh alamat aman</span>
+        ) : permission === "denied" ? (
+          <span className={`${TAG} bg-tag-gray text-tag-gray-ink`}>Diblokir di browser</span>
+        ) : (
+          <Button size="xs" onClick={async () => setPermission(await requestPermission())}>
+            Izinkan notifikasi
+          </Button>
+        )}
+      </div>
+      <p className="mt-1 text-xs leading-5 text-muted">
+        Jumlah tugas yang menunggu keputusan Anda selalu tampil di judul tab, mis. “(2) AI Team”.
+      </p>
+      {permission === "insecure" && (
+        <p className="mt-2 text-xs leading-5 text-muted">
+          Browser memblokir notifikasi di <span className="font-mono">{location.host}</span> karena alamat ini bukan HTTPS
+          atau localhost. Buka AI Team lewat{" "}
+          {secureAddresses().map((address, index) => (
+            <span key={address.href}>
+              {index > 0 && " atau "}
+              <a href={address.href} className="font-mono text-accent-ink hover:underline">
+                {address.label}
+              </a>
+            </span>
+          ))}
+          , lalu izinkan notifikasi di sana.
+        </p>
+      )}
+      {permission === "denied" && (
+        <p className="mt-2 text-xs leading-5 text-muted">
+          Izin notifikasi untuk situs ini pernah ditolak, dan browser tidak akan bertanya lagi. Klik ikon di kiri address
+          bar, ubah Notifikasi menjadi Izinkan, lalu muat ulang halaman.
+        </p>
+      )}
+
+      <div data-notif-card className={`mt-4 ${LINE_LIST}`}>
+        {NOTIF_ITEMS.map(({ key, label, description }) => {
+          const id = `notif-${key}`;
+          return (
+            <div key={key} className="flex items-center justify-between gap-6 py-3.5">
+              <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+                <span className="block text-[13px] font-medium text-ink">{label}</span>
+                <span className="mt-0.5 block text-xs leading-5 text-muted">{description}</span>
+              </label>
+              <div className="flex shrink-0 items-center gap-6">
+                {key === "sound" && (
+                  <button
+                    type="button"
+                    className={TEXT_BUTTON}
+                    disabled={!notifications.sound}
+                    onClick={() => playNotificationSound("approval", { force: true })}
+                  >
+                    Tes suara
+                  </button>
+                )}
+                <Switch
+                  id={id}
+                  checked={notifications[key]}
+                  disabled={saving}
+                  onChange={(next) => {
+                    if (key === "sound" && next) playNotificationSound("approval", { force: true });
+                    save({ notifications: { ...notifications, [key]: next } });
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Halaman Pengaturan: tujuh tab lewat `?tab=` (lihat `lib/settings-tabs.ts`). Tab yang pernah dibuka tetap
+ * terpasang tetapi tersembunyi, jadi isian yang belum disimpan tidak hilang saat berpindah tab.
+ */
 export function Settings({
   roles,
   tasks,
   onSaved,
+  onRolesChanged,
 }: {
   roles: RoleInfo[];
   tasks: TaskListItem[];
   onSaved: (settings: SettingsView) => void;
+  onRolesChanged?: () => void;
 }) {
   const [settings, setSettings] = useState<SettingsView>();
-  const [permission, setPermission] = useState(permissionState());
   const [saving, setSaving] = useState(false);
   const { engines } = useEngines();
+  const [search, setSearch] = useSearchParams();
+  const tab = settingsTabOf(search.get("tab"));
+  const opened = useRef(new Set<SettingsTab>());
+  opened.current.add(tab);
 
   useEffect(() => {
     void api.settings().then(setSettings);
@@ -68,132 +189,60 @@ export function Settings({
     }
   };
 
-  if (!settings) return <p className="p-6 text-sm text-faint">Memuat pengaturan…</p>;
+  const loading = <p className="text-[13px] text-faint">Memuat pengaturan…</p>;
+
+  const content: Record<SettingsTab, () => ReactNode> = {
+    accounts: () => <AccountsSection tasks={tasks} />,
+    bots: () =>
+      settings ? (
+        <BotSettings roles={roles} settings={settings} engines={engines} saving={saving} save={(patch) => void save(patch)} />
+      ) : (
+        loading
+      ),
+    roles: () => <CustomRolesSection roles={roles} onRolesChanged={() => onRolesChanged?.()} />,
+    guardrails: () =>
+      settings ? (
+        <GuardrailsSection guardrails={settings.guardrails} saving={saving} save={(patch) => void save(patch)} />
+      ) : (
+        loading
+      ),
+    playbooks: () => <PlaybooksSection scope="global" roles={roles} />,
+    notifications: () =>
+      settings ? (
+        <NotificationsSection notifications={settings.notifications} saving={saving} save={(patch) => void save(patch)} />
+      ) : (
+        loading
+      ),
+    storage: () => <StorageSection />,
+  };
+
+  const note = settingsTabNote(tab);
 
   return (
-    <div className="h-full overflow-y-auto px-4 py-5 sm:px-6">
-      <h2 className="text-sm font-semibold text-ink">Pengaturan</h2>
-
-      <div className="mt-5">
-        <AccountsSection tasks={tasks} />
-      </div>
-
-      <div className="mt-7">
-        <BotSettings roles={roles} settings={settings} engines={engines} saving={saving} save={(patch) => void save(patch)} />
-      </div>
-
-      <section className="mt-7 pb-6">
-        <div className="flex items-center gap-2.5">
-          <h3 className="text-xs uppercase tracking-wide text-muted">{isDesktop ? "Notifikasi desktop" : "Notifikasi browser"}</h3>
-          {permission === "granted" ? (
-            <span className="inline-flex items-center gap-1.5 rounded bg-tag-green px-2 py-0.5 text-[11px] font-medium text-tag-green-ink">
-              <span className="h-1.5 w-1.5 rounded-full bg-tag-green-ink" aria-hidden="true" />
-              Izin diberikan
-            </span>
-          ) : permission === "unsupported" ? (
-            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">Tidak didukung browser</span>
-          ) : permission === "insecure" ? (
-            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">Butuh alamat aman</span>
-          ) : permission === "denied" ? (
-            <span className="rounded bg-tag-gray px-2 py-0.5 text-[11px] text-tag-gray-ink">Diblokir di browser</span>
-          ) : (
-            <Button size="xs" onClick={async () => setPermission(await requestPermission())}>
-              Izinkan notifikasi
-            </Button>
-          )}
+    <div className="flex h-full flex-col">
+      <PageHeader
+        title="Pengaturan"
+        meta={note && <span className="hidden @4xl:inline">{note}</span>}
+        tabs={
+          <TabBar
+            ariaLabel="Bagian pengaturan"
+            tabs={SETTINGS_TABS}
+            value={tab}
+            onChange={(next) => setSearch(withSettingsTab(search, next), { replace: true })}
+          />
+        }
+      />
+      {SETTINGS_TABS.filter(({ id }) => opened.current.has(id)).map(({ id, label }) => (
+        <div
+          key={id}
+          role="tabpanel"
+          aria-label={label}
+          hidden={id !== tab}
+          className={`min-h-0 flex-1 overflow-y-auto px-6 pb-10 ${id === "bots" ? "pt-6" : "pt-8"}`}
+        >
+          <div className={id === "bots" ? "" : "mx-auto max-w-[720px]"}>{content[id]()}</div>
         </div>
-        {permission === "insecure" && (
-          <p className="mt-2 text-xs text-muted">
-            Browser memblokir notifikasi di <span className="font-mono">{location.host}</span> karena alamat ini bukan
-            HTTPS atau localhost. Buka AI Team lewat{" "}
-            {secureAddresses().map((address, index) => (
-              <span key={address.href}>
-                {index > 0 && " atau "}
-                <a href={address.href} className="font-mono text-accent hover:underline">
-                  {address.label}
-                </a>
-              </span>
-            ))}
-            , lalu izinkan notifikasi di sana.
-          </p>
-        )}
-        {permission === "denied" && (
-          <p className="mt-2 text-xs text-muted">
-            Izin notifikasi untuk situs ini pernah ditolak, dan browser tidak akan bertanya lagi. Klik ikon di kiri
-            address bar, ubah Notifikasi menjadi Izinkan, lalu muat ulang halaman.
-          </p>
-        )}
-
-        <div data-notif-card className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-          {NOTIF_ITEMS.map(({ key, label, description }) => {
-            const id = `notif-${key}`;
-            const checked = settings.notifications[key];
-            return (
-              <div
-                key={key}
-                className="flex items-center justify-between gap-4 px-3.5 py-2.5 transition-colors hover:bg-hover/40"
-              >
-                <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                  <span className="block text-[13px] font-medium text-ink">{label}</span>
-                  <span className="mt-0.5 block text-xs text-faint">{description}</span>
-                </label>
-                <Switch
-                  id={id}
-                  checked={checked}
-                  disabled={saving}
-                  onChange={(next) => void save({ notifications: { ...settings.notifications, [key]: next } })}
-                />
-              </div>
-            );
-          })}
-
-          <div className="flex items-center justify-between gap-4 bg-sunken/50 px-3.5 py-2.5 transition-colors hover:bg-hover/40">
-            <label htmlFor="notif-sound" className="min-w-0 flex-1 cursor-pointer">
-              <span className="block text-[13px] font-medium text-ink">Suara notifikasi</span>
-              <span className="mt-0.5 block text-xs text-faint">
-                Putar bunyi singkat saat notifikasi masuk (nada berbeda untuk permintaan, selesai, dan gagal).
-              </span>
-            </label>
-            <div className="flex shrink-0 items-center gap-2.5">
-              <Button
-                size="xs"
-                variant="secondary"
-                disabled={!settings.notifications.sound}
-                onClick={() => playNotificationSound("approval", { force: true })}
-              >
-                Tes suara
-              </Button>
-              <Switch
-                id="notif-sound"
-                checked={settings.notifications.sound}
-                disabled={saving}
-                onChange={(next) => {
-                  if (next) playNotificationSound("approval", { force: true });
-                  void save({ notifications: { ...settings.notifications, sound: next } });
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-4 bg-sunken/50 px-3.5 py-2.5 transition-colors hover:bg-hover/40">
-            <label htmlFor="notif-onlyWhenHidden" className="min-w-0 flex-1 cursor-pointer">
-              <span className="block text-[13px] font-medium text-ink">Hanya saat AI Team tidak sedang dilihat</span>
-              <span className="mt-0.5 block text-xs text-faint">
-                Kirim notifikasi hanya ketika jendela atau tab sedang tidak aktif.
-              </span>
-            </label>
-            <Switch
-              id="notif-onlyWhenHidden"
-              checked={settings.notifications.onlyWhenHidden}
-              disabled={saving}
-              onChange={(next) => void save({ notifications: { ...settings.notifications, onlyWhenHidden: next } })}
-            />
-          </div>
-        </div>
-        <p className="mt-2 text-xs text-faint">
-          Jumlah tugas yang menunggu keputusan Anda selalu tampil di judul tab, mis. “(2) AI Team”.
-        </p>
-      </section>
+      ))}
     </div>
   );
 }

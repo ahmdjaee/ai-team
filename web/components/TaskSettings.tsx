@@ -13,6 +13,8 @@ function listText(items: string[]): string {
   return `${items.slice(0, -1).join(", ")}${items.length > 2 ? "," : ""} dan ${items[items.length - 1]}`;
 }
 
+const hasWorktree = (detail: TaskDetail): boolean => Boolean(detail.task.worktree && !detail.task.worktree.removedAt);
+
 /** Isi folder tugas yang ikut terhapus, dari data detail yang sudah dimuat. */
 function contentsOf(detail: TaskDetail): string {
   const parts = ["transcript"];
@@ -20,6 +22,7 @@ function contentsOf(detail: TaskDetail): string {
   if (detail.assets.length > 0) parts.push(`${detail.assets.length} screenshot bukti`);
   if (detail.docs.length > 0) parts.push(`${detail.docs.length} lampiran`);
   if (detail.hasNotes) parts.push("catatan Anda");
+  if (hasWorktree(detail)) parts.push("worktree");
   const text = listText(parts);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -51,10 +54,10 @@ export function TaskSettings({ detail }: { detail: TaskDetail }) {
   };
 
   return (
-    <div className="h-full overflow-y-auto px-5 py-5">
-      <div className="max-w-2xl">
-        <h3 className="text-xs uppercase tracking-wide text-tag-red-ink">Zona berbahaya</h3>
-        <div data-danger-zone className="mt-2 rounded-lg border border-tag-red-ink">
+    <div className="h-full overflow-y-auto px-6 py-8">
+      <div className="mx-auto max-w-[720px]">
+        <h3 className="text-xs font-semibold text-ink">Zona berbahaya</h3>
+        <div data-danger-zone className="mt-3 rounded-xl border border-tag-red-ink/40">
           <div className="flex flex-wrap items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-ink">Hapus tugas ini</p>
@@ -75,7 +78,7 @@ export function TaskSettings({ detail }: { detail: TaskDetail }) {
               data-delete-open
               onClick={() => setConfirming(true)}
               disabled={active}
-              className="shrink-0 rounded-lg border border-tag-red-ink px-3 py-1.5 text-sm font-medium text-tag-red-ink hover:bg-tag-red disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              className="shrink-0 rounded-lg border border-tag-red-ink/40 px-3 py-1.5 text-sm font-medium text-tag-red-ink hover:bg-tag-red disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             >
               Hapus tugas ini…
             </button>
@@ -88,6 +91,14 @@ export function TaskSettings({ detail }: { detail: TaskDetail }) {
       )}
     </div>
   );
+}
+
+/** "2 commit yang belum di-merge dan 1 berkas yang belum di-commit". */
+export function unsavedText({ commits, files }: { commits: number; files: number }): string {
+  return listText([
+    ...(commits > 0 ? [`${commits} commit yang belum di-merge`] : []),
+    ...(files > 0 ? [`${files} berkas yang belum di-commit`] : []),
+  ]);
 }
 
 function DeleteTaskDialog({
@@ -104,6 +115,23 @@ function DeleteTaskDialog({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
   const matches = typed.trim() === task.id;
+  /** Isi worktree yang belum tersimpan di tempat lain. Tidak terbaca = belum diketahui; server tetap menolak kalau ada. */
+  const [unsaved, setUnsaved] = useState<{ files: number; commits: number }>();
+  const [discard, setDiscard] = useState(false);
+  const loses = Boolean(unsaved && unsaved.files + unsaved.commits > 0);
+
+  useEffect(() => {
+    if (!hasWorktree(detail)) return;
+    let live = true;
+    api.taskWorktree(task.id).then(
+      (result) => live && setUnsaved(result.unsaved),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+    // Cukup sekali saat dialog dibuka.
+  }, [task.id]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -114,11 +142,11 @@ function DeleteTaskDialog({
   }, [deleting, onClose]);
 
   const submit = async (): Promise<void> => {
-    if (!matches || deleting) return;
+    if (!matches || deleting || (loses && !discard)) return;
     setDeleting(true);
     setError(undefined);
     try {
-      await api.deleteTask(task.id, typed.trim());
+      await api.deleteTask(task.id, typed.trim(), discard);
       onDeleted();
     } catch (cause) {
       setError((cause as Error).message);
@@ -152,6 +180,15 @@ function DeleteTaskDialog({
           Tindakan ini tidak bisa dibatalkan.
         </p>
 
+        {loses && unsaved && (
+          <label data-delete-discard className="mt-3 flex items-start gap-2 text-xs text-ink">
+            <input type="checkbox" checked={discard} disabled={deleting} onChange={(e) => setDiscard(e.target.checked)} className="mt-0.5" />
+            <span>
+              Buang juga {unsavedText(unsaved)} di branch <span className="font-mono">{task.worktree?.branch}</span>
+            </span>
+          </label>
+        )}
+
         <label className="mt-4 block">
           <span className="text-xs text-muted">
             Ketik <span className="font-mono font-semibold text-ink">{task.id}</span> untuk mengonfirmasi
@@ -182,7 +219,7 @@ function DeleteTaskDialog({
           <button
             data-delete-submit
             onClick={() => void submit()}
-            disabled={!matches || deleting}
+            disabled={!matches || deleting || (loses && !discard)}
             className="rounded-lg border border-tag-red-ink bg-tag-red px-3 py-1.5 text-sm font-medium text-tag-red-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {deleting ? "Menghapus…" : "Hapus tugas ini"}

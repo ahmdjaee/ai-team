@@ -41,7 +41,7 @@ try {
 
   const tabs = await page.locator("[data-report-section]").allInnerTexts();
   const totalFindings = view.opened.length + view.resolved.length + view.unlinked.length;
-  check("dua tab dengan jumlah", JSON.stringify(tabs) === JSON.stringify(["Report utama", `Temuan (${totalFindings})`]), tabs.join(" | "));
+  check("dua tab dengan jumlah", JSON.stringify(tabs) === JSON.stringify(["Ringkasan", `Temuan ${totalFindings}`]), tabs.join(" | "));
   check("verdict terkini tampil", !view.verdict || (await page.locator("[data-report-now-verdict]").innerText()) === view.verdict.text);
   check("semua putaran tampil", (await page.locator("[data-report-round]").count()) === view.rounds.length);
   if (view.rounds.length > 0) {
@@ -118,7 +118,11 @@ try {
   await page.locator("[data-report-section]").first().waitFor({ state: "visible" });
   check("tab bertahan setelah refresh", await settles("[data-finding-card]", linkedCount));
 
-  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("[data-task-findings-download]").click()]);
+  await page.getByRole("combobox", { name: "Ekspor laporan" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("option", { name: /Temuan Markdown/ }).click(),
+  ]);
   const markdown = readFileSync(await download.path(), "utf8");
   check("nama berkas unduhan", download.suggestedFilename().startsWith(`temuan-${TASK}-`), download.suggestedFilename());
   check("unduhan memuat semua temuan", [...view.opened, ...view.resolved].every(({ finding }) => markdown.includes(finding.id)));

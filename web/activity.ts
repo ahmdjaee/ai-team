@@ -64,6 +64,7 @@ const BROWSER_VERBS: Record<string, string> = {
   open: "Membuka halaman",
   view: "Melihat halaman",
   snapshot: "Membaca halaman",
+  batch: "Menjalankan rangkaian aksi",
   text: "Membaca teks halaman",
   screenshot: "Mengambil screenshot",
   discard_screenshot: "Membuang screenshot",
@@ -76,13 +77,17 @@ const BROWSER_VERBS: Record<string, string> = {
   type_text: "Mengetik",
   press: "Menekan tombol",
   select_option: "Memilih opsi",
+  make_file: "Membuat berkas uji",
   upload: "Mengunggah berkas",
   scroll: "Menggulir",
   scroll_at: "Menggulir",
   wait: "Menunggu",
+  network: "Memeriksa jaringan",
   console: "Membaca console",
   dialog: "Menjawab dialog",
   inspect: "Memeriksa elemen",
+  tabs: "Mengelola tab browser",
+  session: "Mengelola sesi login",
   close: "Menutup browser",
 };
 
@@ -119,6 +124,15 @@ export function toolTitle(name: string, input: unknown): ToolTitle {
   if (mcp) {
     const [, server, tool] = mcp as unknown as [string, string, string];
     if (server === "browser") {
+      if (tool === "batch" && Array.isArray(record.steps)) {
+        return { verb: BROWSER_VERBS.batch!, target: `${record.steps.length} langkah` };
+      }
+      if (tool === "tabs" || tool === "session") {
+        const action = str(record, "action");
+        const name = str(record, "name") ?? str(record, "url");
+        const detail = [action, name].filter(Boolean).join(" ");
+        return { verb: BROWSER_VERBS[tool]!, target: detail ? clip(detail) : undefined };
+      }
       const key = BROWSER_TARGET_KEYS.find((item) => str(record, item));
       return { verb: BROWSER_VERBS[tool] ?? `Browser · ${tool}`, target: key ? textOf(record, key) : undefined };
     }

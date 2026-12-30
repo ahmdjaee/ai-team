@@ -12,6 +12,8 @@ export const SOURCE_BADGE: Record<DiffSource, { label: string; short: string; cl
   staged: { label: "sudah di-stage", short: "staged", className: "bg-tag-green text-tag-green-ink" },
   unstaged: { label: "belum di-stage", short: "unstaged", className: "bg-tag-yellow text-tag-yellow-ink" },
   untracked: { label: "belum dilacak", short: "baru", className: "bg-tag-gray text-tag-gray-ink" },
+  compare: { label: "perbandingan", short: "diff", className: "bg-tag-blue text-tag-blue-ink" },
+  commit: { label: "commit", short: "commit", className: "bg-tag-blue text-tag-blue-ink" },
 };
 
 export function splitPath(path: string): { name: string; dir: string } {

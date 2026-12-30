@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { deflateSync } from "node:zlib";
+import { makeXlsx } from "./xlsx.ts";
 
 /**
  * Berkas uji dummy untuk alur unggah — dibuat tanpa dependency tambahan.
@@ -7,15 +8,16 @@ import { deflateSync } from "node:zlib";
  * valid untuk tipenya dan ukurannya bisa diatur (uji batas "maks 2 MB").
  */
 
-export type TestFileKind = "png" | "jpg" | "pdf" | "csv" | "txt" | "json" | "bin";
+export type TestFileKind = "png" | "jpg" | "pdf" | "csv" | "xlsx" | "txt" | "json" | "bin";
 
-export const KINDS: TestFileKind[] = ["png", "jpg", "pdf", "csv", "txt", "json", "bin"];
+export const KINDS: TestFileKind[] = ["png", "jpg", "pdf", "csv", "xlsx", "txt", "json", "bin"];
 
 export const MIME: Record<TestFileKind, string> = {
   png: "image/png",
   jpg: "image/jpeg",
   pdf: "application/pdf",
   csv: "text/csv",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   txt: "text/plain",
   json: "application/json",
   bin: "application/octet-stream",
@@ -185,6 +187,13 @@ export function makeTestFile(spec: TestFileSpec): { buffer: Buffer; mime: string
       const title = `Berkas uji QA ${spec.name} ${new Date().toISOString().slice(0, 10)}`;
       const base = makePdf(title, 0);
       return { buffer: target > base.length ? makePdf(title, target - base.length) : base, mime };
+    }
+    case "xlsx": {
+      const base = makeXlsx({ text: spec.text });
+      return {
+        buffer: target > base.length ? makeXlsx({ text: spec.text, padBytes: target - base.length }) : base,
+        mime,
+      };
     }
     case "bin":
       return { buffer: randomBytes(target || 4096), mime };

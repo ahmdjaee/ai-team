@@ -1,14 +1,16 @@
 /**
- * Logika murni sidebar Opsi D: batas lebar resize, pengelompokan prioritas tugas, saringan
+ * Logika murni sidebar: isi rel ikon, tujuan pil project, batas lebar resize, pengelompokan prioritas tugas, saringan
  * status/bot/project, hitungan notifikasi lintas-project, dan pencarian Command Palette.
  * Dites deterministik tanpa DOM di `scripts/check-sidebar.ts`.
  */
-import { ROLE_SHORT, type ProjectInfo, type RoleId, type TaskListItem, type TaskStatus } from "../api.ts";
+import { ROLE_SHORT, type ProjectInfo, type RoleId, type Slots, type TaskListItem, type TaskStatus } from "../api.ts";
+import { ENGINE_SHORT } from "./engines.ts";
+import { keepFilters, projectPath } from "./paths.ts";
 
 export const SIDEBAR_DEFAULT_WIDTH = 292;
 export const SIDEBAR_MIN_WIDTH = 260;
 export const SIDEBAR_MAX_WIDTH = 440;
-export const SIDEBAR_COLLAPSED_WIDTH = 52;
+export const SIDEBAR_COLLAPSED_WIDTH = 50;
 
 /** Tab status ringkas di bawah Select Project. */
 export type SidebarStatusTab = "all" | "attention" | "active";
@@ -109,7 +111,8 @@ export function groupSidebarTasks(tasks: TaskListItem[]): SidebarTaskGroups {
 /** Ringkasan singkat alasan perhatian atau status berjalan pada baris meta tugas. */
 export function taskStatusSummary(task: TaskListItem): { text: string; tone: "yellow" | "orange" | "red" | "blue" | "muted" } {
   if (task.status === "waiting") {
-    const engine = task.assignments.at(-1)?.engine === "antigravity" ? " · Gemini" : "";
+    const assigned = task.assignments.at(-1)?.engine;
+    const engine = assigned && assigned !== "claude" ? ` · ${ENGINE_SHORT[assigned]}` : "";
     return { text: `butuh Anda${engine}`, tone: "yellow" };
   }
   if (task.status === "needs_review") {
@@ -126,18 +129,24 @@ export function taskStatusSummary(task: TaskListItem): { text: string; tone: "ye
   return { text: "selesai", tone: "muted" };
 }
 
-export type TaskMetaEmphasis = "yellow" | "red" | "muted" | "faint";
+/** Status yang sudah diwakili titik penanda atau tidak perlu perhatian; di daftar tugas hanya menambah ramai. */
+const QUIET_STATUS: ReadonlySet<TaskStatus> = new Set<TaskStatus>(["waiting", "needs_review", "done"]);
+
+/** Teks status di baris daftar tugas. `undefined` = tidak ditulis; usul operan cukup terlihat di dalam tugasnya. */
+export function taskRowStatus(task: TaskListItem): string | undefined {
+  if (QUIET_STATUS.has(task.status) || (task.status === "running" && !task.live)) return undefined;
+  return taskStatusSummary(task).text;
+}
+
+export type TaskMetaEmphasis = "red" | "faint";
 
 /**
  * Penekanan warna teks status pada baris meta sidebar agar daftar panjang tetap tenang:
- * hanya kondisi mendesak (waiting, failed, live) yang diberi warna; sisanya netral.
+ * hanya failed dan live yang diberi warna; sisanya netral.
  */
 export function taskMetaEmphasis(task: TaskListItem): TaskMetaEmphasis {
   if (task.status === "failed") return "red";
   if (task.status === "running" && task.live) return "red";
-  if (task.status === "waiting") return "yellow";
-  if (task.status === "needs_review" && task.suggestedNext) return "muted";
-  if (task.status === "running") return "muted";
   return "faint";
 }
 
@@ -181,6 +190,152 @@ export function resolveHubProject(
     if (fromTask) return fromTask;
   }
   return projects[0];
+}
+
+export function projectLabel(project: ProjectInfo): string {
+  return project.archived ? `${project.name} (arsip)` : project.name;
+}
+
+/** Isi pemilih project. `hint` ikut dicari, jadi project bisa ditemukan lewat folder kerjanya. */
+export function projectOptions(projects: ProjectInfo[]): Array<{ value: string; label: string; hint: string; badge?: string }> {
+  return [
+    { value: "", label: "Semua project", hint: `${projects.length} project` },
+    ...projects.map((project) => ({
+      value: project.id,
+      label: projectLabel(project),
+      hint: project.workspaceDir,
+      badge: String(project.taskCount),
+    })),
+  ];
+}
+
+/** Tombol di rel ikon: hanya hal global, kecuali `new-task` yang pindah ke sini saat panel dilipat. */
+export type RailItem =
+  | "toggle"
+  | "new-project"
+  | "new-task"
+  | "search"
+  | "inbox"
+  | "active"
+  | "memory"
+  | "analytics"
+  | "settings"
+  | "theme";
+
+/** Isi rel dari atas ke bawah. Antar grup di `top` ada garis pemisah; `bottom` menempel di dasar rel. */
+export function railLayout(collapsed: boolean): { top: RailItem[][]; bottom: RailItem[] } {
+  return {
+    top: [
+      ["toggle"],
+      collapsed ? ["new-project", "new-task"] : ["new-project"],
+      ["search", "inbox", "active", "memory"],
+    ],
+    bottom: ["analytics", "settings", "theme"],
+  };
+}
+
+/** Halaman yang dibuka tiap ikon rel; ikon lain menjalankan aksi, bukan pindah halaman. */
+export const RAIL_PATH: Partial<Record<RailItem, string>> = {
+  "new-task": "/tasks/new",
+  inbox: "/inbox",
+  active: "/active",
+  memory: "/memory",
+  analytics: "/analytics",
+  settings: "/settings",
+};
+
+export type RailState = {
+  collapsed: boolean;
+  inboxUnreadCount: number;
+  activeCount: number;
+  slots?: Slots;
+  /** Nama tema yang sedang dipakai, mis. "Ikut sistem". */
+  themeLabel: string;
+  /** Project yang dipilih di panel; kosong saat "Semua project". */
+  projectName?: string;
+  /** Alasan tugas baru belum bisa dibuat, mis. belum ada akun. */
+  newTaskBlocked?: string;
+};
+
+/** Teks tooltip Tugas baru, di panel maupun di rel. Kalau tombolnya terkunci, yang tampil alasannya. */
+export function newTaskTooltip(projectName?: string, blocked?: string): string {
+  return blocked ?? (projectName ? `Tugas baru di ${projectName}` : "Tugas baru");
+}
+
+export function railTooltip(item: RailItem, state: RailState): string {
+  switch (item) {
+    case "toggle":
+      return state.collapsed ? "Buka sidebar · Ctrl+B" : "Lipat sidebar · Ctrl+B";
+    case "new-project":
+      return "Project baru";
+    case "new-task":
+      return newTaskTooltip(state.projectName, state.newTaskBlocked);
+    case "search":
+      return "Cari tugas dan perintah · Ctrl+P";
+    case "inbox":
+      return state.inboxUnreadCount > 0 ? `Kotak Masuk · ${state.inboxUnreadCount} belum dibaca` : "Kotak Masuk";
+    case "active":
+      return [
+        "Sedang berjalan",
+        state.activeCount > 0 ? `${state.activeCount} bot aktif` : "tidak ada bot aktif",
+        ...(state.slots ? [`${state.slots.inUse} dari ${state.slots.max} slot`] : []),
+        ...(state.slots?.workspaceBusy ? ["workspace terkunci"] : []),
+      ].join(" · ");
+    case "memory":
+      return "Memori global · dibaca semua bot";
+    case "analytics":
+      return "Analitik dan biaya";
+    case "settings":
+      return "Pengaturan";
+    case "theme":
+      return `Tema · ${state.themeLabel.toLowerCase()}`;
+  }
+}
+
+/** Nama aksesibel ikon rel. Sengaja terpisah dari tooltip supaya nama lama tetap dikenali pembaca layar dan uji. */
+export function railLabel(item: RailItem, state: RailState): string {
+  switch (item) {
+    case "toggle":
+      return state.collapsed ? "Buka sidebar (Ctrl+B)" : "Lipat sidebar";
+    case "new-project":
+      return "Buat project baru";
+    case "new-task":
+      return "Tugas baru";
+    case "search":
+      return "Buka pencarian cepat";
+    case "inbox":
+      return state.inboxUnreadCount > 0 ? `Kotak Masuk (${state.inboxUnreadCount} belum dibaca)` : "Kotak Masuk";
+    case "active":
+      return state.activeCount > 0 ? `Sedang Berjalan (${state.activeCount} aktif)` : "Sedang Berjalan";
+    case "memory":
+      return "Memori Global";
+    case "analytics":
+      return "Analitik dan Biaya";
+    case "settings":
+      return "Pengaturan";
+    case "theme":
+      return `Tema: ${state.themeLabel}`;
+  }
+}
+
+/**
+ * Tujuan pil Hub dan Memori project di dasar panel. Pil menyala hanya kalau halaman yang terbuka memang tujuannya,
+ * jadi saat melihat project lain keduanya padam. `target` berasal dari `resolveHubProject`.
+ */
+export function projectPills(
+  target: ProjectInfo | undefined,
+  pathname: string,
+  search: URLSearchParams | string,
+): { hub: { to: string; active: boolean }; memory: { to: string; active: boolean } } | undefined {
+  if (!target) return undefined;
+  const query = new URLSearchParams(keepFilters(search));
+  query.set("tab", "memory");
+  const open = pathname === projectPath(target.id);
+  const onMemory = new URLSearchParams(search).get("tab") === "memory";
+  return {
+    hub: { to: projectPath(target.id, search), active: open && !onMemory },
+    memory: { to: `${projectPath(target.id)}?${query.toString()}`, active: open && onMemory },
+  };
 }
 
 /** Saring tugas & project untuk Command Palette berdasarkan kata kunci. */
@@ -282,4 +437,14 @@ export function isTaskUnread(task: TaskListItem, seen: TaskSeenState, selectedId
   if (!Number.isFinite(updatedMs)) return false;
   const seenMs = Math.max(seen.baseline, seen.byId[task.id] ?? 0);
   return updatedMs > seenMs;
+}
+
+export type TaskRowMarker = { kind: "attention" | "failed" | "unread" | "running"; label: string };
+
+/** Satu titik di kanan judul baris tugas. Yang paling mendesak menang: butuh Anda → belum dibuka → sedang berjalan. */
+export function taskRowMarker(task: TaskListItem, unread: boolean): TaskRowMarker | undefined {
+  if (task.status === "waiting") return { kind: "attention", label: "Butuh Anda" };
+  if (unread) return { kind: task.status === "failed" ? "failed" : "unread", label: "Belum dibuka" };
+  if (task.status === "running") return { kind: "running", label: "Sedang berjalan" };
+  return undefined;
 }

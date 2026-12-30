@@ -82,8 +82,21 @@ export const CONFIG = {
    * dan setelan CLI milik app — terpisah dari `claude`/`agy` yang dipakai pemilik di terminal.
    */
   accountsDir: join(dataDir, "accounts"),
+  /** Profil sesi login browser (cookies & localStorage) per project — terlindung dari Read/Bash agen. */
+  browserSessionsDir: join(dataDir, "browser-sessions"),
+  /** Konfigurasi koneksi DB read-only per project (berisi kredensial DSN, chmod 0600) — terlindung dari agen. */
+  dbConfigsDir: join(dataDir, "db-configs"),
+  /** Konfigurasi issue tracker (GitHub/Promag token, chmod 0600) per project — terlindung dari agen. */
+  trackerConfigsDir: join(dataDir, "tracker-configs"),
+  /** Git worktree terisolasi per tugas untuk paralelisme Engineer/DevOps dalam project yang sama. */
+  worktreesDir: join(dataDir, "worktrees"),
   /** `CLAUDE_CONFIG_DIR` untuk semua proses Claude milik app. */
   claudeDir: join(dataDir, "accounts", "claude"),
+  /** OpenCode CLI: folder akun app (data, config, state, cache lewat `XDG_*`) dan programnya. */
+  opencode: {
+    dir: resolve(str("OPENCODE_DIR", join(dataDir, "accounts", "opencode"))),
+    bin: str("OPENCODE_BIN", "opencode"),
+  },
   antigravity: {
     /** Perintah Antigravity CLI (`agy`). */
     bin: str("AGY_BIN", "agy"),

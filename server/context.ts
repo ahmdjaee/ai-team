@@ -9,7 +9,7 @@ import {
   workspaceForProject,
   type Project,
 } from "./projects.ts";
-import { ROLES } from "./roles.ts";
+import { roleOrFallback } from "./roles.ts";
 import type { RoleId } from "./types.ts";
 import {
   getTask,
@@ -26,7 +26,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { threads } from "./store.ts";
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
+export const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: "antre",
   running: "dikerjakan",
   waiting: "butuh pemilik produk",
@@ -38,9 +38,11 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
 
 /** Maksimal tugas sebelah yang diringkas ke konteks; sisanya diambil lewat tool `project_tasks`. */
 const SIBLING_MAX = 12;
+const SIBLING_COMPACT_MAX = 5;
 /** Catatan kotak masuk yang ikut konteks; sisanya menunggu dirapikan kurator. */
 const INBOX_MAX = 30;
-const SIBLING_CHARS = 160;
+const SIBLING_CHARS = 140;
+const MEMORY_COMPACT_CHARS = 3_000;
 
 export function projectOfTask(taskId: string): Project | undefined {
   const task = getTask(taskId);
@@ -48,7 +50,11 @@ export function projectOfTask(taskId: string): Project | undefined {
 }
 
 export function workspaceForTask(taskId: string): string {
-  return workspaceForProject(getTask(taskId)?.projectId);
+  const task = getTask(taskId);
+  if (task?.worktree && !task.worktree.removedAt && existsSync(task.worktree.path)) {
+    return task.worktree.path;
+  }
+  return workspaceForProject(task?.projectId);
 }
 
 /** Ringkasan serah terima terakhir yang pernah ditulis bot di tugas itu. */
@@ -80,7 +86,7 @@ export function siblings(task: Task): Sibling[] {
     .filter((other) => other.id !== task.id && other.status !== "cancelled")
     .map((other) => ({
       id: other.id,
-      role: ROLES[other.role].title,
+      role: roleOrFallback(other.role).title,
       status: other.status,
       title: other.title,
       summary: lastSummary(other),
@@ -93,9 +99,10 @@ export function siblings(task: Task): Sibling[] {
  * Isinya khusus project tugas ini: konteks tulisan pemilik produk, memori yang
  * ditulis bot di project ini, memori global, dan ringkasan tugas sebelah.
  */
-export function contextBlock(taskId: string): string {
+export function contextBlock(taskId: string, options: { compact?: boolean } = {}): string {
   const task = getTask(taskId);
   if (!task) return "";
+  const compact = options.compact === true;
   const project = getProject(task.projectId);
   const parts: string[] = [];
 
@@ -105,10 +112,17 @@ export function contextBlock(taskId: string): string {
     if (context) parts.push(context);
 
     const memory = readProjectMemory(project.id).trim();
-    if (memory) parts.push(`## Memori project (ditulis tim)\n${stripHeading(memory)}`);
+    if (memory) {
+      const body = stripHeading(memory);
+      const shown =
+        compact && body.length > MEMORY_COMPACT_CHARS
+          ? `${body.slice(0, MEMORY_COMPACT_CHARS)}\n…(diringkas — buka memory.md project dengan Read bila perlu lengkapnya)`
+          : body;
+      parts.push(`## Memori project (ditulis tim)\n${shown}`);
+    }
 
     // Catatan `remember` yang belum sempat dikurasi tetap terbaca, supaya tidak hilang di antara dua kurasi.
-    const inbox = readInbox(project.id).slice(-INBOX_MAX);
+    const inbox = readInbox(project.id).slice(-(compact ? 10 : INBOX_MAX));
     if (inbox.length > 0) {
       parts.push(
         ["## Catatan tim terbaru (belum dirapikan kurator)", ...inbox.map((item) => `- [${item.at.slice(0, 10)}] (${item.taskId}) ${item.note}`)].join("\n"),
@@ -118,7 +132,7 @@ export function contextBlock(taskId: string): string {
     const state = readState(project.id).trim();
     if (state) parts.push(`## Status project (ditulis kurator)\n${stripHeading(state)}`);
 
-    const register = registerDigest(project.id);
+    const register = registerDigest(project.id, { compact });
     if (register) {
       parts.push(
         [
@@ -134,7 +148,7 @@ export function contextBlock(taskId: string): string {
   const global = readMemory().trim();
   if (global) parts.push(`## Memori global\n${stripHeading(global)}`);
 
-  const list = siblings(task).slice(0, SIBLING_MAX);
+  const list = siblings(task).slice(0, compact ? SIBLING_COMPACT_MAX : SIBLING_MAX);
   if (list.length > 0) {
     const lines = list.map((item) => {
       const tail = item.summary ? ` — ${oneLine(item.summary)}` : "";
@@ -193,7 +207,7 @@ export function siblingDetail(taskId: string, otherId: string): ToolAnswer {
 
   const parts = [
     `# ${other.id} — ${other.title}`,
-    `bot: ${ROLES[other.role].title} · status: ${STATUS_LABEL[other.status]}${other.targetUrl ? ` · target: ${other.targetUrl}` : ""}`,
+    `bot: ${roleOrFallback(other.role).title} · status: ${STATUS_LABEL[other.status]}${other.targetUrl ? ` · target: ${other.targetUrl}` : ""}`,
     "",
     "## Instruksi asli",
     other.description || "(kosong)",
@@ -202,7 +216,7 @@ export function siblingDetail(taskId: string, otherId: string): ToolAnswer {
   if (summaries.length > 0) {
     parts.push("", "## Ringkasan serah terima");
     for (const assignment of summaries) {
-      parts.push(`### ${ROLES[assignment.role].title}`, assignment.summary!.trim());
+      parts.push(`### ${roleOrFallback(assignment.role).title}`, assignment.summary!.trim());
     }
   }
   const report = reportPath(other.id);
@@ -317,14 +331,14 @@ export function recordRetestFor(
 }
 
 /** Potongan transcript yang dikirim ke panel Tanya: cukup untuk paham, tidak sampai membengkak. */
-const ASK_EVENTS = 40;
-const ASK_CHARS = 40_000;
+const ASK_EVENTS = 25;
+const ASK_CHARS = 20_000;
 
 function renderThread(taskId: string): string {
   const events = threads.read(taskId).slice(-ASK_EVENTS);
   const lines: string[] = [];
   for (const event of events) {
-    const who = event.role ? ROLES[event.role].title : "bot";
+    const who = event.role ? roleOrFallback(event.role).title : "bot";
     if (event.type === "user") {
       const files = event.attachments?.length ? ` (lampiran: ${event.attachments.join(", ")})` : "";
       lines.push(`[${event.from === "system" ? "sistem" : "pemilik produk"}] ${oneLine(event.text, 600)}${files}`);
@@ -356,7 +370,7 @@ export function askContext(taskId: string, history: Array<{ role: "user" | "assi
     "- Percakapan ini tidak terlihat oleh bot mana pun dan tidak tersimpan di riwayat tugas.",
     "",
     `# Tugas ${task.id} — ${task.title}`,
-    `bot: ${ROLES[task.role].title} · status: ${STATUS_LABEL[task.status]}${task.targetUrl ? ` · target: ${task.targetUrl}` : ""}`,
+    `bot: ${roleOrFallback(task.role).title} · status: ${STATUS_LABEL[task.status]}${task.targetUrl ? ` · target: ${task.targetUrl}` : ""}`,
     "",
     "## Instruksi asli",
     task.description || "(kosong)",
@@ -365,7 +379,7 @@ export function askContext(taskId: string, history: Array<{ role: "user" | "assi
   const summaries = task.assignments.filter((assignment) => assignment.summary?.trim());
   if (summaries.length > 0) {
     parts.push("", "## Ringkasan serah terima");
-    for (const assignment of summaries) parts.push(`### ${ROLES[assignment.role].title}`, assignment.summary!.trim());
+    for (const assignment of summaries) parts.push(`### ${roleOrFallback(assignment.role).title}`, assignment.summary!.trim());
   }
 
   const thread = renderThread(taskId);
@@ -381,7 +395,7 @@ export function askContext(taskId: string, history: Array<{ role: "user" | "assi
     "(Catatan pribadi pemilik produk di notes.md sengaja tidak boleh Anda baca.)",
   );
 
-  const projectContext = contextBlock(taskId);
+  const projectContext = contextBlock(taskId, { compact: true });
   if (projectContext) parts.push(projectContext.trim());
 
   if (history.length > 0) {

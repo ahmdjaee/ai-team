@@ -550,6 +550,69 @@ const workspace = CONFIG.workspaceDir;
   });
   check("C14b path `~/.gemini` diperluas lalu ditolak", tilde.decision === "deny", tilde);
 
+  // Pengecualian baca sempit untuk runtime `agy` sendiri: skema MCP milik AI Team & output langkah yang terpotong.
+  const agyCli = join(CONFIG.antigravity.dir, "antigravity-cli");
+  mkdirSync(join(agyCli, "mcp", "browser"), { recursive: true });
+  mkdirSync(join(agyCli, "mcp", "figma"), { recursive: true });
+  mkdirSync(join(agyCli, "brain", "conv-1", ".system_generated", "steps", "27"), { recursive: true });
+  mkdirSync(join(agyCli, "brain", "conv-1", ".system_generated", "logs"), { recursive: true });
+  mkdirSync(join(agyCli, "brain", "conv-2", ".system_generated", "steps", "27"), { recursive: true });
+  writeFileSync(join(agyCli, "mcp", "browser", "instructions.md"), "# browser");
+  writeFileSync(join(agyCli, "mcp", "browser", "click.json"), "{}");
+  writeFileSync(join(agyCli, "mcp", "figma", "x.json"), "{}");
+  writeFileSync(join(agyCli, "brain", "conv-1", ".system_generated", "steps", "27", "output.txt"), "panjang");
+  writeFileSync(join(agyCli, "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl"), "{}");
+  writeFileSync(join(agyCli, "brain", "conv-2", ".system_generated", "steps", "27", "output.txt"), "milik lain");
+  symlinkSync(join(CONFIG.antigravity.dir, "config", "x.json"), join(agyCli, "mcp", "browser", "symlink.json"));
+
+  const agyRead = (path: string, conversationId = "conv-1") =>
+    decideTool({
+      role: "qa",
+      mode: "auto",
+      name: "read_file",
+      args: { Path: path },
+      workspaceDir: workspace,
+      taskDir: join(CONFIG.tasksDir, "T-x"),
+      conversationId,
+      commandVerdict: () => ({ decision: "pass", message: "" }),
+    }).decision;
+  const agyWrite = (path: string, conversationId = "conv-1") =>
+    decideTool({
+      role: "qa",
+      mode: "auto",
+      name: "write_file",
+      args: { Path: path, Content: "x" },
+      workspaceDir: workspace,
+      taskDir: join(CONFIG.tasksDir, "T-x"),
+      conversationId,
+      commandVerdict: () => ({ decision: "pass", message: "" }),
+    }).decision;
+
+  check(
+    "C14d agy boleh membaca instructions.md & skema JSON MCP browser milik AI Team",
+    agyRead(join(agyCli, "mcp", "browser", "instructions.md")) === "allow" &&
+      agyRead(join(agyCli, "mcp", "browser", "click.json")) === "allow",
+  );
+  check("C14e skema MCP asing di dalam antigravity-cli/mcp tetap ditolak", agyRead(join(agyCli, "mcp", "figma", "x.json")) === "deny");
+  check(
+    "C14f agy boleh membaca output langkah yang dipotong (.system_generated/steps) milik sesinya sendiri",
+    agyRead(join(agyCli, "brain", "conv-1", ".system_generated", "steps", "27", "output.txt"), "conv-1") === "allow",
+  );
+  check(
+    "C14g output langkah milik percakapan lain dan transcript.jsonl tetap ditolak",
+    agyRead(join(agyCli, "brain", "conv-2", ".system_generated", "steps", "27", "output.txt"), "conv-1") === "deny" &&
+      agyRead(join(agyCli, "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl"), "conv-1") === "deny",
+  );
+  check(
+    "C14h menulis ke folder mcp atau .system_generated tetap ditolak",
+    agyWrite(join(agyCli, "mcp", "browser", "instructions.md")) === "deny" &&
+      agyWrite(join(agyCli, "brain", "conv-1", ".system_generated", "steps", "27", "output.txt")) === "deny",
+  );
+  check(
+    "C14i symlink di dalam mcp/browser menuju config/ tetap ditolak",
+    agyRead(join(agyCli, "mcp", "browser", "symlink.json")) === "deny",
+  );
+
   const shell = (command: string, mode: AutonomyMode = "ask") =>
     decideTool({
       role: "engineer",

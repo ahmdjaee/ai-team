@@ -16,7 +16,7 @@ import {
 } from "../lib/finding-board.ts";
 import { formatRelativeAge } from "../lib/sidebar.ts";
 import { taskPath } from "../lib/paths.ts";
-import { FindingPanel, FindingTask, WorkTarget } from "./FindingActions.tsx";
+import { ExportFindingPanel, FindingPanel, FindingTask, WorkTarget } from "./FindingActions.tsx";
 import { Select } from "./Select.tsx";
 import { ArrowUpRightIcon, FolderIcon, SearchIcon } from "./SidebarIcons.tsx";
 
@@ -108,6 +108,7 @@ type Actions = {
   detail: (item: Finding, proposed?: FindingStatus) => void;
   work: (items: Finding[], choose?: boolean) => void;
   create: (items: Finding[]) => void;
+  exportItem: (item: Finding) => void;
 };
 
 function FindingCard({
@@ -137,6 +138,7 @@ function FindingCard({
       : []),
     { value: "detail", label: "Salin detail temuan", run: () => actions.copy(details(item)) },
     ...(canAct ? [{ value: "work", label: "Pilih tugas tujuan…", run: () => actions.work([item], true) }] : []),
+    { value: "export", label: "Kirim ke Issue Tracker…", run: () => actions.exportItem(item) },
     { value: "status", label: "Detail dan status", run: () => actions.detail(item) },
   ];
 
@@ -201,7 +203,7 @@ function FindingCard({
           <Select
             variant="chip"
             trigger={<span aria-hidden="true">•••</span>}
-            className="h-5 w-5 justify-center rounded-md px-0 text-[11px] text-faint/60 transition-colors hover:bg-hover hover:text-ink group-hover:text-muted group-focus-within:text-muted [&>svg]:hidden"
+            className="h-5 w-5 justify-center rounded-md px-0 text-[11px] text-faint transition-colors hover:bg-hover hover:text-ink group-hover:text-muted group-focus-within:text-muted [&>svg]:hidden"
             listWidth={224}
             value=""
             ariaLabel={"Aksi " + item.id}
@@ -211,7 +213,7 @@ function FindingCard({
         </div>
       </div>
 
-      {/* Middle: breathable title */}
+      {/* Middle: breathable title + optional external issue badges */}
       <button
         type="button"
         onClick={() => actions.detail(item)}
@@ -221,6 +223,31 @@ function FindingCard({
           {item.title}
         </span>
       </button>
+      {item.externalRefs && item.externalRefs.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {item.externalRefs.map((ref) =>
+            ref.url ? (
+              <a
+                key={`${ref.tracker}-${ref.id}`}
+                href={ref.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-0.5 rounded bg-hover px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent-ink hover:underline"
+              >
+                {ref.tracker === "github" ? "GH" : "PM"} {ref.id} ↗
+              </a>
+            ) : (
+              <span
+                key={`${ref.tracker}-${ref.id}`}
+                className="inline-flex items-center rounded bg-hover px-1.5 py-0.5 font-mono text-[10px] text-muted"
+              >
+                {ref.tracker === "github" ? "GH" : "PM"} {ref.id}
+              </span>
+            ),
+          )}
+        </div>
+      )}
 
       {/* Bottom row: fixed 24px height — metadata swaps cleanly to 2 primary actions on hover (0px shift) */}
       <div className="relative h-6">
@@ -270,7 +297,10 @@ function FindingCard({
   );
 }
 
-type Panel = { kind: "detail"; item: Finding; proposed?: FindingStatus } | { kind: "work" | "create"; items: Finding[] };
+type Panel =
+  | { kind: "detail"; item: Finding; proposed?: FindingStatus }
+  | { kind: "work" | "create"; items: Finding[] }
+  | { kind: "export"; item: Finding };
 
 export function FindingBoard({
   findings,
@@ -278,6 +308,7 @@ export function FindingBoard({
   areas,
   search,
   defaultTaskId,
+  onChanged,
   renderDetail,
 }: {
   findings: Finding[];
@@ -285,6 +316,7 @@ export function FindingBoard({
   areas: string[];
   search: URLSearchParams;
   defaultTaskId?: string;
+  onChanged?: () => void;
   renderDetail: (item: Finding, status: FindingStatus | undefined, close: () => void) => ReactNode;
 }) {
   const navigate = useNavigate();
@@ -331,7 +363,10 @@ export function FindingBoard({
     const valid = (f: Finding) => current.get(f.id)?.status === f.status;
     setSelection((prev) => (prev.every(valid) ? prev : prev.filter(valid)));
     if (panel) setNotice("");
-    if (panel && !(panel.kind === "detail" ? valid(panel.item) : panel.items.every(valid))) {
+    if (
+      panel &&
+      !(panel.kind === "detail" || panel.kind === "export" ? valid(panel.item) : panel.items.every(valid))
+    ) {
       close();
       setNotice("Status temuan berubah. Periksa kembali papan.");
     }
@@ -367,6 +402,7 @@ export function FindingBoard({
     },
     detail: (item, proposed) => setPanel({ kind: "detail", item, proposed }),
     create: (items) => setPanel({ kind: "create", items }),
+    exportItem: (item) => setPanel({ kind: "export", item }),
     work: (items, choose) => {
       if (!tasksLoaded) {
         setNotice("Daftar tugas masih dimuat. Coba lagi sebentar.");
@@ -513,7 +549,7 @@ export function FindingBoard({
 
               <div className="space-y-2">
                 {!items.length && (
-                  <p className="py-12 text-center text-xs text-faint/75">Belum ada temuan</p>
+                  <p className="py-12 text-center text-xs text-faint">Belum ada temuan</p>
                 )}
                 {items.map((item) => (
                   <FindingCard
@@ -620,6 +656,17 @@ export function FindingBoard({
       )}
       {panel?.kind === "work" && <WorkTarget tasks={tasks} close={close} onPick={(id) => void append(panel.items, id)} />}
       {panel?.kind === "create" && <FindingTask items={panel.items} projectId={projectId} search={search} close={close} />}
+      {panel?.kind === "export" && (
+        <ExportFindingPanel
+          finding={findings.find((f) => f.id === panel.item.id) ?? panel.item}
+          projectId={projectId}
+          close={close}
+          onExported={(updated) => {
+            onChanged?.();
+            setNotice(`${updated.id} dikirim ke tracker eksternal`);
+          }}
+        />
+      )}
     </>
   );
 }

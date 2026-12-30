@@ -3,6 +3,7 @@ import { accountViews, checkAccount, effectiveAccount, engineUsable } from "../a
 import { scheduler } from "../agent/scheduler.ts";
 import { PROVIDER_IDS, type EngineId } from "../types.ts";
 import { AcpTaskRunner } from "./antigravity/runner.ts";
+import { OPENCODE_DIALECT } from "./opencode/dialect.ts";
 
 export { engineUsable } from "../accounts/index.ts";
 
@@ -15,9 +16,14 @@ export function registerEngines(): void {
     "antigravity",
     ({ taskId, role, hooks, sessionId, mode, model }) => new AcpTaskRunner(taskId, role, hooks, sessionId, mode, model),
   );
+  scheduler.registerEngine(
+    "opencode",
+    ({ taskId, role, hooks, sessionId, mode, model }) =>
+      new AcpTaskRunner(taskId, role, hooks, sessionId, mode, model, undefined, undefined, OPENCODE_DIALECT),
+  );
 }
 
-export const ENGINE_LABEL: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini (Antigravity)" };
+export const ENGINE_LABEL: Record<EngineId, string> = { claude: "Claude", antigravity: "Gemini (Antigravity)", opencode: "OpenCode" };
 
 export const enginesRouter = Router();
 

@@ -1,10 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type AccountView, type AgentUsage, type ClaudeSource, type ProviderId, type TaskListItem } from "../api.ts";
 import { putAccount, useAccounts } from "../accounts.ts";
+import { opencodeLoginActive } from "../lib/opencode-account.ts";
+import { LEAD, LINE_LIST, ROW_ACTIONS, TAG, TEXT_BUTTON } from "../lib/settings-ui.ts";
 import { AccountUsage } from "./AccountUsage.tsx";
 import { Button } from "./Button.tsx";
 import { GatewayDialog } from "./GatewayDialog.tsx";
 import { LoginDialog } from "./LoginDialog.tsx";
+import { OpencodeDialog } from "./OpencodeDialog.tsx";
 
 const STATE_BADGE: Record<AccountView["state"], { text: string; className: string }> = {
   ok: { text: "Terhubung", className: "bg-tag-green text-tag-green-ink" },
@@ -17,6 +20,7 @@ const STATE_BADGE: Record<AccountView["state"], { text: string; className: strin
 const ABOUT: Record<ProviderId, string> = {
   claude: "Login langganan Claude (Pro/Max). Dipakai bot, panel Tanya, dan kurator memori yang memakai Claude.",
   gemini: "Login Google lewat Antigravity CLI. Dipakai bot, panel Tanya, dan kurator memori yang memakai Gemini.",
+  opencode: "Satu CLI untuk banyak penyedia model, misalnya OpenCode Go dan OpenAI. Dipakai bot yang mesinnya OpenCode.",
 };
 
 const GATEWAY_ABOUT =
@@ -28,8 +32,9 @@ const GATEWAY_BADGE: Record<NonNullable<AccountView["gateway"]>["state"], { text
   expired: { text: "Token ditolak", className: "bg-tag-yellow text-tag-yellow-ink" },
 };
 
-const ACTIVE_BADGE = "rounded px-1.5 py-0.5 text-[11px] bg-accent-soft text-accent-ink";
-const SECONDARY_BUTTON = "rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:border-line-strong disabled:opacity-40";
+const ACTIVE_BADGE = `${TAG} bg-tag-blue text-tag-blue-ink`;
+const ACCOUNT_NAME = "text-sm font-semibold leading-[22px] text-ink";
+const DETAIL = "mt-1 text-xs leading-5 text-muted";
 
 /** Tugas Claude yang prosesnya mungkin masih hidup: mereka tetap memakai akun lama sampai prosesnya dimulai ulang. */
 function liveClaudeTasks(tasks: TaskListItem[]): number {
@@ -84,8 +89,9 @@ function keepOnly<T>(state: PerProvider<T>, providers: ProviderId[]): PerProvide
   return Object.fromEntries(Object.entries(state).filter(([provider]) => providers.includes(provider as ProviderId))) as PerProvider<T>;
 }
 
-function AccountCard({
+function AccountRow({
   account,
+  primary,
   tasks,
   onLogin,
   usage,
@@ -94,6 +100,8 @@ function AccountCard({
   onChecked,
 }: {
   account: AccountView;
+  /** Tombol loginnya jadi aksi utama layar (hanya satu akun yang begitu). */
+  primary: boolean;
   tasks: TaskListItem[];
   onLogin: () => void;
   usage?: AgentUsage;
@@ -106,7 +114,8 @@ function AccountCard({
   // Hanya relevan kalau ada gateway: dua akun Claude, satu yang dipakai bot.
   const twoClaude = account.provider === "claude" && account.gateway !== undefined;
   const inUse = twoClaude && account.claudeSource !== "gateway";
-  const badge = loginActive(account) ? { text: "Menunggu login…", className: "bg-tag-blue text-tag-blue-ink" } : STATE_BADGE[account.state];
+  const waiting = loginActive(account) || opencodeLoginActive(account.opencodeLogin);
+  const badge = waiting ? { text: "Menunggu login…", className: "bg-tag-blue text-tag-blue-ink" } : STATE_BADGE[account.state];
   const has = account.state === "ok" || account.state === "error" || account.state === "expired";
 
   const run = async (kind: "check" | "logout") => {
@@ -139,36 +148,36 @@ function AccountCard({
   };
 
   return (
-    <div className="px-3 py-3">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+    <div className="py-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-ink">{twoClaude ? `${account.label} · claude.ai` : account.label}</span>
-            <span className={`rounded px-1.5 py-0.5 text-[11px] ${badge.className}`}>{badge.text}</span>
+            <span className={ACCOUNT_NAME}>{twoClaude ? `${account.label} · claude.ai` : account.label}</span>
+            <span className={`${TAG} ${badge.className}`}>{badge.text}</span>
             {inUse && <span className={ACTIVE_BADGE}>Dipakai bot</span>}
-            {account.email && <span className="truncate text-xs text-muted">{account.email}</span>}
-            {account.plan && <span className="text-xs text-faint">· {account.plan}</span>}
           </div>
-          <p className="mt-1 text-xs text-faint">
+          <p className={DETAIL}>
             {account.state === "none" || account.state === "unavailable"
               ? ABOUT[account.provider]
               : [
-                  account.checkedAt ? `Diperiksa ${ago(account.checkedAt)}` : undefined,
+                  account.email,
+                  account.plan,
                   account.models.length ? `${account.models.length} model` : undefined,
+                  account.checkedAt ? `diperiksa ${ago(account.checkedAt)}` : undefined,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
           </p>
-          {account.reason && account.state !== "ok" && <p className="mt-1 text-xs text-tag-yellow-ink">{account.reason}</p>}
-          {account.reason && account.state === "ok" && <p className="mt-1 text-xs text-faint">{account.reason}</p>}
+          {account.reason && account.state !== "ok" && <p className="mt-1 text-xs leading-5 text-tag-yellow-ink">{account.reason}</p>}
+          {account.reason && account.state === "ok" && <p className={DETAIL}>{account.reason}</p>}
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
-          {loginActive(account) ? (
-            <Button size="sm" onClick={onLogin}>
+        <div className={ROW_ACTIONS}>
+          {waiting ? (
+            <Button size="sm" variant={primary ? "primary" : "secondary"} onClick={onLogin}>
               Lanjutkan login
             </Button>
           ) : account.state === "none" ? (
-            <Button size="sm" onClick={onLogin}>
+            <Button size="sm" variant={primary ? "primary" : "secondary"} onClick={onLogin}>
               Tambah akun
             </Button>
           ) : account.state === "unavailable" ? null : (
@@ -181,20 +190,25 @@ function AccountCard({
                     setBusy(undefined);
                   }}
                   disabled={busy !== undefined}
-                  className={SECONDARY_BUTTON}
+                  className={TEXT_BUTTON}
                 >
                   Pakai untuk bot
                 </button>
               )}
               {account.state !== "ok" && (
-                <Button size="sm" onClick={onLogin}>
+                <Button size="sm" variant={primary ? "primary" : "secondary"} onClick={onLogin}>
                   Login ulang
                 </Button>
+              )}
+              {account.provider === "opencode" && account.state === "ok" && (
+                <button onClick={onLogin} disabled={busy !== undefined} className={TEXT_BUTTON}>
+                  Hubungkan penyedia
+                </button>
               )}
               <button
                 onClick={() => void run("check")}
                 disabled={busy !== undefined}
-                className="rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:border-line-strong disabled:opacity-40"
+                className={TEXT_BUTTON}
               >
                 {busy === "check" ? "Memeriksa…" : "Periksa"}
               </button>
@@ -202,7 +216,7 @@ function AccountCard({
                 <button
                   onClick={() => void run("logout")}
                   disabled={busy !== undefined}
-                  className="rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:border-line-strong disabled:opacity-40"
+                  className={TEXT_BUTTON}
                 >
                   {busy === "logout" ? "Keluar…" : "Keluar"}
                 </button>
@@ -218,8 +232,8 @@ function AccountCard({
   );
 }
 
-/** Kartu gateway Claude (base URL + token), di bawah kartu login claude.ai. */
-function GatewayCard({ account, tasks, onEdit }: { account: AccountView; tasks: TaskListItem[]; onEdit: () => void }) {
+/** Baris gateway Claude (base URL + token), di bawah baris login claude.ai. */
+function GatewayRow({ account, tasks, onEdit }: { account: AccountView; tasks: TaskListItem[]; onEdit: () => void }) {
   const [busy, setBusy] = useState<"check" | "remove" | "source">();
   const gateway = account.gateway;
   const active = account.claudeSource === "gateway";
@@ -250,41 +264,38 @@ function GatewayCard({ account, tasks, onEdit }: { account: AccountView; tasks: 
 
   const badge = gateway ? GATEWAY_BADGE[gateway.state] : STATE_BADGE.none;
   return (
-    <div className="px-3 py-3">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+    <div className="py-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-ink">{account.label} · Gateway</span>
-            <span className={`rounded px-1.5 py-0.5 text-[11px] ${badge.className}`}>{badge.text}</span>
+            <span className={ACCOUNT_NAME}>{account.label} · Gateway</span>
+            <span className={`${TAG} ${badge.className}`}>{badge.text}</span>
             {active && <span className={ACTIVE_BADGE}>Dipakai bot</span>}
-            {gateway && (
-              <span className="truncate font-mono text-xs text-muted">
-                {gateway.host} · token {gateway.tokenHint}
-              </span>
-            )}
           </div>
-          <p className="mt-1 text-xs text-faint">
+          <p className={DETAIL}>
             {!gateway
               ? GATEWAY_ABOUT
               : [
-                  gateway.checkedAt ? `Diperiksa ${ago(gateway.checkedAt)}` : undefined,
+                  gateway.host,
+                  `token ${gateway.tokenHint}`,
                   gateway.models.length ? `${gateway.models.length} model` : undefined,
+                  gateway.checkedAt ? `diperiksa ${ago(gateway.checkedAt)}` : undefined,
                   "kuota tidak dilaporkan gateway",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
           </p>
-          {gateway?.reason && <p className="mt-1 text-xs text-tag-yellow-ink">{gateway.reason}</p>}
+          {gateway?.reason && <p className="mt-1 text-xs leading-5 text-tag-yellow-ink">{gateway.reason}</p>}
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className={ROW_ACTIONS}>
           {!gateway ? (
-            <Button size="sm" onClick={onEdit}>
+            <Button size="sm" variant="secondary" onClick={onEdit}>
               Tambah gateway
             </Button>
           ) : (
             <>
               {!active && (
-                <button onClick={() => void run("source")} disabled={busy !== undefined} className={SECONDARY_BUTTON}>
+                <button onClick={() => void run("source")} disabled={busy !== undefined} className={TEXT_BUTTON}>
                   Pakai untuk bot
                 </button>
               )}
@@ -293,14 +304,14 @@ function GatewayCard({ account, tasks, onEdit }: { account: AccountView; tasks: 
                   Perbarui token
                 </Button>
               ) : (
-                <button onClick={onEdit} disabled={busy !== undefined} className={SECONDARY_BUTTON}>
+                <button onClick={onEdit} disabled={busy !== undefined} className={TEXT_BUTTON}>
                   Ubah
                 </button>
               )}
-              <button onClick={() => void run("check")} disabled={busy !== undefined} className={SECONDARY_BUTTON}>
+              <button onClick={() => void run("check")} disabled={busy !== undefined} className={TEXT_BUTTON}>
                 {busy === "check" ? "Memeriksa…" : "Periksa"}
               </button>
-              <button onClick={() => void run("remove")} disabled={busy !== undefined} className={SECONDARY_BUTTON}>
+              <button onClick={() => void run("remove")} disabled={busy !== undefined} className={TEXT_BUTTON}>
                 {busy === "remove" ? "Menghapus…" : "Hapus"}
               </button>
             </>
@@ -324,7 +335,7 @@ export function AccountsSection({ tasks }: { tasks: TaskListItem[] }) {
 
   /**
    * Baca pemakaian satu agen; `force` = baca ulang tanpa cache server. Tiap agen dimuat sendiri, jadi
-   * kartu Claude tidak menunggu agy yang lambat, dan hanya permintaan terakhir yang mengisi kartunya.
+   * baris Claude tidak menunggu agy yang lambat, dan hanya permintaan terakhir yang mengisi barisnya.
    */
   const loadUsage = useCallback(async (provider: ProviderId, force = false) => {
     const id = (latest.current[provider] ?? 0) + 1;
@@ -359,21 +370,25 @@ export function AccountsSection({ tasks }: { tasks: TaskListItem[] }) {
     for (const provider of providers) void loadUsage(provider);
   }, [readableKey, loadUsage]);
 
+  // Satu aksi utama per layar: akun pertama yang masih butuh login.
+  const loginFirst = accounts?.find((account) => loginActive(account) || account.state === "none" || account.state === "expired")?.provider;
+
   return (
     <section>
-      <h3 className="text-xs uppercase tracking-wide text-muted">Akun AI</h3>
-      <p className="mt-1 text-xs text-faint">
-        Login milik app ini, terpisah dari <code>claude</code> dan <code>agy</code> di terminal. Bot hanya bisa memakai mesin
-        yang akunnya ada di sini. Hanya untuk dipakai sendiri di mesin ini — jangan bagikan app dengan login Anda.
+      <p className={LEAD}>
+        Login milik app ini, terpisah dari <code className="font-mono text-xs">claude</code>,{" "}
+        <code className="font-mono text-xs">agy</code>, dan <code className="font-mono text-xs">opencode</code> di terminal. Bot hanya bisa memakai mesin yang akunnya ada di sini. Jangan bagikan
+        app dengan login Anda.
       </p>
-      <div className="mt-3 divide-y divide-line rounded-lg border border-line bg-panel">
+      <div className={`mt-4 ${LINE_LIST}`}>
         {!accounts ? (
-          <p className="px-3 py-3 text-xs text-faint">Memuat akun…</p>
+          <p className="py-4 text-xs text-faint">Memuat akun…</p>
         ) : (
           accounts.map((account) => (
             <Fragment key={account.provider}>
-              <AccountCard
+              <AccountRow
                 account={account}
+                primary={account.provider === loginFirst}
                 tasks={tasks}
                 onLogin={() => setLogin(account.provider)}
                 usage={readable.includes(account.provider) ? usage[account.provider] : undefined}
@@ -381,12 +396,15 @@ export function AccountsSection({ tasks }: { tasks: TaskListItem[] }) {
                 usageFailure={usageFailure[account.provider]}
                 onChecked={() => void loadUsage(account.provider, true)}
               />
-              {account.provider === "claude" && <GatewayCard account={account} tasks={tasks} onEdit={() => setGatewayDialog(true)} />}
+              {account.provider === "claude" && <GatewayRow account={account} tasks={tasks} onEdit={() => setGatewayDialog(true)} />}
             </Fragment>
           ))
         )}
       </div>
-      {login && <LoginDialog provider={login} onClose={() => setLogin(undefined)} />}
+      {login && login !== "opencode" && <LoginDialog provider={login} onClose={() => setLogin(undefined)} />}
+      {login === "opencode" && (
+        <OpencodeDialog account={accounts?.find((account) => account.provider === "opencode")} onClose={() => setLogin(undefined)} />
+      )}
       {gatewayDialog && (
         <GatewayDialog
           gateway={accounts?.find((account) => account.provider === "claude")?.gateway}

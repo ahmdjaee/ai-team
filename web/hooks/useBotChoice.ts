@@ -41,7 +41,7 @@ export function useBotChoice(baseline: BotChoice | undefined, resetKey: string, 
       return;
     }
     if (!settings) return;
-    setEngine(usableEngine(settings.engines[role], engines));
+    setEngine(usableEngine(settings.engines[role] ?? "claude", engines));
     setModel(undefined);
   }, [role, settings, engines, touched, resetKey]);
 
@@ -61,7 +61,9 @@ export function useBotChoice(baseline: BotChoice | undefined, resetKey: string, 
     current && (role !== current.role || engine !== current.engine || (model ?? "") !== (current.model ?? "")),
   );
   const engineReady = engines?.find((item) => item.id === engine)?.available ?? false;
-  const switched = Boolean(settings && !touched && engines && !(current && role === current.role) && engine !== settings.engines[role]);
+  const switched = Boolean(
+    settings && !touched && engines && !(current && role === current.role) && engine !== (settings.engines[role] ?? "claude"),
+  );
 
   return { role, engine, model, setRole, pickEngine, reset, settings, engines, engineReady, switched, handoff };
 }

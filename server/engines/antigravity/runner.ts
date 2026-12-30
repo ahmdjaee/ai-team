@@ -4,23 +4,27 @@ import { control } from "../../browser/control.ts";
 import { isGeminiAuthError as isAgyAuthError } from "ai-agent-auth/gemini";
 import { geminiEnv, markAccountExpired } from "../../accounts/index.ts";
 import { CONFIG } from "../../config.ts";
-import { effortFor } from "../../settings.ts";
+import { projectDbEnabledFor } from "../../db/config.ts";
+import { createDbServer } from "../../db/mcp.ts";
+import { promptOverrideBlock } from "../../prompt-overrides.ts";
+import { effortFor, guardrailsSettings } from "../../settings.ts";
 import { contextBlock, workspaceForTask } from "../../context.ts";
 import { localBaseUrl, registerMcpEndpoint, type McpEndpoint } from "../../mcp-http.ts";
-import { ROLES } from "../../roles.ts";
-import { taskDir } from "../../tasks.ts";
+import { roleOrFallback } from "../../roles.ts";
+import { getTask, taskDir } from "../../tasks.ts";
 import { createTeamServer } from "../../team/mcp.ts";
-import type { AskQuestion, AutonomyMode, RoleId, UiEvent, WorkerStatus } from "../../types.ts";
+import type { AskQuestion, AutonomyMode, EngineId, RoleId, UiEvent, WorkerStatus } from "../../types.ts";
 import { bus } from "../../agent/bus.ts";
 import { commandVerdict } from "../../agent/guard.ts";
 import { type AgentRunner, withAttachments } from "../../agent/runner-api.ts";
 import type { ApprovalDecision, RunnerHooks } from "../../agent/runner.ts";
+import type { AcpDialect } from "../acp-dialect.ts";
 import { applySessionConfig } from "./config-options.ts";
 import { AcpEventMapper } from "./events.ts";
 import { HOOK_PATH, registerHookHandler, type HookAnswer, type HookPayload } from "./hooks.ts";
-import { decideTool } from "./permissions.ts";
+import { decideTool, READONLY_MODE_NOTE } from "./permissions.ts";
 import { spawnAgy, type AgyProcess, type Launcher } from "./process.ts";
-import { toAskQuestions, uiTool } from "./tools.ts";
+import { classifyTool, toAskQuestions, uiTool } from "./tools.ts";
 
 const MODE_LABEL: Record<AutonomyMode, string> = { auto: "Auto", ask: "Minta approval", readonly: "Hanya baca" };
 
@@ -33,13 +37,34 @@ const ENGINE_NOTES = `
 # Catatan mesin (Antigravity)
 Anda berjalan di Antigravity CLI, bukan Claude Code. Padanan nama tool yang disebut di atas:
 - AskUserQuestion → \`ask_question\`. Setelah memanggilnya, akhiri giliran; jawaban owner datang di pesan berikutnya.
-- \`mcp__team__<tool>\` → \`mcp_team_<tool>\`, \`mcp__browser__<tool>\` → \`mcp_browser_<tool>\`.
+- \`mcp__team__<tool>\` → \`mcp_team_<tool>\`, \`mcp__browser__<tool>\` → \`mcp_browser_<tool>\`, \`mcp__db__<tool>\` → \`mcp_db_<tool>\`.
 - Bash → \`run_command\`; Read/Edit/Write → \`read_file\`/\`edit_file\`/\`write_file\`.
 - Grep/Glob → perintah baca lewat \`run_command\`: \`rg\`/\`grep\` untuk isi, \`rg --files -g '<pola>'\` atau \`ls\` untuk nama berkas.
 Aturan AI Team untuk mesin ini:
 - Jangan memakai subagen, swarm, workflow, schedule, atau browser bawaan Antigravity — semuanya ditolak. Kerjakan langsung di sesi ini.
 - Setiap tool dinilai pagar AI Team sebelum berjalan. Kalau ditolak, baca alasannya dan sesuaikan rencana; jangan mencari jalan memutar.
 `;
+
+/** Mesin bawaan runner ini: Antigravity CLI, dengan pagar lewat hook PreToolUse. */
+export const ANTIGRAVITY_DIALECT: AcpDialect = {
+  engine: "antigravity",
+  provider: "gemini",
+  name: "Antigravity",
+  accountLabel: "Akun Google (Antigravity)",
+  defaultModelLabel: "bawaan agy",
+  notes: ENGINE_NOTES,
+  launch: spawnAgy,
+  accountEnv: geminiEnv,
+  isAuthError: isAgyAuthError,
+  classify: classifyTool,
+  uiTool,
+  gate: "hook",
+  systemPrompt: "meta",
+  sessionMeta: (systemPrompt) => ({ antigravity: { systemPrompt: { append: systemPrompt } } }),
+};
+
+/** Paling banyak sekian kali berturut-turut runner melanjutkan giliran setelah tool ditolak pagar. */
+const MAX_DENIAL_FOLLOWUPS = 4;
 
 type PendingRequest = { kind: "approval" | "question"; event: UiEvent; resolve: (value: unknown) => void };
 
@@ -50,6 +75,11 @@ type Turn = {
   startedAt: number;
   prompts: number;
   tokens: number;
+  /** Jumlah panggilan tool dalam turn ini, untuk guardrail `maxTurnsPerRun`. */
+  toolSteps: number;
+  maxTurnsHit?: boolean;
+  /** Berapa kali giliran ini dilanjutkan setelah tool ditolak pagar (mesin dengan gerbang `permission`). */
+  denialFollowups: number;
 };
 
 type LiveProcess = AgyProcess & { mcp: McpEndpoint };
@@ -72,12 +102,12 @@ function answerText(questions: AskQuestion[], answers: Record<string, string>): 
 }
 
 /**
- * Runner mesin Antigravity: satu proses `agy acp` per runner, satu sesi ACP per penugasan.
+ * Runner mesin ACP (Antigravity, OpenCode): satu proses CLI per runner, satu sesi ACP per penugasan.
  * Perilaku luarnya sama dengan `TaskRunner`: status, slot & kunci workspace, kartu persetujuan dan
- * pertanyaan, Stop, idle shutdown, dan resume dari sessionId.
+ * pertanyaan, Stop, idle shutdown, dan resume dari sessionId. Perbedaan antar-mesin ada di `AcpDialect`.
  */
 export class AcpTaskRunner implements AgentRunner {
-  readonly engine = "antigravity" as const;
+  readonly engine: EngineId;
   status: WorkerStatus = "idle";
   sessionId?: string;
 
@@ -104,6 +134,9 @@ export class AcpTaskRunner implements AgentRunner {
   private readonly decisions = new Map<string, "allow" | "deny">();
   /** Alasan tolak per toolCallId, untuk isi hasil tool (agy tidak mengirim pesan error-nya). */
   private readonly denyReasons = new Map<string, string>();
+  /** Tool yang sudah dinilai gerbang `permission` selama proses ini hidup, dan argumen terakhir tool yang belum selesai. */
+  private readonly judged = new Set<string>();
+  private readonly seenCalls = new Map<string, { name: string; args: Record<string, unknown> }>();
   private readonly mapper: AcpEventMapper;
   private backgroundTurn = false;
   private backgroundStarted = 0;
@@ -113,6 +146,13 @@ export class AcpTaskRunner implements AgentRunner {
   private browser?: BrowserSession;
   private readonly hook: { token: string; revoke: () => void };
   private currentModel?: string;
+  private pendingModeNote?: string;
+  /** Persona dan konteks yang dikirim di depan pesan berikutnya (mesin tanpa system prompt per sesi). */
+  private pendingPreamble?: string;
+  /** Alasan tool yang ditolak pagar selama prompt ini; dikirim ke agen sebagai pesan lanjutan. */
+  private readonly denialNotes: string[] = [];
+  private readonly launch: Launcher;
+  private readonly accountEnv: () => Promise<Record<string, string | undefined>>;
 
   constructor(
     readonly taskId: string,
@@ -121,18 +161,28 @@ export class AcpTaskRunner implements AgentRunner {
     sessionId: string | undefined,
     private mode: AutonomyMode = "ask",
     private readonly model?: string,
-    private readonly launch: Launcher = spawnAgy,
-    /** Env akun Gemini app (keyring pribadi); uji memakai env kosong. */
-    private readonly accountEnv: () => Promise<Record<string, string | undefined>> = geminiEnv,
+    /** Peluncur proses CLI; uji memakai agen ACP tiruan. Bawaannya peluncur mesin di `dialect`. */
+    launch?: Launcher,
+    /** Env akun app untuk mesin ini; uji memakai env kosong. */
+    accountEnv?: () => Promise<Record<string, string | undefined>>,
+    private readonly dialect: AcpDialect = ANTIGRAVITY_DIALECT,
   ) {
+    this.engine = dialect.engine;
+    this.launch = launch ?? dialect.launch;
+    this.accountEnv = accountEnv ?? dialect.accountEnv;
     this.sessionId = sessionId;
+    const takeDenyReason = (toolCallId: string): string | undefined => {
+      const reason = this.denyReasons.get(toolCallId);
+      this.denyReasons.delete(toolCallId);
+      return reason;
+    };
     this.mapper = new AcpEventMapper((event) => this.emit(event), {
       onQuestion: (toolCallId, args) => this.openQuestion(toolCallId, args),
-      failureReason: (toolCallId) => {
-        const reason = this.denyReasons.get(toolCallId);
-        this.denyReasons.delete(toolCallId);
-        return reason ?? (this.turn?.stopped ? "Dihentikan owner." : undefined);
-      },
+      failureReason: (toolCallId) => takeDenyReason(toolCallId) ?? (this.turn?.stopped ? "Dihentikan owner." : undefined),
+      // Mesin bergerbang `permission` mengisi hasil tool yang ditolak dengan teksnya sendiri; alasan pagar lebih berguna.
+      denyText: dialect.gate === "permission" ? takeDenyReason : undefined,
+      uiTool: dialect.uiTool,
+      deferEmptyToolCalls: dialect.deferEmptyToolCalls,
     });
     this.hook = registerHookHandler((payload) => this.onHook(payload));
   }
@@ -144,7 +194,16 @@ export class AcpTaskRunner implements AgentRunner {
   /** Mode dinilai hook di setiap tool call, jadi perubahan berlaku seketika tanpa menyentuh agy. */
   async setMode(mode: AutonomyMode): Promise<void> {
     if (this.mode === mode) return;
+    const prev = this.mode;
     this.mode = mode;
+    if (this.proc) {
+      if (mode === "readonly") {
+        this.pendingModeNote =
+          "[Sistem: Mode tugas diubah ke Hanya baca — jangan membuat/mengubah berkas atau menjalankan perintah tulis; gunakan hanya tool baca dan jawab di chat.]";
+      } else if (prev === "readonly") {
+        this.pendingModeNote = `[Sistem: Mode tugas diubah dari Hanya baca ke ${MODE_LABEL[mode]} — operasi tulis sesuai aturan role sekarang diizinkan kembali.]`;
+      }
+    }
     this.emit({ type: "notice", text: `Mode tugas diubah ke ${MODE_LABEL[mode]}.` });
   }
 
@@ -225,10 +284,11 @@ export class AcpTaskRunner implements AgentRunner {
 
     // Agen sedang menindaklanjuti sesuatu sendiri: tutup laporannya, pesan kita yang berikutnya.
     this.endBackground(false, true);
-    const turn: Turn = { stopped: false, prompting: false, startedAt: Date.now(), prompts: 0, tokens: 0 };
+    const turn: Turn = { stopped: false, prompting: false, startedAt: Date.now(), prompts: 0, tokens: 0, toolSteps: 0, denialFollowups: 0 };
     this.turn = turn;
     this.mapper.resetTurn();
     this.setStatus("starting");
+    await this.hooks.onBeforeTurn?.(this.taskId, this.role, dir, this.mode).catch(() => undefined);
     const ready = await this.ensureSession();
     if (this.turn !== turn) return;
     if (!ready) {
@@ -261,12 +321,21 @@ export class AcpTaskRunner implements AgentRunner {
       }
       turn.prompting = true;
       turn.prompts += 1;
+      const modeNote = this.pendingModeNote;
+      this.pendingModeNote = undefined;
+      const preamble = this.pendingPreamble;
+      this.pendingPreamble = undefined;
+      this.denialNotes.length = 0;
       let response: acp.PromptResponse | undefined;
       let failure: string | undefined;
       try {
         response = await proc.connection.agent.request(acp.methods.agent.session.prompt, {
           sessionId,
-          prompt: [{ type: "text", text: next }],
+          prompt: [
+            ...(preamble ? [{ type: "text" as const, text: preamble }] : []),
+            { type: "text", text: next },
+            ...(modeNote ? [{ type: "text" as const, text: modeNote }] : []),
+          ],
         });
       } catch (error) {
         failure = error instanceof Error ? error.message : String(error);
@@ -277,13 +346,30 @@ export class AcpTaskRunner implements AgentRunner {
       const usage = (response as { usage?: { totalTokens?: unknown } } | undefined)?.usage;
       if (typeof usage?.totalTokens === "number") turn.tokens += usage.totalTokens;
 
+      if (turn.maxTurnsHit) {
+        this.completeTurn(turn, "error_max_turns", true);
+        return;
+      }
+      // Mesin bergerbang `permission` memutus giliran saat sebuah tool ditolak, tanpa memberi tahu alasannya ke
+      // model. Giliran dilanjutkan dengan alasan itu, supaya agen bisa menyesuaikan rencana seperti di mesin lain.
+      const denials = this.denialNotes.splice(0);
+      if (!turn.stopped && denials.length > 0 && response?.stopReason === "cancelled" && this.dialect.gate === "permission") {
+        if (turn.denialFollowups < MAX_DENIAL_FOLLOWUPS) {
+          turn.denialFollowups += 1;
+          next = `Pagar AI Team menolak tool yang baru saja Anda panggil:\n${denials.map((note) => `- ${note}`).join("\n")}\nJangan mengulanginya dan jangan mencari jalan memutar. Sesuaikan rencana lalu lanjutkan; kalau tidak bisa dilanjutkan tanpa tool itu, jelaskan ke owner apa yang dibutuhkan.`;
+          continue;
+        }
+        this.emit({ type: "notice", text: `Giliran dihentikan: tool ditolak pagar ${MAX_DENIAL_FOLLOWUPS + 1} kali berturut-turut.` });
+        this.completeTurn(turn, "error_during_execution", true);
+        return;
+      }
       if (turn.stopped || response?.stopReason === "cancelled") {
         this.completeTurn(turn, "interrupted", false, true);
         return;
       }
       if (failure !== undefined) {
         const stderr = proc.stderrTail();
-        this.emit({ type: "error", message: `Antigravity berhenti di tengah turn: ${failure}${stderr ? `\n${stderr.slice(-600)}` : ""}` });
+        this.emit({ type: "error", message: `${this.dialect.name} berhenti di tengah turn: ${failure}${stderr ? `\n${stderr.slice(-600)}` : ""}` });
         this.setStatus("error");
         this.completeTurn(turn, "error_during_execution", true);
         return;
@@ -336,17 +422,23 @@ export class AcpTaskRunner implements AgentRunner {
   }
 
   private systemPrompt(): string {
-    return `${ROLES[this.role].persona}${contextBlock(this.taskId)}${ENGINE_NOTES}`;
+    const projectId = getTask(this.taskId)?.projectId;
+    return `${roleOrFallback(this.role).persona}${promptOverrideBlock(this.role, projectId)}${contextBlock(this.taskId)}${this.dialect.notes}${this.mode === "readonly" ? READONLY_MODE_NOTE : ""}`;
   }
 
   private mcpFactories(): Parameters<typeof registerMcpEndpoint>[0] {
+    const role = roleOrFallback(this.role);
+    const projectId = getTask(this.taskId)?.projectId;
     const factories: Parameters<typeof registerMcpEndpoint>[0] = {
       team: () => createTeamServer(this.taskId, this.role).instance,
     };
-    if (ROLES[this.role].usesBrowser) {
+    if (role.usesBrowser) {
       this.browser ??= new BrowserSession(() => this.taskId);
       const browser = this.browser;
       factories.browser = () => createBrowserServer(browser, () => this.taskId).instance;
+    }
+    if (projectId && projectDbEnabledFor(projectId, this.role)) {
+      factories.db = () => createDbServer(projectId).instance;
     }
     return factories;
   }
@@ -354,7 +446,9 @@ export class AcpTaskRunner implements AgentRunner {
   private buildApp(): acp.ClientApp {
     return acp
       .client({ name: "ai-team" })
-      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.onPermission(params))
+      .onRequest(acp.methods.client.session.requestPermission, ({ params }) =>
+        this.dialect.gate === "permission" ? this.onPermissionGate(params) : this.onPermission(params),
+      )
       .onNotification(acp.methods.client.session.update, ({ params }) => this.onUpdate(params));
   }
 
@@ -363,13 +457,19 @@ export class AcpTaskRunner implements AgentRunner {
     // Proses tanpa sesi (session/new gagal sebelumnya) tidak boleh ditinggal hidup di samping yang baru.
     if (this.proc) await this.stopProcess();
     const cwd = workspaceForTask(this.taskId);
+    const blocker = this.dialect.workspaceBlocker?.(cwd);
+    if (blocker) {
+      this.emit({ type: "error", message: blocker });
+      this.setStatus("error");
+      return false;
+    }
     const mcp = registerMcpEndpoint(this.mcpFactories());
     let keyring: Record<string, string | undefined>;
     try {
       keyring = await this.accountEnv();
     } catch (error) {
       await mcp.revoke();
-      this.emit({ type: "error", message: `Keyring akun Gemini tidak bisa dimulai: ${(error as Error).message}` });
+      this.emit({ type: "error", message: `Akun ${this.dialect.name} tidak bisa disiapkan: ${(error as Error).message}` });
       this.setStatus("error");
       return false;
     }
@@ -383,7 +483,7 @@ export class AcpTaskRunner implements AgentRunner {
       proc = { ...this.launch({ cwd, env, app: this.buildApp() }), mcp };
     } catch (error) {
       await mcp.revoke();
-      this.emit({ type: "error", message: `Antigravity CLI tidak bisa dijalankan: ${(error as Error).message}` });
+      this.emit({ type: "error", message: `${this.dialect.name} CLI tidak bisa dijalankan: ${(error as Error).message}` });
       this.setStatus("error");
       return false;
     }
@@ -407,7 +507,7 @@ export class AcpTaskRunner implements AgentRunner {
           url: server.url,
           headers: [{ name: "Authorization", value: `Bearer ${mcp.token}` }],
         })),
-        _meta: { antigravity: { systemPrompt: { append: this.systemPrompt() } } },
+        ...(this.dialect.sessionMeta ? { _meta: this.dialect.sessionMeta(this.systemPrompt()) } : {}),
       };
 
       let configOptions: unknown;
@@ -421,7 +521,7 @@ export class AcpTaskRunner implements AgentRunner {
         } catch (error) {
           this.emit({
             type: "notice",
-            text: `Sesi Antigravity sebelumnya tidak bisa dimuat (${(error as Error).message}) — memulai sesi baru.`,
+            text: `Sesi ${this.dialect.name} sebelumnya tidak bisa dimuat (${(error as Error).message}) — memulai sesi baru.`,
           });
         } finally {
           this.loading = false;
@@ -435,26 +535,30 @@ export class AcpTaskRunner implements AgentRunner {
       }
       if (this.proc !== proc) return false;
       await this.applyConfig(proc, configOptions);
+      // Tanpa system prompt per sesi, persona dan konteks ikut di depan pesan pertama proses ini.
+      if (this.dialect.systemPrompt === "preamble") {
+        this.pendingPreamble = `# Instruksi AI Team (berlaku untuk seluruh sesi ini)\n\n${this.systemPrompt().trim()}\n\n---\n\nPesan owner:`;
+      }
       this.emit({
         type: "init",
         sessionId: this.sessionId as string,
-        model: this.currentModel ?? this.model ?? "bawaan agy",
+        model: this.currentModel ?? this.model ?? this.dialect.defaultModelLabel,
         permissionMode: MODE_LABEL[this.mode],
-        apiKeySource: "Akun Google (Antigravity)",
+        apiKeySource: this.dialect.accountLabel,
         toolCount: 0,
         mcpServers: mcp.servers.map((server) => ({ name: server.name, status: "connected" })),
-        engine: "antigravity",
+        engine: this.dialect.engine,
       });
       return true;
     } catch (error) {
       if (this.proc === proc) {
         const stderr = proc.stderrTail();
-        if (isAgyAuthError(`${(error as Error).message} ${stderr}`)) {
-          markAccountExpired("gemini", "Antigravity menolak login akun Gemini app saat memulai sesi");
+        if (this.dialect.isAuthError(`${(error as Error).message} ${stderr}`)) {
+          markAccountExpired(this.dialect.provider, `${this.dialect.name} menolak login akun app saat memulai sesi`);
         }
         this.emit({
           type: "error",
-          message: `Antigravity gagal memulai sesi: ${(error as Error).message}${stderr ? `\n${stderr.slice(-600)}` : ""}`,
+          message: `${this.dialect.name} gagal memulai sesi: ${(error as Error).message}${stderr ? `\n${stderr.slice(-600)}` : ""}`,
         });
         this.setStatus("error");
         await this.stopProcess();
@@ -480,7 +584,7 @@ export class AcpTaskRunner implements AgentRunner {
     this.decisions.clear();
     void proc.mcp.revoke();
     // Hook yang tertahan tidak punya penerima lagi.
-    for (const [id, request] of [...this.pending]) if (request.kind === "approval") this.cancelRequest(id, "Sesi Antigravity berakhir sebelum keputusan diambil.");
+    for (const [id, request] of [...this.pending]) if (request.kind === "approval") this.cancelRequest(id, `Sesi ${this.dialect.name} berakhir sebelum keputusan diambil.`);
     if (this.backgroundTurn) this.endBackground(false);
     // Turn yang sedang prompt diselesaikan oleh request yang gagal; yang menunggu jawaban memulai proses baru.
   }
@@ -499,11 +603,41 @@ export class AcpTaskRunner implements AgentRunner {
     if (decision === undefined) {
       this.emit({
         type: "notice",
-        text: `agy meminta izin untuk tool yang tidak lewat pagar AI Team (${params.toolCall.title ?? id}) — ditolak.`,
+        text: `${this.dialect.name} meminta izin untuk tool yang tidak lewat pagar AI Team (${params.toolCall.title ?? id}) — ditolak.`,
       });
     }
     const option = pick(["reject_once"]) ?? pick(["reject_always"]);
     return { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
+  }
+
+  /**
+   * Gerbang izin mesin yang menanyakan setiap tool lewat ACP (OpenCode): permintaan dinilai dengan jalur yang sama
+   * dengan hook `agy`, termasuk kartu persetujuan owner. Jawabannya hanya "sekali ini" atau "tolak"; "selalu izinkan"
+   * tidak pernah dipilih, karena itu menyimpan izin di luar pagar AI Team.
+   */
+  private async onPermissionGate(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+    const call = params.toolCall as unknown as { toolCallId?: unknown; name?: unknown; rawInput?: unknown; title?: unknown };
+    const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
+    const name = typeof call.name === "string" ? call.name : "";
+    const args = call.rawInput && typeof call.rawInput === "object" ? (call.rawInput as Record<string, unknown>) : {};
+    const pick = (kind: string) => params.options.find((option) => option.kind === kind);
+    const reject = (): acp.RequestPermissionResponse => {
+      const option = pick("reject_once");
+      return { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
+    };
+    if (this.sessionId && params.sessionId !== this.sessionId) return reject();
+    this.judged.add(id);
+    const answer = await this.onHook({ toolCall: { id, name, args }, conversationId: this.sessionId });
+    this.decisions.delete(id);
+    if (answer.decision === "allow") {
+      const option = pick("allow_once");
+      if (option) return { outcome: { outcome: "selected", optionId: option.optionId } };
+      this.denialNotes.push(`${name || "tool"}: ${this.dialect.name} tidak menawarkan izin sekali pakai`);
+      return reject();
+    }
+    const label = typeof call.title === "string" && call.title && call.title !== name ? `${name} (${call.title.slice(0, 120)})` : name || "tool";
+    this.denialNotes.push(`${label}: ${answer.reason ?? "ditolak"}`);
+    return reject();
   }
 
   private onUpdate(params: acp.SessionNotification): void {
@@ -514,9 +648,48 @@ export class AcpTaskRunner implements AgentRunner {
     if ((update.status === "completed" || update.status === "failed") && typeof update.toolCallId === "string") {
       this.decisions.delete(update.toolCallId);
     }
+    const ungated = this.dialect.gate === "permission" ? this.ungatedTool(update) : undefined;
     const active = this.mapper.update(update);
+    if (ungated) {
+      this.stopUngated(ungated);
+      return;
+    }
     if (active && !this.turn && !this.busy) this.noteBackground();
     if (this.backgroundTurn) this.armBackgroundQuiet();
+  }
+
+  /**
+   * Nama tool yang SUDAH selesai tanpa pernah menanyakan izin. Pada gerbang `permission` pagar hanya berlaku kalau CLI
+   * mau bertanya, jadi ini tanda config pagarnya tidak dipakai. Tool yang gagal tidak dihitung: ditolak config pagar
+   * atau argumennya salah, tidak ada yang berjalan.
+   */
+  private ungatedTool(update: Record<string, unknown>): string | undefined {
+    const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
+    if (!id) return undefined;
+    const before = this.seenCalls.get(id);
+    const name = typeof update.name === "string" && update.name ? update.name : (before?.name ?? (typeof update.title === "string" ? update.title : ""));
+    const args = update.rawInput && typeof update.rawInput === "object" ? (update.rawInput as Record<string, unknown>) : (before?.args ?? {});
+    if (update.status !== "completed" && update.status !== "failed") {
+      this.seenCalls.set(id, { name, args });
+      return undefined;
+    }
+    this.seenCalls.delete(id);
+    const asked = this.judged.has(id);
+    if (asked || update.status === "failed" || this.dialect.runsWithoutAsking?.(name, args)) return undefined;
+    return name || "tidak bernama";
+  }
+
+  /** Pagar terbukti tidak berlaku: matikan mesinnya sekarang, jangan menunggu tool berikutnya. */
+  private stopUngated(name: string): void {
+    this.emit({
+      type: "error",
+      message: `${this.dialect.name} menjalankan tool \`${name}\` tanpa meminta izin ke pagar AI Team, jadi giliran ini dihentikan. Periksa hasil tool itu. Biasanya ini berarti config izin ${this.dialect.name} berubah; pakai mesin lain untuk tugas ini sampai penyebabnya jelas.`,
+    });
+    const turn = this.turn;
+    void this.stopProcess();
+    if (this.backgroundTurn) this.endBackground(true);
+    this.setStatus("error");
+    if (turn) this.completeTurn(turn, "error_during_execution", true);
   }
 
   // ---------- turn latar (dimulai agy sendiri) ----------
@@ -629,7 +802,7 @@ export class AcpTaskRunner implements AgentRunner {
       kind: "question",
       taskId: this.taskId,
       role: this.role,
-      title: `${ROLES[this.role].title} bertanya`,
+      title: `${roleOrFallback(this.role).title} bertanya`,
       detail: describeRequest(event),
       at: new Date().toISOString(),
     });
@@ -683,6 +856,18 @@ export class AcpTaskRunner implements AgentRunner {
     if (this.closed) return { decision: "deny", reason: "Tugas sudah ditutup." };
     if (!name) return { decision: "deny", reason: "Tool tanpa nama tidak bisa dinilai." };
 
+    const maxSteps = guardrailsSettings().maxTurnsPerRun;
+    if (maxSteps > 0 && this.turn) {
+      this.turn.toolSteps += 1;
+      if (this.turn.toolSteps > maxSteps) {
+        this.turn.maxTurnsHit = true;
+        return this.deny(
+          id,
+          `Batas ${maxSteps} langkah per giliran (guardrail) tercapai — hentikan pemanggilan tool dan rangkum progres sementara agar owner dapat memutuskan untuk melanjutkan.`,
+        );
+      }
+    }
+
     const verdict = decideTool({
       role: this.role,
       mode: this.mode,
@@ -690,7 +875,9 @@ export class AcpTaskRunner implements AgentRunner {
       args,
       workspaceDir: this.sessionDir ?? workspaceForTask(this.taskId),
       taskDir: taskDir(this.taskId),
+      conversationId: payload.conversationId ?? this.sessionId,
       commandVerdict: (command) => commandVerdict(this.taskId, this.role, command),
+      classify: this.dialect.classify,
     });
 
     if (verdict.decision === "allow") {
@@ -699,14 +886,14 @@ export class AcpTaskRunner implements AgentRunner {
     }
     if (verdict.decision === "deny") return this.deny(id, `Ditolak pagar AI Team: ${verdict.reason}`);
 
-    const tool = uiTool(name, args);
+    const tool = this.dialect.uiTool(name, args);
     const approvalId = id || `hook-${Date.now()}`;
     const decision = (await this.awaitDecision(approvalId, {
       type: "approval",
       approvalId,
       toolName: tool.name,
       input: tool.input,
-      title: `${ROLES[this.role].title} ingin menjalankan ${tool.name}`,
+      title: `${roleOrFallback(this.role).title} ingin menjalankan ${tool.name}`,
       reason: verdict.reason,
       canRemember: false,
     })) as ApprovalDecision;
@@ -734,7 +921,7 @@ export class AcpTaskRunner implements AgentRunner {
       kind: "approval",
       taskId: this.taskId,
       role: this.role,
-      title: `${ROLES[this.role].title} butuh persetujuan`,
+      title: `${roleOrFallback(this.role).title} butuh persetujuan`,
       detail: describeRequest(event),
       at: new Date().toISOString(),
     });
@@ -833,6 +1020,8 @@ export class AcpTaskRunner implements AgentRunner {
     this.proc = undefined;
     this.sessionDir = undefined;
     this.decisions.clear();
+    this.judged.clear();
+    this.seenCalls.clear();
     this.denyReasons.clear();
     if (!proc) return;
     await proc.mcp.revoke();
@@ -879,7 +1068,7 @@ export class AcpTaskRunner implements AgentRunner {
     this.stopGrace = setTimeout(() => {
       this.stopGrace = undefined;
       if (this.turn !== turn || this.closed) return;
-      this.emit({ type: "notice", text: "Sesi tidak merespons Stop — proses Antigravity ditutup paksa." });
+      this.emit({ type: "notice", text: `Sesi tidak merespons Stop — proses ${this.dialect.name} ditutup paksa.` });
       void this.stopProcess();
       this.completeTurn(turn, "interrupted", false, true);
     }, CONFIG.stopGraceMs);

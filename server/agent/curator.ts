@@ -12,16 +12,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSdkMcpServer, query, tool, type CanUseTool, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { addCuratorCost } from "../analytics.ts";
 import { notifyProject } from "../changes.ts";
-import { claudeEnv, claudeSettings, pickEngine } from "../accounts/index.ts";
+import { claudeEnv, claudeSettings, pickServiceEngine } from "../accounts/index.ts";
 import { CONFIG } from "../config.ts";
 import { AgyChat, type ChatOptions } from "../engines/antigravity/chat.ts";
 import { curatorAutoEnabled, effortFor, getSettings, modelFor } from "../settings.ts";
-import type { EngineId } from "../types.ts";
+import type { ServiceEngineId } from "../types.ts";
 import {
   COVERAGE_STATES,
   FINDING_SEVERITIES,
   FINDING_STATUSES,
+  OPEN_STATUSES,
   appendLog,
   dropInbox,
   inProgressSources,
@@ -66,14 +68,14 @@ const READ_TOOLS = ["Read", "Grep", "Glob"];
 export const CURATOR_NEEDS_ACCOUNT = "Kurator butuh akun Claude atau Gemini — tambahkan di Pengaturan → Akun AI";
 
 /** Mesin kurator: pilihan Pengaturan → Bot kalau akunnya siap, kalau tidak mesin lain yang siap. */
-export function curatorEngine(): EngineId | undefined {
-  return pickEngine(getSettings().curatorEngine);
+export function curatorEngine(): ServiceEngineId | undefined {
+  return pickServiceEngine(getSettings().curatorEngine);
 }
 
 export type CuratorStatus = {
   running: boolean;
   /** Mesin putaran berikutnya; kosong = tidak ada akun yang siap. */
-  engine?: EngineId;
+  engine?: ServiceEngineId;
   scheduledAt?: string;
   lastRunAt?: string;
   lastError?: string;
@@ -295,11 +297,35 @@ function describeSources(sources: PendingSource[]): string {
     .join("\n\n");
 }
 
+/** Temuan tertutup lebih tua dari ini tidak ditempel mentah ke prompt kurator (tersedia lewat register_get). */
+const CURATOR_RECENT_CLOSED_MS = 30 * 24 * 60 * 60 * 1000;
+
 export function workMessage(projectId: string, sources: PendingSource[], round: number): string {
   const project = getProject(projectId);
   const inbox = readInbox(projectId);
   const register = readRegister(projectId).findings;
   const coverage = readCoverage(projectId);
+  const memNotesLen = notesLength(projectId);
+  const needsMemoryTidy = inbox.length > 0 || memNotesLen > NOTES_MAX;
+  // Hanya laporan QA yang memperbarui matriks cakupan uji (lihat curator.md langkah 4).
+  const hasQaSource =
+    sources.length === 0 ||
+    sources.some((source) => {
+      const task = getTask(source.taskId);
+      return source.role === "qa" || task?.role === "qa" || task?.assignments.some((a) => a.role === "qa");
+    });
+
+  const cutoff = Date.now() - CURATOR_RECENT_CLOSED_MS;
+  const activeRegister = register.filter(
+    (finding) => OPEN_STATUSES.includes(finding.status) || (!finding.mergedInto && Date.parse(finding.updatedAt) >= cutoff),
+  );
+  const archivedCount = register.length - activeRegister.length;
+
+  const formatFindingLine = (finding: (typeof register)[number]) =>
+    `- ${finding.id} · ${finding.severity} · ${finding.status} · ${finding.title}${finding.area ? ` · ${finding.area}` : ""} · ${[
+      ...new Set(finding.occurrences.map((item) => item.taskId)),
+    ].join(",")}${finding.mergedInto ? ` · → ${finding.mergedInto}` : ""}`;
+
   const parts = [
     `# Kurasi project ${project?.name ?? projectId} — putaran ${round}`,
     `Workspace kode: ${workspaceForProject(projectId)}`,
@@ -312,31 +338,37 @@ export function workMessage(projectId: string, sources: PendingSource[], round: 
     `## Catatan remember yang belum dirapikan (${inbox.length})`,
     inbox.length > 0 ? inbox.map((item) => `- [${item.at.slice(0, 10)}] (${item.taskId}) ${item.note}`).join("\n") : "(kosong)",
     "",
-    `## Register saat ini (${register.length} item)`,
-    register.length > 0
-      ? register
-          .map(
-            (finding) =>
-              `- ${finding.id} · ${finding.severity} · ${finding.status} · ${finding.title}${finding.area ? ` · ${finding.area}` : ""} · ${[
-                ...new Set(finding.occurrences.map((item) => item.taskId)),
-              ].join(",")}${finding.mergedInto ? ` · → ${finding.mergedInto}` : ""}`,
-          )
-          .join("\n")
-      : "(kosong — ini kurasi pertama)",
+    `## Register aktif & 30 hari terakhir (${activeRegister.length} dari ${register.length} item)`,
+    activeRegister.length > 0
+      ? [
+          ...activeRegister.map(formatFindingLine),
+          ...(archivedCount > 0
+            ? [`… ditambah ${archivedCount} item tertutup/duplikat lebih lama (pakai register_get bila perlu memeriksa riwayat lama).`]
+            : []),
+        ].join("\n")
+      : register.length > 0
+        ? `(${register.length} item semuanya tertutup lama — pakai register_get bila perlu memeriksa regresi.)`
+        : "(kosong — ini kurasi pertama)",
     "Detail lengkap: register_get.",
     "",
     `## Cakupan saat ini (${coverage.length} sel)`,
-    coverage.length > 0 ? coverage.map((cell) => `- ${cell.area} × ${cell.subject} = ${cell.state}`).join("\n") : "(kosong)",
+    hasQaSource
+      ? coverage.length > 0
+        ? coverage.map((cell) => `- ${cell.area} × ${cell.subject} = ${cell.state}`).join("\n")
+        : "(kosong)"
+      : `(${coverage.length} sel tersimpan — tidak ada sumber QA baru di putaran ini, lewati coverage_set kecuali diperlukan.)`,
     "",
     "## Kesimpulan project saat ini",
     readState(projectId).trim() || "(belum ada)",
     "",
     "## Memori project saat ini",
-    readProjectMemory(projectId).trim(),
-    ...(notesLength(projectId) > NOTES_MAX
+    needsMemoryTidy
+      ? readProjectMemory(projectId).trim()
+      : `(tidak ada catatan remember baru dan panjang Catatan tim ${memNotesLen}/${NOTES_MAX} karakter — lewati langkah memory_write_notes.)`,
+    ...(memNotesLen > NOTES_MAX
       ? [
           "",
-          `**Bagian "Catatan tim" sekarang ${notesLength(projectId)} karakter, melebihi batas ${NOTES_MAX}. Wajib dirapikan putaran ini dengan memory_write_notes** (gabungkan, buang yang basi atau yang sudah tercatat sebagai temuan di register, ganti kredensial dengan "kredensial ada di konteks project").`,
+          `**Bagian "Catatan tim" sekarang ${memNotesLen} karakter, melebihi batas ${NOTES_MAX}. Wajib dirapikan putaran ini dengan memory_write_notes** (gabungkan, buang yang basi atau yang sudah tercatat sebagai temuan di register, ganti kredensial dengan "kredensial ada di konteks project").`,
         ]
       : []),
     "",
@@ -551,7 +583,7 @@ export class Curator {
     sources: PendingSource[],
     round: number,
     inboxAt: string | undefined,
-    engine: EngineId,
+    engine: ServiceEngineId,
   ): Promise<void> {
     const release = await scheduler.acquireSlot();
     let costUsd = 0;
@@ -581,6 +613,7 @@ export class Curator {
       ...state,
       curatedAt,
       costUsd: Number((state.costUsd + costUsd).toFixed(6)),
+      costByDay: addCuratorCost(state.costByDay, costUsd),
       runs: state.runs + 1,
       lastRunAt: new Date().toISOString(),
       lastError: failure,

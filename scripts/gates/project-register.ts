@@ -101,6 +101,8 @@ async function main(): Promise<void> {
     const verdict = await page.locator("[data-report-verdict]").getAttribute("data-report-verdict");
     if (report.state.includes("**Kesimpulan:**")) check("kesimpulan tampil", Boolean(verdict), verdict ?? "");
 
+    await page.locator('[data-segment="findings"]').click();
+    await page.locator("[data-finding-card]").first().waitFor({ state: "visible", timeout: 15_000 });
     check("kartu papan sesuai register", (await page.locator("[data-finding-card]").count()) === findings.filter(f => !f.mergedInto).length);
     await page.getByRole("button", { name: "Daftar", exact: true }).click();
     await page.getByRole("button", { name: "semua", exact: true }).click();
@@ -109,7 +111,8 @@ async function main(): Promise<void> {
     check("jumlah baris register = item JSON", (await rows.count()) === visible, `DOM ${await rows.count()} vs JSON ${visible}`);
 
     const first = rows.first();
-    const trigger = first.locator("button[aria-expanded]");
+    // Tombol bentang ada paling depan; pemilih status dan gabung di baris itu juga punya aria-expanded.
+    const trigger = first.locator("button[aria-expanded]").first();
     const before = (await first.boundingBox())?.height ?? 0;
     check("baris tertutup setinggi satu baris", before > 0 && before < 48, `${before}px`);
     await trigger.click();
@@ -117,10 +120,18 @@ async function main(): Promise<void> {
     const link = first.locator('a[href^="/tasks/"]').first();
     check("bentangan menautkan laporan tugas", (await link.count()) > 0 && /\/report/.test((await link.getAttribute("href")) ?? ""));
 
-    check("label tombol report lengkap", (await page.locator("[data-report-download]").innerText()) === "Download report lengkap");
-    check("label tombol temuan", (await page.locator("[data-findings-download]").innerText()) === "Download temuan");
-
-    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("[data-report-download]").click()]);
+    const exportMenu = page.getByRole("combobox", { name: "Ekspor report" });
+    await exportMenu.click();
+    const exportLabels = await page.getByRole("option").locator("span:first-child").allInnerTexts();
+    check(
+      "menu Ekspor berisi report lengkap, temuan, dan HTML",
+      ["Report PDF", "Report HTML", "Report Markdown", "Temuan PDF", "Temuan Markdown"].every((label) => exportLabels.some((text) => text.includes(label))),
+      exportLabels.join(" | "),
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("option", { name: /Report Markdown/ }).click(),
+    ]);
     check("unduhan report berakhiran .md", download.suggestedFilename().endsWith(".md"), download.suggestedFilename());
     const path = await download.path();
     const markdown = readFileSync(path, "utf8");
@@ -140,7 +151,11 @@ async function main(): Promise<void> {
       check(`report lengkap memuat ${section}`, markdown.includes(section));
     }
 
-    const [findingsDownload] = await Promise.all([page.waitForEvent("download"), page.locator("[data-findings-download]").click()]);
+    await exportMenu.click();
+    const [findingsDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("option", { name: /Temuan Markdown/ }).click(),
+    ]);
     const findingsName = findingsDownload.suggestedFilename();
     check("nama berkas temuan", findingsName.startsWith("temuan-") && findingsName.endsWith(".md"), findingsName);
     const findingsMd = readFileSync(await findingsDownload.path(), "utf8");
@@ -156,6 +171,8 @@ async function main(): Promise<void> {
     check("berkas temuan memuat semua temuan aktif dengan status benar", wrong.length === 0, wrong.join(","));
     check("berkas temuan tanpa daftar pelapor", !findingsMd.includes("Dilaporkan di"));
 
+    await page.locator('[data-segment="summary"]').click();
+    await page.locator("[data-report-summary]").waitFor({ state: "visible" });
     if (report.unlinked.length > 0) {
       await page.locator("[data-report-unlinked] button[aria-expanded]").click();
       const shown = await page.locator("[data-unlinked-row]").count();

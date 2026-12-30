@@ -17,6 +17,7 @@ process.env.DATA_DIR = sandbox;
 process.env.WORKSPACE_DIR = join(sandbox, "workspace");
 // agy sengaja tidak ada: akun Gemini harus terbaca "tidak bisa dipakai di mesin ini".
 process.env.AGY_BIN = "agy-tidak-ada-di-uji";
+process.env.OPENCODE_BIN = "opencode-tidak-ada-di-uji";
 delete process.env.AGY_DIR;
 process.env.ANTHROPIC_API_KEY = "kunci-yang-harus-dibuang";
 mkdirSync(process.env.WORKSPACE_DIR, { recursive: true });
@@ -192,7 +193,7 @@ const offChanges = accounts.onAccountsChanged(() => changes.push(Date.now()));
   const views = list.body.accounts as Array<{ provider: string; engine: string; state: string }>;
   check(
     "K2 GET /accounts: view library + engine",
-    list.status === 200 && views.map((view) => `${view.provider}:${view.engine}`).join() === "claude:claude,gemini:antigravity",
+    list.status === 200 && views.map((view) => `${view.provider}:${view.engine}`).join() === "claude:claude,gemini:antigravity,opencode:opencode",
     list,
   );
   const unknown = await call("POST", "/accounts/openai/login");

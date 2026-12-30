@@ -1,11 +1,19 @@
-import { memo, type ReactNode } from "react";
+import { memo, useId, useMemo, useState, type ReactNode } from "react";
 import { ROLE_SHORT, attachmentUrl, isImageFile, type EngineId, type RoleId, type StoredEvent } from "../../api.ts";
 import { formatElapsed, formatTokens, type Activity } from "../../activity.ts";
 import { useNow } from "../../lib/clock.ts";
 import { attachmentLabel } from "../../lib/composer.ts";
-import type { BotBlock, ThreadItem } from "../../thread-items.ts";
+import { formatClock, formatProcessLine, formatResultLine } from "../../lib/thread-format.ts";
+import {
+  groupBotBlocks,
+  summarizeProcess,
+  type BotBlock,
+  type GroupedBotBlock,
+  type ProcessStep,
+  type ThreadItem,
+} from "../../thread-items.ts";
 import { ApprovalCard, QuestionCard, ToolCall } from "../Cards.tsx";
-import { AlertCircleIcon, CheckCircleIcon, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "../ChatBits.tsx";
+import { AlertCircleIcon, CheckCircleIcon, ChevronIcon, SpinnerIcon, StopSquareIcon, ThinkingBlock } from "../ChatBits.tsx";
 import { PaperclipIcon, RoleAvatar } from "../composer/ComposerIcons.tsx";
 import { CopyImageButton } from "../CopyImageButton.tsx";
 import { ENGINE_SHORT } from "../EnginePicker.tsx";
@@ -54,14 +62,14 @@ function MessageAttachments({ taskId, files }: { taskId: string; files: string[]
   );
 }
 
-/** Pesan Anda: gelembung kanan yang tenang (permukaan netral + garis tipis, selaras Geist). */
+/** Pesan Anda: gelembung kanan yang tenang, tanpa garis. */
 export function OwnerMessage({ text, attachments, taskId }: { text: string; attachments?: string[]; taskId: string }) {
   return (
     <div className="flex flex-col items-end">
       {text && (
         <div
           data-owner-bubble
-          className="max-w-[82%] break-words whitespace-pre-wrap rounded-[18px] rounded-br-[6px] border border-bubble-user-border bg-bubble-user px-4 py-2.5 text-[14px] leading-relaxed text-ink"
+          className="max-w-[82%] break-words whitespace-pre-wrap rounded-xl bg-bubble-user px-3.5 py-2.5 text-[14px] leading-relaxed text-ink"
         >
           {text}
         </div>
@@ -71,48 +79,113 @@ export function OwnerMessage({ text, attachments, taskId }: { text: string; atta
   );
 }
 
-/** Baris penutup giliran: hasil, lama, token, dan biaya — dalam bahasa pemilik. */
+/** Baris penutup giliran: teks redup kecil, merah hanya kalau gagal. */
 function ResultLine({ event }: { event: Extract<StoredEvent, { type: "result" }> }) {
-  const icon = event.interrupted ? (
-    <StopSquareIcon className="h-3.5 w-3.5" />
-  ) : event.isError ? (
-    <AlertCircleIcon className="h-3.5 w-3.5 text-tag-red-ink" />
-  ) : (
-    <CheckCircleIcon className="h-3.5 w-3.5" />
-  );
-  const outcome = event.interrupted ? "Dihentikan" : event.isError ? `Gagal (${event.subtype})` : "Selesai";
-  const parts = [
-    outcome,
-    event.background ? "dimulai agen sendiri" : undefined,
-    `${event.numTurns} putaran`,
-    formatElapsed(event.durationMs),
-    event.tokens !== undefined ? `${formatTokens(event.tokens)} token` : undefined,
-    // costUsd = total berjalan sesi; event lama belum punya biaya per turn.
-    event.turnCostUsd !== undefined
-      ? `$${event.turnCostUsd.toFixed(4)}`
-      : event.costUsd !== undefined
-        ? `total sesi $${event.costUsd.toFixed(4)}`
-        : undefined,
-  ].filter(Boolean);
   return (
-    <p data-thread-result className="flex items-center gap-1.5 border-t border-line pt-2 text-[11px] text-faint">
-      {icon}
-      <span className={event.isError && !event.interrupted ? "text-tag-red-ink" : undefined}>{parts.join(" · ")}</span>
+    <p data-thread-result className={`text-[11px] ${event.isError && !event.interrupted ? "text-tag-red-ink" : "text-faint"}`}>
+      {formatResultLine(event)}
     </p>
   );
 }
 
 function ErrorCallout({ message }: { message: string }) {
   return (
-    <div className="flex gap-2 rounded-lg border border-line bg-tag-red px-3 py-2 text-xs text-tag-red-ink">
+    <div className="flex gap-2 rounded-lg bg-tag-red px-3 py-2 text-xs text-tag-red-ink">
       <AlertCircleIcon className="mt-px h-3.5 w-3.5" />
       <p className="min-w-0 whitespace-pre-wrap break-words">{message}</p>
     </div>
   );
 }
 
-function renderBlock(block: BotBlock): ReactNode {
+function renderStep(step: ProcessStep): ReactNode {
+  if (step.kind === "thinking") {
+    return <ThinkingBlock key={step.key} text={step.text} durationMs={step.durationMs} live={false} />;
+  }
+  return (
+    <ToolCall
+      key={step.key}
+      name={step.name}
+      input={step.input}
+      result={step.result}
+      state={step.state}
+      startedAt={step.startedAt}
+      endedAt={step.endedAt}
+    />
+  );
+}
+
+const PROCESS_ICON = {
+  running: <SpinnerIcon className="h-3.5 w-3.5 text-accent" />,
+  done: <CheckCircleIcon className="h-3.5 w-3.5 text-faint" />,
+  failed: <AlertCircleIcon className="h-3.5 w-3.5 text-tag-red-ink" />,
+  stopped: <StopSquareIcon className="h-3.5 w-3.5 text-faint" />,
+} as const;
+
+/**
+ * Grup lipat proses AI (berpikir + pemanggilan tool berurutan dalam satu giliran).
+ * Bawaannya tertutup dalam satu baris ringkas supaya chat tetap bersih; klik untuk membuka seluruh
+ * rincian langkah dan klik lagi untuk melipatnya kembali.
+ */
+export const ProcessGroup = memo(function ProcessGroup({
+  steps,
+  liveThinking,
+}: {
+  steps: ProcessStep[];
+  liveThinking?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const summary = useMemo(() => summarizeProcess(steps, liveThinking), [steps, liveThinking]);
+  const running = summary.state === "running";
+  const stepCount = steps.length + (liveThinking ? 1 : 0);
+
+  return (
+    <div data-process-group={summary.state} className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((value) => !value)}
+        title={open ? "Lipat proses AI" : "Lihat rincian proses AI"}
+        className="flex max-w-full items-center gap-2 rounded py-0.5 text-left text-xs text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+      >
+        <span aria-hidden="true" className="flex shrink-0">
+          {PROCESS_ICON[summary.state]}
+        </span>
+        <span className="min-w-0 truncate tabular-nums">{formatProcessLine(summary, stepCount)}</span>
+        {running && stepCount > 1 && <span className="shrink-0 text-[11px] tabular-nums text-faint">{stepCount} langkah</span>}
+        {summary.failedCount > 0 && summary.state !== "failed" && (
+          <span className="shrink-0 text-[11px] tabular-nums text-tag-red-ink">{summary.failedCount} gagal</span>
+        )}
+        <ChevronIcon open={open} className="h-3.5 w-3.5 shrink-0 text-faint" />
+      </button>
+
+      {open && (
+        <div
+          id={bodyId}
+          className="mt-1.5 ml-[7px] flex flex-col gap-1 border-l border-line pl-4"
+        >
+          {steps.map(renderStep)}
+          {liveThinking && <ThinkingBlock text={liveThinking} live />}
+          {steps.length >= 8 && (
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="mt-1 w-fit rounded px-2 py-0.5 text-[11px] text-faint transition-colors hover:bg-hover/65 hover:text-muted"
+            >
+              Lipat proses
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+function renderGroupedBlock(block: GroupedBotBlock, liveThinking?: string): ReactNode {
   switch (block.kind) {
+    case "process":
+      return <ProcessGroup key={block.key} steps={block.steps} liveThinking={liveThinking} />;
     case "thinking":
       return <ThinkingBlock key={block.key} text={block.text} durationMs={block.durationMs} live={false} />;
     case "text":
@@ -148,23 +221,64 @@ function renderBlock(block: BotBlock): ReactNode {
   }
 }
 
-/** Satu giliran bot: kepala (avatar + nama) sekali per giliran, lalu blok-bloknya; `tail` = teks yang masih mengalir. */
-export function BotGroup({ role, header, blocks, tail }: { role: RoleId; header: boolean; blocks: BotBlock[]; tail?: ReactNode }) {
+export type LiveTail = { thinking?: string; text?: string };
+
+/** Satu giliran bot: kepala (avatar + nama) sekali per giliran, lalu blok-bloknya; `live` = teks/pikiran yang masih mengalir. */
+export function BotGroup({
+  role,
+  header,
+  at,
+  blocks,
+  live,
+}: {
+  role: RoleId;
+  header: boolean;
+  /** Waktu awal giliran, tampil sebagai jam di kepala. */
+  at?: string;
+  blocks: BotBlock[];
+  live?: LiveTail;
+}) {
+  const thinkingOnly = Boolean(live?.thinking) && !live?.text;
+  const grouped = useMemo(
+    () => groupBotBlocks(blocks, { hasLiveThinking: thinkingOnly }),
+    [blocks, thinkingOnly],
+  );
+  // Jika blok terakhir berupa grup proses dan agen masih berpikir (belum menulis teks jawaban),
+  // gabungkan indikator berpikir ke grup proses itu supaya tidak melompat-lompat baris baru.
+  const foldThinkingIntoLast = thinkingOnly && grouped.at(-1)?.kind === "process";
+  const trailingThinking = !foldThinkingIntoLast && live?.thinking ? live.thinking : undefined;
+  const hasTail = Boolean(trailingThinking || live?.text);
+
   return (
     <article aria-label={`Balasan ${ROLE_SHORT[role] ?? role}`} className="flex min-w-0 flex-col gap-2.5">
       {header && (
         <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
           <RoleAvatar role={role} />
           {ROLE_SHORT[role] ?? role}
+          {at && (
+            <time dateTime={at} title={new Date(at).toLocaleString("id-ID")} className="text-[11px] font-normal tabular-nums text-faint">
+              {formatClock(at)}
+            </time>
+          )}
         </p>
       )}
-      {blocks.map(renderBlock)}
-      {tail}
+      {grouped.map((block, index) =>
+        renderGroupedBlock(
+          block,
+          foldThinkingIntoLast && index === grouped.length - 1 ? live?.thinking : undefined,
+        ),
+      )}
+      {hasTail && (
+        <div key="live" data-live className="contents">
+          {trailingThinking && <ThinkingBlock text={trailingThinking} live={!live?.text} />}
+          {live?.text && <BotText text={live.text} streaming />}
+        </div>
+      )}
     </article>
   );
 }
 
-export function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): ReactNode {
+export function renderItem(item: ThreadItem, taskId: string, live?: LiveTail, at?: string): ReactNode {
   switch (item.kind) {
     case "user":
       return <OwnerMessage key={item.key} text={item.event.text} attachments={item.event.attachments} taskId={taskId} />;
@@ -172,7 +286,7 @@ export function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): 
       // Operan dari chat utama bisa membawa lampiran.
       return (
         <div key={item.key}>
-          <div className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">{item.event.text}</div>
+          <div className="whitespace-pre-wrap break-words border-l-2 border-line pl-3 text-xs leading-relaxed text-muted">{item.event.text}</div>
           {item.event.attachments && item.event.attachments.length > 0 && (
             <div className="flex justify-end">
               <MessageAttachments taskId={taskId} files={item.event.attachments} />
@@ -183,7 +297,7 @@ export function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): 
     case "handoff": {
       const event = item.event;
       return (
-        <p key={item.key} className="rounded-lg border border-line bg-tag-blue px-3 py-2 text-xs text-tag-blue-ink">
+        <p key={item.key} className="break-words text-xs text-accent-ink">
           Dioper: {ROLE_SHORT[event.from] ?? event.from}
           {engineTag(event.fromEngine, event.toEngine, event.fromEngine)} → {ROLE_SHORT[event.to] ?? event.to}
           {engineTag(event.fromEngine, event.toEngine, event.toEngine)}
@@ -193,18 +307,18 @@ export function renderItem(item: ThreadItem, taskId: string, tail?: ReactNode): 
     }
     case "notice":
       return (
-        <p key={item.key} data-thread-notice className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
+        <p key={item.key} data-thread-notice className="break-words text-xs text-muted">
           {item.event.text}
         </p>
       );
     case "compact":
       return (
-        <p key={item.key} data-thread-compact className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
+        <p key={item.key} data-thread-compact className="text-xs text-muted">
           Konteks diringkas {item.event.trigger === "auto" ? "otomatis" : "manual"} pada {formatTokens(item.event.preTokens)} token. Bot bisa kehilangan detail lama; laporan dan register tetap utuh.
         </p>
       );
     case "bot":
-      return <BotGroup key={item.key} role={item.role} header={item.header} blocks={item.blocks} tail={tail} />;
+      return <BotGroup key={item.key} role={item.role} header={item.header} at={at} blocks={item.blocks} live={live} />;
   }
 }
 

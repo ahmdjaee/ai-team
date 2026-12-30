@@ -1,19 +1,15 @@
 import { useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import { accountForEngine, engineAccount, useAccounts } from "../../accounts.ts";
 import { type EngineId, type EngineInfo, type RoleInfo, type RoleId, type SettingsView } from "../../api.ts";
+import { modelChipLabel, modelOptions, parseModelChoice, type EngineScope } from "../../lib/engine-options.ts";
 import { ENGINE_SHORT, botDefaultModel, modelName } from "../../lib/engines.ts";
-import { Combobox, type ComboOption } from "../Combobox.tsx";
+import { Combobox } from "../Combobox.tsx";
 import { Select } from "../Select.tsx";
 import { EngineIcon, RoleAvatar, GlobeIcon, ArrowRightIcon } from "./ComposerIcons.tsx";
 import { roleTitle } from "../../lib/composer.ts";
+import { settingsPath } from "../../lib/settings-tabs.ts";
 import type { BotChoiceState } from "../../hooks/useBotChoice.ts";
-const ENGINE_IDS: EngineId[] = ["claude", "antigravity"];
-
-/** Nama model tanpa nama mesinnya di depan: "Gemini 4 Hydrogen" → "4 Hydrogen". */
-function shortModel(name: string | undefined, engine: EngineId): string | undefined {
-  if (!name) return undefined;
-  const prefix = new RegExp(`^${engine === "claude" ? "claude" : "gemini"}[\\s-]+`, "i");
-  return name.replace(prefix, "") || name;
-}
 
 /** Model bawaan bot untuk mesin itu: Pengaturan → Bot, lalu `.env` (Claude) atau bawaan akun agy (Gemini). */
 function defaultModelOf(settings: SettingsView | undefined, roleInfo: RoleInfo | undefined, engine: EngineId, info?: EngineInfo): string | undefined {
@@ -43,9 +39,7 @@ export function RoleChip({
       title="Bot yang menerima pesan ini — atau ketik @ di kotak chat"
       disabled={disabled}
       listWidth={360}
-      className={`py-1 pl-1 pr-2.5 font-semibold text-ink ${
-        highlight ? "bg-accent-soft ring-1 ring-accent" : "bg-hover hover:bg-line-strong"
-      }`}
+      className={`h-8 pl-1 pr-2.5 font-semibold text-ink ${highlight ? "bg-accent-soft ring-1 ring-accent" : "hover:bg-hover"}`}
       trigger={
         <>
           <RoleAvatar role={choice.role} />
@@ -65,8 +59,8 @@ export function RoleChip({
 
 /**
  * Chip mesin + model: satu daftar, dikelompokkan per mesin. Baris pertama tiap mesin ("Bawaan bot",
- * "Bawaan Tanya") = model kosong, dengan nama model bawaannya di kanan; mesin tanpa akun siap tampil
- * nonaktif dengan alasannya.
+ * "Bawaan Tanya") = model kosong, dengan nama model bawaannya di sampingnya; mesin tanpa akun siap punya satu
+ * baris yang membuka Pengaturan.
  */
 export function EngineModelChip({
   engines,
@@ -77,6 +71,7 @@ export function EngineModelChip({
   onChange,
   disabled,
   align = "end",
+  scope = "task",
 }: {
   engines: EngineInfo[] | undefined;
   engine: EngineId;
@@ -88,31 +83,25 @@ export function EngineModelChip({
   disabled?: boolean;
   /** Sisi panel daftar terhadap chip; "end" untuk chip di sisi kanan toolbar. */
   align?: "start" | "end";
+  /** "service" untuk panel Tanya: hanya mesin layanan yang ditawarkan. */
+  scope?: EngineScope;
 }) {
-  const options: ComboOption[] = ENGINE_IDS.flatMap((id) => {
-    const info = engines?.find((entry) => entry.id === id);
-    const keywords = `${ENGINE_SHORT[id]} ${id}`;
-    if (!info?.available) {
-      return [{ value: `${id}:`, label: "Akun belum siap", hint: info?.reason ?? "Memeriksa akun…", group: id, disabled: true, keywords }];
-    }
-    const models = info.models ?? [];
-    const list: ComboOption[] = [
-      { value: `${id}:`, label: defaultLabel, meta: shortModel(modelName(models, defaultModel(id, info)), id), group: id, keywords },
-      ...models.map((item) => ({
-        value: `${id}:${item.id}`,
-        label: shortModel(item.name, id) ?? item.id,
-        hint: item.description,
-        group: id,
-        keywords: `${keywords} ${item.id} ${item.name}`,
-      })),
-    ];
-    if (id === engine && model && !models.some((item) => item.id === model)) {
-      list.push({ value: `${id}:${model}`, label: model, meta: "tidak terdaftar", group: id, keywords });
-    }
-    return list;
+  const navigate = useNavigate();
+  const accounts = useAccounts();
+  const options = modelOptions({
+    engines,
+    engine,
+    model,
+    defaultModel,
+    defaultLabel,
+    scope,
+    hasAccount: (id) => {
+      const account = accountForEngine(accounts, id);
+      return account !== undefined && engineAccount(account).state !== "none";
+    },
   });
   const info = engines?.find((entry) => entry.id === engine);
-  const shown = shortModel(modelName(info?.models, model ?? defaultModel(engine, info)), engine);
+  const label = modelChipLabel(engine, modelName(info?.models, model ?? defaultModel(engine, info)));
   return (
     <Combobox
       variant="chip"
@@ -120,13 +109,14 @@ export function EngineModelChip({
       align={align}
       value={`${engine}:${model ?? ""}`}
       onChange={(next) => {
-        const [id, ...rest] = next.split(":");
-        onChange(id as EngineId, rest.join(":") || undefined);
+        const picked = parseModelChoice(next);
+        if (picked.kind === "account") navigate(settingsPath("accounts"));
+        else onChange(picked.engine, picked.model);
       }}
       ariaLabel="Mesin dan model"
       title={info?.available === false ? info.reason : "Mesin dan model untuk pesan ini"}
-      searchPlaceholder="Cari model…"
-      emptyText="Tidak ada model yang cocok."
+      searchPlaceholder="Cari mesin atau model"
+      emptyText="Tidak ada mesin atau model yang cocok."
       disabled={disabled}
       className="min-w-0"
       renderGroup={(group) => (
@@ -136,11 +126,7 @@ export function EngineModelChip({
         </>
       )}
       trigger={
-        <>
-          <EngineIcon engine={engine} />
-          <span className="font-semibold text-ink">{ENGINE_SHORT[engine]}</span>
-          {shown && <span className="truncate">{shown}</span>}
-        </>
+        <span className="max-w-[11rem] truncate">{label}</span>
       }
       options={options}
     />
@@ -162,7 +148,7 @@ export function ModelChip({ roles, choice, disabled }: { roles: RoleInfo[]; choi
   );
 }
 
-/** Strip tipis di atas kotak ketik untuk bot yang memakai browser: URL yang diuji, bisa disunting di tempat. */
+/** Baris URL uji di puncak kartu kotak chat dan dialog aksi temuan, untuk bot yang memakai browser. */
 export function UrlStrip({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -206,5 +192,3 @@ export function HandoffStrip({ target, from, onCancel }: { target: string; from:
     </div>
   );
 }
-
-// ---------- kartu kotak chat ----------

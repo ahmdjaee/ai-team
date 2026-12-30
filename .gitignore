@@ -1,5 +1,5 @@
 # dependensi
-node_modules/
+node_modules
 
 # hasil build vite
 dist/
@@ -19,3 +19,4 @@ workspace/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/stage/
+.claude/worktrees/

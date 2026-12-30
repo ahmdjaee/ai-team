@@ -55,7 +55,10 @@ const CLOSE_GRACE_MS = 500;
  * untuk menyala. Menjamin `inflight` selalu selesai, jadi endpoint tidak pernah ikut menggantung.
  */
 const DEADLINE_SLACK_MS = 15_000;
-const SOURCE: Record<ProviderId, string> = { claude: "Claude Code", gemini: "Antigravity (agy)" };
+const SOURCE: Record<ProviderId, string> = { claude: "Claude Code", gemini: "Antigravity (agy)", opencode: "OpenCode" };
+
+/** Penyedia yang pemakaian langganannya bisa dibaca dari CLI-nya. */
+const USAGE_PROVIDERS: readonly ProviderId[] = ["claude", "gemini"];
 
 // ---------- Claude ----------
 
@@ -339,6 +342,7 @@ function accountIdentity(provider: ProviderId): string {
 
 /** Akun yang loginnya masih ada; yang belum ditambahkan atau perlu login ulang tidak dibaca. */
 export function usageReadable(provider: ProviderId): boolean {
+  if (!USAGE_PROVIDERS.includes(provider)) return false;
   const state = accountView(provider).state;
   return state === "ok" || state === "error";
 }
@@ -357,6 +361,19 @@ async function read(provider: ProviderId): Promise<AgentUsage> {
     const message = (error as Error).message || String(error);
     return { provider, source: SOURCE[provider], checkedAt, windows: [], error: `Gagal membaca pemakaian: ${message.slice(0, 200)}` };
   }
+}
+
+/** Pemakaian terakhir yang sudah ada di cache tanpa memicu subprocess CLI baru. */
+export function cachedAgentUsages(): AgentUsage[] {
+  const result: AgentUsage[] = [];
+  for (const provider of ["claude", "gemini"] as const) {
+    if (!usageReadable(provider)) continue;
+    const entry = cache.get(provider);
+    if (entry && entry.identity === accountIdentity(provider)) {
+      result.push(entry.usage);
+    }
+  }
+  return result;
 }
 
 /** Pemakaian satu agen; hasil yang umurnya di bawah semenit dipakai ulang kecuali `force`. */

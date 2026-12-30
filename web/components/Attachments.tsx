@@ -1,35 +1,19 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, docRawUrl, type DocContent, type DocInfo } from "../api.ts";
+import { fileName, formatFileSize, groupByFolder } from "../lib/attachments.ts";
 import { renderMarkdown } from "../markdown.ts";
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
+import { buttonClass } from "./Button.tsx";
+import { DownloadIcon } from "./report/ExportMenu.tsx";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
 }
 
-/** Kelompokkan per folder, urutan folder mengikuti urutan daftar dari server (akar lebih dulu). */
-function groupByFolder(docs: DocInfo[]): { folder: string; docs: DocInfo[] }[] {
-  const groups: { folder: string; docs: DocInfo[] }[] = [];
-  for (const doc of docs) {
-    const slash = doc.path.lastIndexOf("/");
-    const folder = slash < 0 ? "" : doc.path.slice(0, slash + 1);
-    const group = groups.find((item) => item.folder === folder);
-    if (group) group.docs.push(doc);
-    else groups.push({ folder, docs: [doc] });
-  }
-  return groups;
-}
-
 /** Berkas s.d. 512 KB di-parse sekali per isi, bukan setiap kali induknya render (mis. saat agen streaming). */
 const MarkdownDoc = memo(function MarkdownDoc({ text, taskId }: { text: string; taskId: string }) {
   const html = useMemo(() => renderMarkdown(text, taskId), [text, taskId]);
-  return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="markdown max-w-[720px] text-sm" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /** Lampiran tugas: berkas teks di folder tugas selain report.md dan gambar bukti. */
@@ -80,8 +64,8 @@ export const Attachments = memo(function Attachments({ taskId, docs }: { taskId:
 
   if (docs.length === 0) {
     return (
-      <div className="h-full overflow-y-auto px-6 py-5">
-        <p className="rounded-lg border border-line bg-panel p-3 text-sm text-muted">
+      <div className="h-full overflow-y-auto px-6 py-8">
+        <p className="mx-auto max-w-[720px] text-sm leading-relaxed text-muted">
           Tugas ini belum punya lampiran. Berkas apa pun selain `report.md` dan gambar bukti yang ditulis agen ke folder
           tugas akan muncul di sini.
         </p>
@@ -90,71 +74,79 @@ export const Attachments = memo(function Attachments({ taskId, docs }: { taskId:
   }
 
   const isMarkdown = selected?.toLowerCase().endsWith(".md") ?? false;
+  const current = docs.find((doc) => doc.path === selected);
 
   return (
     <div className="flex h-full min-h-0">
-      <aside className="w-64 shrink-0 overflow-y-auto border-r border-line py-3">
+      <aside aria-label="Daftar lampiran" className="w-80 shrink-0 overflow-y-auto border-r border-line p-2">
         {groupByFolder(docs).map((group) => (
-          <div key={group.folder || "."} className="mb-2">
+          <div key={group.folder || "."} className="mb-3">
             {group.folder && (
-              <h3 className="px-3 py-1 font-mono text-[11px] uppercase tracking-wide text-faint">{group.folder}</h3>
+              <h3 title={group.folder} className="truncate px-2 pb-1.5 pt-2 text-[11px] font-medium text-faint">
+                {group.folder}
+              </h3>
             )}
-            {group.docs.map((doc) => {
-              const name = doc.path.slice(doc.path.lastIndexOf("/") + 1);
-              return (
-                <button
-                  key={doc.path}
-                  onClick={() => select(doc.path)}
-                  className={`block w-full px-3 py-1.5 text-left ${
-                    selected === doc.path ? "bg-hover text-ink" : "text-muted hover:bg-hover"
-                  }`}
-                >
-                  <span className="block truncate text-xs">{name}</span>
-                  <span className="block text-[11px] text-faint">
-                    {formatSize(doc.size)} · {formatDate(doc.mtime)}
-                  </span>
-                </button>
-              );
-            })}
+            {group.docs.map((doc) => (
+              <button
+                key={doc.path}
+                type="button"
+                aria-current={selected === doc.path ? "true" : undefined}
+                title={`${doc.path} · ${formatDate(doc.mtime)}`}
+                onClick={() => select(doc.path)}
+                className={`flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-ink ${
+                  selected === doc.path ? "bg-hover font-medium" : "hover:bg-hover/60"
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate text-xs">{fileName(doc.path)}</span>
+                <span className="shrink-0 text-[11px] font-normal tabular-nums text-faint">{formatFileSize(doc.size)}</span>
+              </button>
+            ))}
           </div>
         ))}
       </aside>
 
-      <section className="min-w-0 flex-1 overflow-y-auto">
-        <div className="flex items-center gap-3 border-b border-line px-6 py-2">
-          <span className="truncate font-mono text-xs text-muted">{selected}</span>
+      <section aria-label="Pratinjau lampiran" className="min-w-0 flex-1 overflow-y-auto px-6 pb-8">
+        <div className="flex min-h-14 items-center gap-3 py-3">
+          <h2 title={selected} className="min-w-0 truncate font-mono text-xs font-medium text-ink">
+            {selected}
+          </h2>
+          {current && (
+            <span className="shrink-0 text-[11px] text-faint">
+              {formatFileSize(current.size)} · {formatDate(current.mtime)}
+            </span>
+          )}
           {selected && (
             <a
               href={docRawUrl(taskId, selected)}
-              className="ml-auto shrink-0 rounded-lg border border-line-strong px-2 py-1 text-xs text-ink hover:bg-hover"
+              title={`Unduh ${fileName(selected)}`}
+              className={buttonClass({ variant: "secondary", size: "xs", className: "ml-auto shrink-0" })}
             >
+              <DownloadIcon />
               Unduh
             </a>
           )}
         </div>
 
-        <div className="px-6 py-5">
-          {error && <p className="rounded-lg border border-line bg-tag-red p-3 text-sm text-tag-red-ink">{error}</p>}
-          {!error && !content && <p className="text-sm text-faint">Memuat…</p>}
-          {content?.binary && (
-            <p className="rounded-lg border border-line bg-panel p-3 text-sm text-muted">
-              Bukan berkas teks — pakai tombol Unduh untuk membukanya di luar aplikasi.
-            </p>
-          )}
-          {content?.truncated && (
-            <p className="mb-3 rounded-lg border border-line bg-tag-yellow p-2 text-xs text-tag-yellow-ink">
-              Hanya 512 KB pertama yang ditampilkan — unduh untuk versi penuh.
-            </p>
-          )}
-          {content?.text !== undefined &&
-            (isMarkdown ? (
-              <MarkdownDoc text={content.text} taskId={taskId} />
-            ) : (
-              <pre className="overflow-x-auto rounded-lg border border-line bg-page p-3 font-mono text-xs leading-relaxed text-ink">
-                {content.text}
-              </pre>
-            ))}
-        </div>
+        {error && <p className="rounded-lg bg-tag-red p-3 text-sm text-tag-red-ink">{error}</p>}
+        {!error && !content && <p className="text-sm text-faint">Memuat…</p>}
+        {content?.binary && (
+          <p className="rounded-lg border border-line bg-sunken px-4 py-10 text-center text-sm text-muted">
+            Bukan berkas teks — pakai tombol Unduh untuk membukanya di luar aplikasi.
+          </p>
+        )}
+        {content?.truncated && (
+          <p className="mb-3 rounded-lg bg-tag-yellow px-3 py-2 text-xs text-tag-yellow-ink">
+            Hanya 512 KB pertama yang ditampilkan — unduh untuk versi penuh.
+          </p>
+        )}
+        {content?.text !== undefined &&
+          (isMarkdown ? (
+            <MarkdownDoc text={content.text} taskId={taskId} />
+          ) : (
+            <pre className="overflow-x-auto rounded-lg border border-line bg-sunken p-4 font-mono text-xs leading-relaxed text-ink">
+              {content.text}
+            </pre>
+          ))}
       </section>
     </div>
   );

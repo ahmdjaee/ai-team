@@ -69,6 +69,9 @@ expect("Grep", toolPhrase("Grep", { pattern: "deriveActivity" }), "Mencari deriv
 expect("TodoWrite tanpa sasaran", toolTitle("TodoWrite", { todos: [] }), { verb: "Memperbarui daftar kerja" });
 expect("browser", toolPhrase("mcp__browser__open", { url: "http://localhost:3000" }), "Membuka halaman http://localhost:3000");
 expect("browser tanpa isian", toolPhrase("mcp__browser__screenshot", {}), "Mengambil screenshot");
+expect("browser batch", toolPhrase("mcp__browser__batch", { steps: [{ action: "fill" }, { action: "click" }] }), "Menjalankan rangkaian aksi 2 langkah");
+expect("browser network", toolPhrase("mcp__browser__network", { url: "/api/save" }), "Memeriksa jaringan /api/save");
+expect("browser make_file", toolPhrase("mcp__browser__make_file", {}), "Membuat berkas uji");
 expect("browser tool baru", toolTitle("mcp__browser__zoom", {}).verb, "Browser · zoom");
 expect("team", toolPhrase("mcp__team__findings_list", {}), "Membaca daftar temuan");
 expect("MCP asing", toolPhrase("mcp__github__create_issue", { title: "x" }), "github · create_issue");

@@ -1,7 +1,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { findingDetailFor, findingsListFor, recordRetestFor, rememberFor, reportFixedFor, siblingDetail, siblingList } from "../context.ts";
-import { ROLES, ROLE_IDS } from "../roles.ts";
+import { allRoleIds, isRoleId, isWriteWorkspaceRole, roleOrFallback } from "../roles.ts";
 import { getTask, updateTask } from "../tasks.ts";
 import type { RoleId } from "../types.ts";
 
@@ -30,7 +30,7 @@ export function findingStatusTools(taskId: string, role: RoleId) {
   if (role === "uiux") return [];
   // Penguji tidak pernah memperbaiki: QA menguji ulang perilaku, Reviewer me-review ulang temuan kode.
   if (role === "qa" || role === "reviewer") {
-    const text = RETEST_TEXT[role];
+    const text = role === "qa" ? RETEST_TEXT.qa : RETEST_TEXT.reviewer;
     return [
       tool(
         "finding_retest",
@@ -48,6 +48,7 @@ export function findingStatusTools(taskId: string, role: RoleId) {
       ),
     ];
   }
+  if (!isWriteWorkspaceRole(role)) return [];
   return [
     tool(
       "finding_report_fixed",
@@ -103,10 +104,18 @@ export function createTeamServer(taskId: string, role: RoleId) {
         "suggest_handoff",
         "Usulkan tugas ini dilanjutkan oleh bot lain (mis. QA menemukan bug dan mengusulkan Engineer). Usulan hanya muncul sebagai tombol untuk pemilik produk; Anda tetap harus menutup pekerjaan dengan ringkasan serah terima.",
         {
-          role: z.enum(ROLE_IDS as [RoleId, ...RoleId[]]).describe("bot yang diusulkan melanjutkan"),
+          role: z
+            .string()
+            .describe(`bot yang diusulkan melanjutkan (${allRoleIds().join(", ")})`),
           note: z.string().describe("apa yang perlu dikerjakan bot itu, ringkas"),
         },
         async (args) => {
+          if (!isRoleId(args.role)) {
+            return {
+              content: [{ type: "text", text: `ERROR: role “${args.role}” tidak dikenal (pilihan: ${allRoleIds().join(", ")})` }],
+              isError: true,
+            };
+          }
           if (!getTask(taskId)) {
             return { content: [{ type: "text", text: "ERROR: tugas tidak ditemukan" }], isError: true };
           }
@@ -115,7 +124,7 @@ export function createTeamServer(taskId: string, role: RoleId) {
             content: [
               {
                 type: "text",
-                text: `Usulan operan ke ${ROLES[args.role].title} dicatat. Pemilik produk yang memutuskan; lanjutkan menutup pekerjaan Anda.`,
+                text: `Usulan operan ke ${roleOrFallback(args.role).title} dicatat. Pemilik produk yang memutuskan; lanjutkan menutup pekerjaan Anda.`,
               },
             ],
           };
