@@ -134,6 +134,9 @@ export class AcpTaskRunner implements AgentRunner {
   private readonly decisions = new Map<string, "allow" | "deny">();
   /** Alasan tolak per toolCallId, untuk isi hasil tool (agy tidak mengirim pesan error-nya). */
   private readonly denyReasons = new Map<string, string>();
+  /** Tool yang sudah dinilai gerbang `permission` selama proses ini hidup, dan argumen terakhir tool yang belum selesai. */
+  private readonly judged = new Set<string>();
+  private readonly seenCalls = new Map<string, { name: string; args: Record<string, unknown> }>();
   private readonly mapper: AcpEventMapper;
   private backgroundTurn = false;
   private backgroundStarted = 0;
@@ -623,6 +626,7 @@ export class AcpTaskRunner implements AgentRunner {
       return { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
     };
     if (this.sessionId && params.sessionId !== this.sessionId) return reject();
+    this.judged.add(id);
     const answer = await this.onHook({ toolCall: { id, name, args }, conversationId: this.sessionId });
     this.decisions.delete(id);
     if (answer.decision === "allow") {
@@ -644,9 +648,48 @@ export class AcpTaskRunner implements AgentRunner {
     if ((update.status === "completed" || update.status === "failed") && typeof update.toolCallId === "string") {
       this.decisions.delete(update.toolCallId);
     }
+    const ungated = this.dialect.gate === "permission" ? this.ungatedTool(update) : undefined;
     const active = this.mapper.update(update);
+    if (ungated) {
+      this.stopUngated(ungated);
+      return;
+    }
     if (active && !this.turn && !this.busy) this.noteBackground();
     if (this.backgroundTurn) this.armBackgroundQuiet();
+  }
+
+  /**
+   * Nama tool yang SUDAH selesai tanpa pernah menanyakan izin. Pada gerbang `permission` pagar hanya berlaku kalau CLI
+   * mau bertanya, jadi ini tanda config pagarnya tidak dipakai. Tool yang gagal tidak dihitung: ditolak config pagar
+   * atau argumennya salah, tidak ada yang berjalan.
+   */
+  private ungatedTool(update: Record<string, unknown>): string | undefined {
+    const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
+    if (!id) return undefined;
+    const before = this.seenCalls.get(id);
+    const name = typeof update.name === "string" && update.name ? update.name : (before?.name ?? (typeof update.title === "string" ? update.title : ""));
+    const args = update.rawInput && typeof update.rawInput === "object" ? (update.rawInput as Record<string, unknown>) : (before?.args ?? {});
+    if (update.status !== "completed" && update.status !== "failed") {
+      this.seenCalls.set(id, { name, args });
+      return undefined;
+    }
+    this.seenCalls.delete(id);
+    const asked = this.judged.has(id);
+    if (asked || update.status === "failed" || this.dialect.runsWithoutAsking?.(name, args)) return undefined;
+    return name || "tidak bernama";
+  }
+
+  /** Pagar terbukti tidak berlaku: matikan mesinnya sekarang, jangan menunggu tool berikutnya. */
+  private stopUngated(name: string): void {
+    this.emit({
+      type: "error",
+      message: `${this.dialect.name} menjalankan tool \`${name}\` tanpa meminta izin ke pagar AI Team, jadi giliran ini dihentikan. Periksa hasil tool itu. Biasanya ini berarti config izin ${this.dialect.name} berubah; pakai mesin lain untuk tugas ini sampai penyebabnya jelas.`,
+    });
+    const turn = this.turn;
+    void this.stopProcess();
+    if (this.backgroundTurn) this.endBackground(true);
+    this.setStatus("error");
+    if (turn) this.completeTurn(turn, "error_during_execution", true);
   }
 
   // ---------- turn latar (dimulai agy sendiri) ----------
@@ -977,6 +1020,8 @@ export class AcpTaskRunner implements AgentRunner {
     this.proc = undefined;
     this.sessionDir = undefined;
     this.decisions.clear();
+    this.judged.clear();
+    this.seenCalls.clear();
     this.denyReasons.clear();
     if (!proc) return;
     await proc.mcp.revoke();

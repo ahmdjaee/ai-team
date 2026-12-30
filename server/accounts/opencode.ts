@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { findLoginUrl, findOnPath, noBrowserEnv, safeMessage, type ProviderDefinition, type ProviderRuntime } from "ai-agent-auth";
@@ -40,6 +41,9 @@ export const OPENCODE_STRIPPED_ENV = [
   "BIFROST_API_KEY",
 ] as const;
 
+/** Sumber config lain yang dimuat sesudah config pagar, jadi satu variabel env bisa membalik seluruh pagar. */
+export const OPENCODE_CONFIG_ENV = ["OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG_DIR"] as const;
+
 export type OpencodeDirs = { data: string; config: string; state: string; cache: string; probe: string };
 
 export function opencodeDirs(dir: string): OpencodeDirs {
@@ -74,13 +78,19 @@ export const OPENCODE_GUARD_CONFIG = {
   ],
 } as const;
 
-/** Tulis ulang config pagar setiap kali OpenCode dijalankan, supaya isinya pulih kalau pernah diubah. */
+/**
+ * Tulis ulang config pagar setiap kali OpenCode dijalankan, supaya isinya pulih kalau pernah diubah. Ditulis ke berkas
+ * sementara lalu dipindah: OpenCode menganggap config kosong sebagai "semua boleh", jadi proses lain yang sedang mulai
+ * tidak boleh sempat melihat berkas setengah jadi.
+ */
 export function ensureOpencodeConfig(dir: string): void {
   const dirs = opencodeDirs(dir);
   for (const path of Object.values(dirs)) mkdirSync(path, { recursive: true, mode: 0o700 });
   const file = opencodeConfigFile(dir);
   mkdirSync(join(dirs.config, "opencode"), { recursive: true, mode: 0o700 });
-  writeFileSync(file, `${JSON.stringify(OPENCODE_GUARD_CONFIG, null, 2)}\n`, { mode: 0o600 });
+  const draft = `${file}.${randomUUID()}.tmp`;
+  writeFileSync(draft, `${JSON.stringify(OPENCODE_GUARD_CONFIG, null, 2)}\n`, { mode: 0o600 });
+  renameSync(draft, file);
 }
 
 /** Env proses OpenCode milik app. */
@@ -94,8 +104,11 @@ export function opencodeEnv(dir: string, base: Env): Env {
     XDG_CACHE_HOME: dirs.cache,
     // Tanpa ini OpenCode ikut membaca skill, perintah, dan prompt Claude Code milik pemilik.
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    // Config di workspace, semua folder induknya, dan `~/.opencode` dimuat sesudah config pagar dan bisa mengizinkan
+    // tool tanpa ditanya. Dengan ini hanya config pagar yang dibaca (diperiksa lewat `opencode debug config`).
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
   };
-  for (const name of OPENCODE_STRIPPED_ENV) env[name] = undefined;
+  for (const name of [...OPENCODE_STRIPPED_ENV, ...OPENCODE_CONFIG_ENV]) env[name] = undefined;
   return env;
 }
 

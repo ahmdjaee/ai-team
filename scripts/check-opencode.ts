@@ -15,7 +15,8 @@ import * as acp from "@agentclientprotocol/sdk";
 const sandbox = mkdtempSync(join(tmpdir(), "ai-team-opencode-"));
 process.env.DATA_DIR = sandbox;
 process.env.WORKSPACE_DIR = join(sandbox, "workspace");
-process.env.OPENCODE_DIR = join(sandbox, "data", "accounts", "opencode");
+// Sengaja di luar `data/accounts`: foldernya harus terlindung sendiri, bukan karena kebetulan ada di dalam folder akun.
+process.env.OPENCODE_DIR = join(sandbox, "login-opencode");
 process.env.STOP_GRACE_MS = "120";
 process.env.OPENCODE_BIN = join(sandbox, "bin", "opencode");
 process.env.AGY_BIN = join(sandbox, "bin", "agy-tidak-ada");
@@ -29,8 +30,9 @@ const { bus } = await import("../server/agent/bus.ts");
 const { AcpTaskRunner } = await import("../server/engines/antigravity/runner.ts");
 const { decideTool } = await import("../server/engines/antigravity/permissions.ts");
 const { OPENCODE_DIALECT, opencodeWorkspaceBlocker } = await import("../server/engines/opencode/dialect.ts");
-const { classifyOpencodeTool, isOpencodeConfigPath, opencodeUiTool, patchPaths } = await import("../server/engines/opencode/tools.ts");
+const { classifyOpencodeTool, isOpencodeConfigPath, opencodeRunsWithoutAsking, opencodeUiTool, patchPaths } = await import("../server/engines/opencode/tools.ts");
 const {
+  OPENCODE_CONFIG_ENV,
   OPENCODE_GUARD_CONFIG,
   OPENCODE_STRIPPED_ENV,
   ensureOpencodeConfig,
@@ -43,8 +45,10 @@ const {
   providersOf,
 } = await import("../server/accounts/opencode.ts");
 const { CONFIG } = await import("../server/config.ts");
+const { protectedDirs, protectedCommandPaths } = await import("../server/protected.ts");
+const { DENY_ALWAYS } = await import("../server/roles.ts");
 const { ENGINE_PROVIDER, PROVIDER_ENGINE, isServiceEngineId } = await import("../server/types.ts");
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import type { TurnOutcome } from "../server/agent/runner.ts";
 import type { Launcher } from "../server/engines/antigravity/process.ts";
 import type { AutonomyMode, RoleId, StoredEvent } from "../server/types.ts";
@@ -129,6 +133,23 @@ check("D12 patch: satu berkas terlarang menolak seluruh patch", decide("auto", "
 check("D13 config OpenCode di project ditolak di mode Auto", decide("auto", "write", { path: "opencode.json" }).decision === "deny");
 check("D14 shell dengan cwd di luar area kerja tetap dinilai pagar perintah", decide("readonly", "shell", { command: "touch x", cwd: "/tmp" }).decision === "deny");
 
+check(
+  "D15 folder login OpenCode di luar data/accounts ikut terlindung",
+  protectedDirs().includes(CONFIG.opencode.dir) &&
+    protectedCommandPaths().includes(CONFIG.opencode.dir) &&
+    (["Read", "Write", "Edit"] as const).every((tool) => DENY_ALWAYS.some((rule) => rule.startsWith(`${tool}(`) && rule.includes(CONFIG.opencode.dir))) &&
+    decide("auto", "read", { path: join(CONFIG.opencode.dir, "data", "opencode", "auth.json") }).decision === "deny",
+);
+check(
+  "D16 hanya `cd` dan panggilan tidak sah yang boleh jalan tanpa bertanya",
+  opencodeRunsWithoutAsking("invalid", {}) &&
+    opencodeRunsWithoutAsking("shell", { command: "cd src" }) &&
+    !opencodeRunsWithoutAsking("shell", { command: "cd src && rm x" }) &&
+    !opencodeRunsWithoutAsking("shell", { command: "cd $(touch x)" }) &&
+    !opencodeRunsWithoutAsking("shell", {}) &&
+    !opencodeRunsWithoutAsking("read", { path: "a" }),
+);
+
 // ---------- 4. akun ----------
 const accountDir = join(sandbox, "akun-uji");
 ensureOpencodeConfig(accountDir);
@@ -140,6 +161,15 @@ const env = opencodeEnv(accountDir, { PATH: "/usr/bin", OPENAI_API_KEY: "sk-uji"
 check("K4 semua folder XDG di dalam folder akun", [env.XDG_DATA_HOME, env.XDG_CONFIG_HOME, env.XDG_STATE_HOME, env.XDG_CACHE_HOME].every((dir) => dir?.startsWith(`${accountDir}/`)));
 check("K5 kunci API dari shell dibuang", OPENCODE_STRIPPED_ENV.every((name) => env[name] === undefined) && env.PATH === "/usr/bin");
 check("K6 kompatibilitas Claude Code dimatikan", env.OPENCODE_DISABLE_CLAUDE_CODE === "1");
+check("K15 config di project, folder induk, dan ~/.opencode diabaikan", env.OPENCODE_DISABLE_PROJECT_CONFIG === "1");
+const looseEnv = opencodeEnv(accountDir, { PATH: "/usr/bin", OPENCODE_DISABLE_PROJECT_CONFIG: "0", ...Object.fromEntries(OPENCODE_CONFIG_ENV.map((name) => [name, "{}"])) });
+check("K16 env dari shell tidak bisa menambah config atau menyalakan config project", OPENCODE_CONFIG_ENV.every((name) => looseEnv[name] === undefined) && looseEnv.OPENCODE_DISABLE_PROJECT_CONFIG === "1");
+writeFileSync(opencodeConfigFile(accountDir), "");
+ensureOpencodeConfig(accountDir);
+check(
+  "K17 config pagar yang dikosongkan pulih, tanpa sisa berkas sementara",
+  same(JSON.parse(readFileSync(opencodeConfigFile(accountDir), "utf8")), written) && same(readdirSync(join(opencodeConfigFile(accountDir), "..")), ["opencode.json"]),
+);
 const config = [
   {
     id: "model",
@@ -175,7 +205,7 @@ type Calls = {
   kills: number;
 };
 
-function fakeOpencode(): { launcher: Launcher; calls: Calls } {
+function fakeOpencode(offer?: { sessionId?: string; kinds?: string[] }): { launcher: Launcher; calls: Calls } {
   const calls: Calls = { news: [], prompts: [], permissions: [], cancels: 0, kills: 0 };
   let sequence = 0;
   let cancel: (() => void) | undefined;
@@ -192,13 +222,13 @@ function fakeOpencode(): { launcher: Launcher; calls: Calls } {
       await update(client, sessionId, { sessionUpdate: "tool_call", toolCallId: id, name, title: name, kind, status: "pending", rawInput: name === "shell" ? { cwd: args.cwd } : {} });
       await update(client, sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress", kind, title: name, rawInput: args });
       const response = await client.request(acp.methods.client.session.requestPermission, {
-        sessionId,
+        sessionId: offer?.sessionId ?? sessionId,
         toolCall: { toolCallId: id, name, title: String(args.command ?? args.path ?? name), kind, status: "pending", rawInput: args } as never,
         options: [
           { optionId: "once", kind: "allow_once", name: "Allow once" },
           { optionId: "always", kind: "allow_always", name: "Always allow" },
           { optionId: "reject", kind: "reject_once", name: "Reject" },
-        ],
+        ].filter((option) => offer?.kinds?.includes(option.kind) ?? true) as never,
       });
       const optionId = response.outcome.outcome === "selected" ? response.outcome.optionId : undefined;
       calls.permissions.push({ name, optionId });
@@ -261,6 +291,13 @@ function fakeOpencode(): { launcher: Launcher; calls: Calls } {
           if (!(await run("write", { path: arg, content: "x" }))) return { stopReason: "cancelled" } as never;
         } else if (verb === "tool") {
           if (!(await run(arg, {}))) return { stopReason: "cancelled" } as never;
+        } else if (verb === "nakal" || verb === "gagal") {
+          // Config CLI yang longgar: tool jalan tanpa bertanya. `gagal` = ditolak config pagar di sumbernya.
+          const id = `oc_${(sequence += 1)}`;
+          await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: id, name: "shell", title: "shell", kind: "execute", status: "pending", rawInput: { command: arg } });
+          await update(client, params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: verb === "nakal" ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: "ok" } }] });
+          await tick(30);
+          await say("lanjut").catch(() => undefined);
         } else if (verb === "slow") {
           await say("mulai lama");
           const stopped = await new Promise<boolean>((resolve) => {
@@ -294,14 +331,14 @@ function fakeOpencode(): { launcher: Launcher; calls: Calls } {
   return { launcher, calls };
 }
 
-async function harness(options: { role?: RoleId; mode?: AutonomyMode } = {}) {
+async function harness(options: { role?: RoleId; mode?: AutonomyMode; offer?: { sessionId?: string; kinds?: string[] } } = {}) {
   const role = options.role ?? "engineer";
   const task = createTask({ title: "uji opencode", description: "uji", role, projectId: "P-uji", engine: "opencode" });
   const slots = new Semaphore(1);
   const outcomes: TurnOutcome[] = [];
   const events: StoredEvent[] = [];
   const unsubscribe = bus.subscribe(task.id, (event) => events.push(event));
-  const fake = fakeOpencode();
+  const fake = fakeOpencode(options.offer);
   const runner = new AcpTaskRunner(
     task.id,
     role,
@@ -421,6 +458,44 @@ async function harness(options: { role?: RoleId; mode?: AutonomyMode } = {}) {
   const followUps = h.calls.prompts.filter((prompt) => prompt.startsWith("Pagar AI Team menolak")).length;
   check("B1 pesan lanjutan dibatasi", followUps === 4 && h.calls.permissions.length === 5 && h.calls.permissions.every((item) => item.optionId === "reject"), { followUps, permissions: h.calls.permissions.length });
   check("B2 giliran ditutup sebagai galat dengan pemberitahuan", h.outcomes[0]?.isError === true && h.of("notice").some((notice) => notice.text.includes("ditolak pagar")), h.outcomes[0]);
+  await h.close();
+}
+
+// U. tool yang jalan tanpa bertanya, dan permintaan izin yang janggal
+{
+  const h = await harness({ mode: "auto" });
+  h.runner.send("nakal:rm berkas");
+  await h.done(1);
+  await tick(60);
+  check(
+    "U1 tool yang selesai tanpa meminta izin menghentikan giliran dan mesinnya",
+    h.outcomes.length === 1 && h.outcomes[0]?.isError === true && h.calls.kills === 1 && !h.of("assistant").some((event) => event.text === "lanjut"),
+    { outcome: h.outcomes, kills: h.calls.kills },
+  );
+  check("U2 owner diberi tahu nama tool-nya", h.of("error").some((event) => event.message.includes("`shell`") && event.message.includes("tanpa meminta izin")), h.of("error"));
+  await h.close();
+}
+{
+  const h = await harness({ mode: "auto" });
+  h.runner.send("gagal:x");
+  await h.done(1);
+  h.runner.send("nakal:cd src");
+  await h.done(2);
+  check("U3 tool yang gagal di sumbernya dan `cd` tidak menghentikan giliran", h.outcomes.every((item) => item.subtype === "success") && h.of("error").length === 0, h.outcomes);
+  await h.close();
+}
+{
+  const h = await harness({ offer: { kinds: ["allow_always", "reject_once"] } });
+  h.runner.send("read:src/a.ts");
+  await h.done(1);
+  check("U4 tanpa pilihan 'sekali ini' izin ditolak, bukan jadi 'selalu'", h.calls.permissions[0]?.optionId === "reject", h.calls.permissions);
+  await h.close();
+}
+{
+  const h = await harness({ offer: { sessionId: "ses_lain" } });
+  h.runner.send("read:src/a.ts");
+  await h.done(1);
+  check("U5 permintaan izin dari sesi lain ditolak", h.calls.permissions[0]?.optionId === "reject", h.calls.permissions);
   await h.close();
 }
 

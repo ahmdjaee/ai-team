@@ -74,6 +74,7 @@ export const DENY_ALWAYS = [
       CONFIG.dbConfigsDir,
       CONFIG.trackerConfigsDir,
       CONFIG.antigravity.dir,
+      CONFIG.opencode.dir,
       PERSONAL_GEMINI_DIR,
     ]),
   ].flatMap((dir) => [

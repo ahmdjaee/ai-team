@@ -6,7 +6,7 @@ import { isOpencodeAuthError, launchOpencodeProcess } from "../../accounts/openc
 import { CONFIG } from "../../config.ts";
 import type { AcpDialect } from "../acp-dialect.ts";
 import type { Launcher } from "../antigravity/process.ts";
-import { classifyOpencodeTool, opencodeUiTool } from "./tools.ts";
+import { classifyOpencodeTool, opencodeRunsWithoutAsking, opencodeUiTool } from "./tools.ts";
 
 /**
  * Catatan untuk persona yang ditulis dengan nama tool Claude Code. Persona tidak disalin per mesin: cukup padanan
@@ -19,6 +19,7 @@ Anda berjalan di OpenCode CLI, bukan Claude Code. Padanan nama tool yang disebut
 - Bash → \`shell\`; Read/Edit/Write → \`read\`/\`edit\`/\`write\`; Grep/Glob → \`grep\`/\`glob\`.
 - \`mcp__team__<tool>\` → \`team_<tool>\`, \`mcp__browser__<tool>\` → \`browser_<tool>\`, \`mcp__db__<tool>\` → \`db_<tool>\`.
 - AskUserQuestion → tidak ada tool-nya di sini. Tulis pertanyaan untuk owner sebagai teks biasa, lalu akhiri giliran; jawabannya datang di pesan berikutnya.
+- \`AGENTS.md\` dan \`CLAUDE.md\` project tidak dimuat otomatis di mesin ini. Kalau ada di folder kerja, baca dulu sebelum mulai.
 Aturan AI Team untuk mesin ini:
 - Jangan memakai subagen, skill, Code Mode, pembuatan gambar, atau browser bawaan OpenCode — semuanya ditolak. Kerjakan langsung di sesi ini.
 - Setiap tool dinilai pagar AI Team sebelum berjalan. Kalau sebuah tool ditolak, giliran berhenti dan alasannya dikirim di pesan berikutnya: baca alasannya dan sesuaikan rencana; jangan mencari jalan memutar.
@@ -61,6 +62,7 @@ export const OPENCODE_DIALECT: AcpDialect = {
   classify: classifyOpencodeTool,
   uiTool: opencodeUiTool,
   gate: "permission",
+  runsWithoutAsking: opencodeRunsWithoutAsking,
   systemPrompt: "preamble",
   workspaceBlocker: opencodeWorkspaceBlocker,
   deferEmptyToolCalls: true,

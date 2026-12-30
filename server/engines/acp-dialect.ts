@@ -31,6 +31,11 @@ export type AcpDialect = {
    */
   gate: "hook" | "permission";
   /**
+   * Khusus gerbang `permission`: panggilan yang memang selesai tanpa ditanyakan CLI dan tidak menyentuh apa pun. Tool
+   * lain yang selesai tanpa bertanya dianggap melewati pagar, dan gilirannya dihentikan.
+   */
+  runsWithoutAsking?: (name: string, args: Record<string, unknown>) => boolean;
+  /**
    * `meta`: persona dikirim sebagai system prompt sesi lewat `_meta`. `preamble`: mesin tidak punya tempat itu, jadi
    * persona dikirim sebagai pembuka pesan pertama setiap kali prosesnya mulai.
    */

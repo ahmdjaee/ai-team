@@ -33,6 +33,15 @@ export function isOpencodeConfigPath(path: string): boolean {
   return name === "opencode.json" || name === "opencode.jsonc" || /(^|\/)\.opencode(\/|$)/.test(path);
 }
 
+/**
+ * Panggilan yang diselesaikan OpenCode tanpa bertanya walau config pagarnya berlaku: `invalid` (argumen salah, isinya hanya
+ * pesan galat) dan perintah yang cuma `cd <folder>`. Selain itu harus selalu ada permintaan izin.
+ */
+export function opencodeRunsWithoutAsking(name: string, args: Record<string, unknown>): boolean {
+  if (name === "invalid") return true;
+  return name === "shell" && /^\s*cd(\s+[\w./~@+-]+)?\s*$/.test(str(args.command));
+}
+
 /** Path yang disentuh sebuah patch (`*** Update File: x`, `*** Add File: x`, `+++ b/x`). */
 export function patchPaths(patch: string): string[] {
   const paths = new Set<string>();
