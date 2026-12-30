@@ -549,13 +549,18 @@ export class DialogWatcher {
   private dialogs: string[] = [];
   private cursor = 0;
   private armed?: { action: "accept" | "dismiss"; promptText?: string; count: number };
+  /** Keputusan dari opsi `dialog` sebuah aksi: hanya untuk aksi itu, tidak menyentuh yang dipasang tool `dialog`. */
+  private inline?: { action: "accept" | "dismiss"; promptText?: string; count: number };
 
   attach(page: Page): void {
     page.on("dialog", async (dialog) => {
-      const armed = this.armed;
+      const armed = this.inline ?? this.armed;
       if (armed) {
         armed.count -= 1;
-        if (armed.count <= 0) this.armed = undefined;
+        if (armed.count <= 0) {
+          if (armed === this.inline) this.inline = undefined;
+          else this.armed = undefined;
+        }
       }
       const action = armed?.action ?? "dismiss";
       this.dialogs.push(
@@ -569,6 +574,15 @@ export class DialogWatcher {
   /** Keputusan untuk N dialog berikutnya. */
   arm(action: "accept" | "dismiss", promptText: string | undefined, count: number): void {
     this.armed = { action, promptText, count };
+  }
+
+  /** Keputusan untuk satu dialog dari aksi yang sedang berjalan; dilepas `clearInline` begitu aksinya selesai atau gagal. */
+  armInline(action: "accept" | "dismiss", promptText: string | undefined): void {
+    this.inline = { action, promptText, count: 1 };
+  }
+
+  clearInline(): void {
+    this.inline = undefined;
   }
 
   count(): number {

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { clip } from "./outcome.ts";
 
 /**
  * Menentukan elemen sasaran aksi browser, dan menjelaskan kegagalannya dalam bahasa yang bisa
@@ -82,7 +83,10 @@ type ActionabilityProbe =
  * Dijalankan DI halaman: periksa secara cepat apakah elemen benar-benar siap menerima `click`/`fill`/`select`,
  * termasuk mendeteksi wrapper Select2 (sering tampak sebagai `textbox` readonly di snapshot).
  */
-function probeActionability(el: Element, mode: "click" | "fill" | "select"): ActionabilityProbe {
+function probeActionability(target: Element, mode: "click" | "fill" | "select"): ActionabilityProbe {
+  // Sama seperti Playwright: mengisi <label> (atau teks di dalamnya) berarti mengisi kontrol pasangannya.
+  const own = target.matches("input, textarea, select") || (target as HTMLElement).isContentEditable;
+  const el = mode === "click" || own ? target : (target.closest("label")?.control ?? target);
   const findSelect2Backing = (node: Element): { hint: string; options: string[] } | undefined => {
     const container = node.closest(".select2-container");
     if (!container && !node.className?.toString().includes("select2")) return undefined;
@@ -276,6 +280,25 @@ export function explainFailure(message: string): string {
 }
 
 /** Teks galat untuk agen dari apa pun yang dilempar aksi. */
+/**
+ * Alamat yang boleh dibuka agen. `file://` dan skema lain ditolak: Chromium membacanya langsung dari disk, melewati semua
+ * larangan Read/Bash, termasuk profil sesi login di `data/browser-sessions` dan akun di `data/accounts`.
+ */
+export function webUrl(raw: string): string {
+  const url = raw.trim();
+  if (url === "about:blank") return url;
+  let protocol = "";
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    // bukan URL lengkap
+  }
+  if (protocol === "http:" || protocol === "https:") return url;
+  throw new TargetError(
+    `hanya alamat http:// atau https:// yang bisa dibuka (bukan ${JSON.stringify(clip(url, 80))}). Untuk berkas lokal, jalankan server statis dulu lalu buka alamatnya.`,
+  );
+}
+
 export function failureText(error: unknown): string {
   if (error instanceof TargetError) return error.message;
   return explainFailure(error instanceof Error ? error.message : String(error));

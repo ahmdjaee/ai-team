@@ -18,7 +18,7 @@ import { CONFIG } from "../config.ts";
 import { assetsDir } from "../tasks.ts";
 import { control } from "./control.ts";
 import { live, type BrowserAction } from "./live.ts";
-import { refName, type Snapshot } from "./outcome.ts";
+import { refName, seconds, within, type Snapshot } from "./outcome.ts";
 import { BrowserSession } from "./session.ts";
 import {
   ACTION_TIMEOUT_MS,
@@ -49,6 +49,11 @@ export {
   saveBrowserSessionFor,
 } from "./session.ts";
 export { viewScale } from "./shared.ts";
+
+/** Batas satu panggilan tool. Jauh di atas aksi terlama yang wajar; hanya supaya antrean tidak terkunci selamanya. */
+const TOOL_LIMIT_MS = 5 * 60_000;
+/** `close` memberi tool yang sedang berjalan waktu sebentar untuk selesai, lalu tetap menutup. */
+const CLOSE_GRACE_MS = 3_000;
 
 const BROWSER_INSTRUCTIONS =
   'Browser Chromium headless untuk pengujian QA dan audit UI/UX. Alur cepat & presisi: `open` (sudah menyertakan snapshot ringkas halaman kecil/sedang) → `batch` (`{ steps: [{ action: "fill", ref: "e4", value: "abc" }, { action: "click", ref: "e9" }] }`) atau `click`/`fill`/`press`/`hover`/`select_option` dengan `ref` → `scroll`/`inspect`/`network` → `console`. ' +
@@ -146,7 +151,7 @@ export function createBrowserServer(session: BrowserSession, getTaskId: () => st
   const named = (target: Target | undefined, fallback: string): string => `“${target?.name || fallback}”`;
 
   const armInlineDialog = (action?: "accept" | "dismiss", promptText?: string): void => {
-    if (action) session.dialogs.arm(action, promptText, 1);
+    if (action) session.dialogs.armInline(action, promptText);
   };
 
   /**
@@ -164,12 +169,12 @@ export function createBrowserServer(session: BrowserSession, getTaskId: () => st
     if (opts.from === "last_action") {
       const saved = session.getLastActionShot();
       if (!saved) {
-        throw new Error("belum ada frame pasca-aksi fana (toast/dialog) yang tersimpan — panggil screenshot tanpa `from`");
+        throw new Error("aksi terakhir tidak memunculkan UI fana (toast/dialog), jadi tidak ada frame yang disimpan — panggil screenshot tanpa `from`");
       }
       announce({ kind: "shot", label: `Menyimpan bukti pasca-aksi ${safeName}` });
       writeFileSync(file, saved.buffer);
       return {
-        text: `Screenshot pasca-aksi disimpan: ./assets/${safeName}.png (URL: ${saved.url})`,
+        text: `Screenshot pasca-aksi disimpan: ./assets/${safeName}.png (URL: ${saved.url}, diambil ${seconds(Date.now() - saved.at)} lalu)`,
         ...(includeImage ? { image: { type: "image" as const, data: saved.buffer.toString("base64"), mimeType: "image/png" } } : {}),
       };
     }
@@ -266,21 +271,35 @@ export function createBrowserServer(session: BrowserSession, getTaskId: () => st
   /**
    * Setiap tool browser dijalankan berurutan (anti-balapan paralel) dan menunggu selama owner
    * memegang kendali (tab Live → Ambil alih), lalu hasilnya diawali ringkasan apa yang owner lakukan.
+   *
+   * Menunggu owner dilakukan di luar antrean, supaya panggilan paralel menunggu serentak, bukan bergiliran. `close` tidak
+   * menunggu tool yang macet: menutup browser justru satu-satunya cara melepas halaman yang membeku.
    */
   const gate = (definitions: Array<SdkMcpToolDefinition<any>>): Array<SdkMcpToolDefinition<any>> =>
     definitions.map((definition) => ({
       ...definition,
       handler: async (args: unknown, extra: unknown) => {
         const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
-        return await session.serialize(async () => {
+        const first = await control.waitIfHeld(getTaskId(), signal);
+        if (first.kind === "held") return fail(first.message);
+        const run = async (): Promise<CallResult> => {
           if (signal?.aborted) return fail("Dibatalkan sebelum tool berjalan.");
-          const wait = await control.waitIfHeld(getTaskId(), signal);
-          if (wait.kind === "held") return fail(wait.message);
+          // Owner bisa mengambil alih selama panggilan ini mengantre.
+          const again = await control.waitIfHeld(getTaskId(), signal);
+          if (again.kind === "held") return fail(again.message);
+          const wait = again.kind === "returned" ? again : first;
           if (wait.kind === "returned") session.invalidateSnapshot();
-          const result = await definition.handler(args as never, extra);
+          let result: CallResult | undefined;
+          try {
+            result = (await within(definition.handler(args as never, extra), TOOL_LIMIT_MS)) as CallResult | undefined;
+          } finally {
+            session.dialogs.clearInline();
+          }
+          result ??= fail(`Tool ${definition.name} belum selesai setelah ${TOOL_LIMIT_MS / 60_000} menit, kemungkinan halamannya membeku. Panggil close lalu open lagi; kalau berulang, itu temuan.`);
           if (wait.kind !== "returned") return result;
           return { ...result, content: [{ type: "text" as const, text: wait.report }, ...result.content] };
-        });
+        };
+        return definition.name === "close" ? await session.serializeUrgent(run, CLOSE_GRACE_MS) : await session.serialize(run);
       },
     }));
 

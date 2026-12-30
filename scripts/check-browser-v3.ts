@@ -443,6 +443,21 @@ const appServer = createServer((req, res) => {
     );
     return;
   }
+  if (url.pathname === "/hapus") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(
+      '<!doctype html><title>Hapus</title><button id="simpan">Simpan</button>' +
+        '<button id="hapus" onclick="if (confirm(\'Hapus semua data?\')) document.title = \'TERHAPUS\'">Hapus</button>' +
+        '<button id="toast" onclick="const t = document.createElement(\'div\'); t.setAttribute(\'role\', \'alert\'); t.textContent = \'Tersimpan!\'; document.body.append(t); setTimeout(() => t.remove(), 1500)">Toast</button>' +
+        '<label id="lbl" for="kota">Kota</label><input id="kota"><label id="lbl2"><span id="dalam">Sandi</span><input id="sandi" type="password"></label>',
+    );
+    return;
+  }
+  if (url.pathname === "/beku") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end('<!doctype html><title>Beku</title><button id="beku" onclick="setTimeout(() => { for (;;); }, 0)">Bekukan</button>');
+    return;
+  }
   if (url.pathname === "/biru") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end('<!doctype html><title>Halaman Biru</title><body style="margin:0;background:rgb(0,0,255)"><h1>Biru</h1></body>');
@@ -684,7 +699,18 @@ try {
     check("T5 batas maksimal 4 tab ditolak dengan pesan jelas", fifth.isError === true && textOf(fifth).includes("maksimal 4"), textOf(fifth));
 
     // Tutup kembali hingga 1 tab, lalu uji penolakan menutup tab terakhir
-    await call("tabs", { action: "close" });
+    // Tab aktif yang paling akhir: yang aktif sesudahnya harus tab di sebelah kirinya, sesuai jawaban tool.
+    await call("tabs", { action: "switch", index: 3 });
+    await call("open", { url: `${base}/biru` });
+    await call("tabs", { action: "switch", index: 4 });
+    const closedLast = await call("tabs", { action: "close" });
+    await wait(150);
+    const afterClose = await session.listTabs();
+    check(
+      "T7 menutup tab aktif paling akhir mengaktifkan tab yang disebut tool",
+      textOf(closedLast).includes("Tab aktif sekarang #3") && afterClose.findIndex((tab) => tab.active) === 2 && session.requirePage().url() === `${base}/biru` && live.view(task.id).tabIndex === 3,
+      { text: textOf(closedLast), afterClose },
+    );
     await call("tabs", { action: "close" });
     await call("tabs", { action: "close" });
     const closeLast = await call("tabs", { action: "close" });
@@ -794,6 +820,34 @@ try {
       { agyReadAsk, agyWriteAuto, bashAbs, bashRel },
     );
 
+    // Browser sendiri juga tidak boleh jadi jalan membaca berkas itu
+    const before = session.requirePage().url();
+    const refused = await Promise.all([
+      call("open", { url: `file://${savedFile}` }),
+      call("open", { url: `view-source:file://${savedFile}`, newTab: true }),
+      call("open", { url: "data:text/html,x" }),
+      call("tabs", { action: "new", url: `FILE://${savedFile}` }),
+      call("session", { action: "load", name: "admin", url: `file://${savedFile}` }),
+      call("session", { action: "clear", url: `file://${savedFile}` }),
+    ]);
+    check(
+      "S5b file:// dan skema lain ditolak di open, tabs, dan session, tanpa mengubah tab atau sesi",
+      refused.every((result) => result.isError && textOf(result).includes("http")) && session.requirePage().url() === before && (await session.listTabs()).length === 1,
+      refused.map(textOf),
+    );
+
+    const again = await call("session", { action: "save", name: "admin-persisten", scope: "project" });
+    const forced = await call("session", { action: "save", name: "admin-persisten", scope: "project", overwrite: true });
+    check("S6 profil project tidak tertimpa tanpa overwrite", again.isError === true && textOf(again).includes("overwrite") && !forced.isError, [textOf(again), textOf(forced)]);
+    await call("session", { action: "save", name: "admin-persisten" });
+    const memoryOnly = await call("session", { action: "delete", name: "admin-persisten" });
+    const hint = await call("session", { action: "delete", name: "admin-persisten" });
+    check(
+      "S7 session delete tanpa scope hanya menghapus salinan memori",
+      !memoryOnly.isError && hint.isError === true && textOf(hint).includes('scope: "project"') && existsSync(savedFile),
+      [textOf(memoryOnly), textOf(hint)],
+    );
+
     const del = await call("session", { action: "delete", name: "admin-persisten", scope: "project" });
     check("S4 session delete menghapus profil di disk", !del.isError && !existsSync(savedFile), textOf(del));
 
@@ -808,6 +862,61 @@ try {
     await tempSess.close();
     deleteProject(tempProj.id);
     check("S4b deleteProject ikut menghapus folder profil sesi browser project", existed && !existsSync(tempDir));
+  }
+
+  // ---------- 6b. Opsi dialog, label, frame aksi terakhir ----------
+  {
+    const title = () => session.requirePage().title();
+    await call("open", { url: `${base}/hapus` });
+    await call("click", { selector: "#simpan", dialog: "accept" });
+    await call("click", { selector: "#hapus" });
+    const afterUnused = await title();
+    await call("click", { selector: "#tidak-ada", dialog: "accept" });
+    await call("click", { selector: "#hapus" });
+    const afterFailed = await title();
+    check("D1 dialog: accept yang tidak terpakai tidak bocor ke klik berikutnya", afterUnused === "Hapus" && afterFailed === "Hapus", { afterUnused, afterFailed });
+    await call("dialog", { action: "accept" });
+    await call("click", { selector: "#simpan", dialog: "dismiss" });
+    await call("click", { selector: "#hapus" });
+    check("D2 keputusan dari tool `dialog` tetap menunggu dialog berikutnya", (await title()) === "TERHAPUS", await title());
+
+    const labelled = await call("fill", { selector: "#lbl", value: "Bandung" });
+    const nested = await call("fill", { selector: "#dalam", value: "rahasia-123" });
+    const values = await session.requirePage().evaluate(() => [(document.getElementById("kota") as HTMLInputElement).value, (document.getElementById("sandi") as HTMLInputElement).value]);
+    check("D3 fill pada <label> mengisi kontrol pasangannya", !labelled.isError && !nested.isError && values.join() === "Bandung,rahasia-123", { labelled: textOf(labelled), nested: textOf(nested), values });
+    check("D3b isi password lewat label tidak ikut tertulis", !textOf(nested).includes("rahasia-123"), textOf(nested));
+
+    await call("click", { selector: "#toast" });
+    const fresh = await call("screenshot", { name: "toast", from: "last_action" });
+    await call("click", { selector: "#simpan" });
+    const stale = await call("screenshot", { name: "basi", from: "last_action" });
+    await call("click", { selector: "#toast" });
+    await call("open", { url: `${base}/biru` });
+    const moved = await call("screenshot", { name: "basi", from: "last_action" });
+    check(
+      "D4 frame aksi terakhir tidak pernah berasal dari aksi atau halaman sebelumnya",
+      !fresh.isError && textOf(fresh).includes("lalu)") && stale.isError === true && moved.isError === true,
+      [fresh, stale, moved].map(textOf),
+    );
+  }
+
+  // ---------- 6c. Halaman yang main thread-nya membeku ----------
+  {
+    const frozenSession = new BrowserSession(() => undefined);
+    const frozen = createBrowserServer(frozenSession, () => undefined) as unknown as ToolServer;
+    const run = (name: string, args: Record<string, unknown>) => frozen.instance._registeredTools[name]!.handler(args, {});
+    await run("open", { url: `${base}/beku` });
+    const clicking = run("click", { selector: "#beku" });
+    await wait(600);
+    const began = Date.now();
+    const closed = await Promise.race([run("close", {}), wait(10_000).then(() => undefined)]);
+    const took = Date.now() - began;
+    const clicked = await Promise.race([clicking, wait(10_000).then(() => undefined)]);
+    check("F1 close tetap jalan saat tool lain macet di halaman beku", closed !== undefined && !closed.isError && took < 6_000, { took, closed });
+    check("F2 tool yang macet ikut selesai setelah browser ditutup", clicked !== undefined, clicked);
+    const reopened = await run("open", { url: `${base}/biru` });
+    check("F3 browser bisa dipakai lagi sesudahnya", !reopened.isError && textOf(reopened).includes("Halaman Biru"), textOf(reopened));
+    await frozenSession.close();
   }
 
   // ---------- 7. Annotated view (grid & refs) ----------

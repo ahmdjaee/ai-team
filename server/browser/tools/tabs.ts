@@ -6,7 +6,7 @@ import { z } from "zod";
 import { live } from "../live.ts";
 import { clip, formatSettle, SETTLE_OPEN } from "../outcome.ts";
 import { fail, MAX_TABS, ok, type ToolContext } from "../shared.ts";
-import { failureText } from "../targets.ts";
+import { failureText, webUrl } from "../targets.ts";
 
 export function tabsTools(ctx: ToolContext): Array<SdkMcpToolDefinition<any>> {
   const { session, getTaskId, announce } = ctx;
@@ -32,11 +32,12 @@ export function tabsTools(ctx: ToolContext): Array<SdkMcpToolDefinition<any>> {
             return ok(`${list.length} tab terbuka:\n${lines.join("\n")}`);
           }
           if (args.action === "new") {
+            const url = args.url ? webUrl(args.url) : undefined;
             const page = await session.openNewTab();
-            if (args.url) {
-              announce({ kind: "open", label: `Membuka ${args.url} di tab baru` });
+            if (url) {
+              announce({ kind: "open", label: `Membuka ${url} di tab baru` });
               const began = Date.now();
-              await page.goto(args.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+              await session.goto(page, url, { waitUntil: "domcontentloaded", timeout: 30_000 });
               const settled = await session.settle(page, SETTLE_OPEN, began);
               const summary = await session.overviewWithSnapshot(page);
               const title = await page.title();

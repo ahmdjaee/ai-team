@@ -18,7 +18,7 @@ import {
   SETTLE_OPEN,
 } from "../outcome.ts";
 import { fail, ok, viewportLabel, type ToolContext } from "../shared.ts";
-import { cleanRef, failureText, targetLabel, type TargetArgs } from "../targets.ts";
+import { cleanRef, failureText, targetLabel, webUrl, type TargetArgs } from "../targets.ts";
 
 export function navigationTools(ctx: ToolContext): Array<SdkMcpToolDefinition<any>> {
   const { session, getTaskId, announce, probe, named, armInlineDialog, finishWithShot } = ctx;
@@ -41,15 +41,16 @@ export function navigationTools(ctx: ToolContext): Array<SdkMcpToolDefinition<an
       },
       async (args) => {
         try {
+          const url = webUrl(args.url);
           const vp = args.width && args.height ? { width: args.width, height: args.height } : undefined;
           const page = args.newTab ? await session.openNewTab(vp) : await session.getPage(vp);
           armInlineDialog(args.dialog, args.promptText);
-          announce({ kind: "open", label: `Membuka ${args.url}` });
+          announce({ kind: "open", label: `Membuka ${url}` });
           const downloadsBefore = session.downloads.count();
           const began = Date.now();
           let response: Awaited<ReturnType<Page["goto"]>> = null;
           try {
-            response = await page.goto(args.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+            response = await session.goto(page, url, { waitUntil: "domcontentloaded", timeout: 30_000 });
           } catch (error) {
             if (!/Download is starting/i.test(error instanceof Error ? error.message : String(error))) throw error;
             await session.downloads.started(downloadsBefore, 5_000);

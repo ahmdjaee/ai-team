@@ -128,6 +128,8 @@ export function describeElement(el: Element): Target {
   const clean = (value: string | null | undefined): string => (value ?? "").replace(/\s+/g, " ").trim();
   const rect = el.getBoundingClientRect();
   const input = el instanceof HTMLInputElement ? el : null;
+  // Mengisi <label> mengisi kontrol pasangannya, jadi kerahasiaannya ikut kontrol itu.
+  const typed = input ?? el.closest("label")?.control;
   const field = input !== null || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
   const labelled = (el as HTMLInputElement).labels?.[0];
   // Teks <label> tanpa kontrol di dalamnya: label yang membungkus <select> ikut memuat semua teks
@@ -148,14 +150,16 @@ export function describeElement(el: Element): Target {
   return {
     box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
     name: name.slice(0, 60),
-    secret: input?.type === "password",
+    secret: typed instanceof HTMLInputElement && typed.type === "password",
   };
 }
 
 export type FieldState = { value: string; secret: boolean; rich: boolean; suggest: boolean };
 
 /** Dijalankan DI halaman: isi field setelah `fill`, untuk dibandingkan dengan yang dikirim. */
-export function readField(el: Element): FieldState {
+export function readField(target: Element): FieldState {
+  const own = target.matches("input, textarea, select") || (target as HTMLElement).isContentEditable;
+  const el = own ? target : (target.closest("label")?.control ?? target);
   const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
   const autocomplete = el.getAttribute("aria-autocomplete") ?? "";
   return {

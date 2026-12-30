@@ -130,6 +130,8 @@ export class BrowserSession {
   /** Sedang mengganti BrowserContext (load/clear session) atau menutup sesi — jangan matikan Live saat tab lama ditutup. */
   private switchingContext = false;
   private closing = false;
+  /** Tab yang sedang ditutup `closeTab`, yang memilih sendiri tab penggantinya. */
+  private readonly closingTabs = new WeakSet<Page>();
   /** Sudah ada frame yang keluar sejak `startCast` terakhir. */
   private castHasFrame = false;
   private castFallbackTimer?: ReturnType<typeof setTimeout>;
@@ -196,13 +198,18 @@ export class BrowserSession {
   }
 
   /** Jalankan satu operasi tool secara berurutan pada sesi ini. */
-  serialize<T>(run: () => Promise<T>): Promise<T> {
+  serialize<T>(run: () => Promise<T>, graceMs?: number): Promise<T> {
     const prev = this.actionChain;
     let release!: () => void;
     this.actionChain = new Promise<void>((resolve) => {
       release = resolve;
     });
-    return prev.then(run).finally(release);
+    return (graceMs === undefined ? prev : within(prev, graceMs)).then(run).finally(release);
+  }
+
+  /** Seperti `serialize`, tetapi hanya menunggu operasi sebelumnya paling lama `graceMs`. */
+  serializeUrgent<T>(run: () => Promise<T>, graceMs: number): Promise<T> {
+    return this.serialize(run, graceMs);
   }
 
   invalidateSnapshot(): void {
@@ -212,7 +219,7 @@ export class BrowserSession {
   private async readDomSeq(page: Page): Promise<number> {
     if (page.frames().length > 1) return -1;
     try {
-      const seq = await page.evaluate((script) => {
+      const reading = page.evaluate((script) => {
         if (!(globalThis as Record<string, unknown>).__aiTeamDomTracked) {
           // Halaman yang diisi lewat setContent() tanpa navigasi perlu memasang observer sekali.
           // eslint-disable-next-line no-eval
@@ -222,6 +229,8 @@ export class BrowserSession {
           ? ((globalThis as Record<string, unknown>).__aiTeamDomSeq as number)
           : -1;
       }, DOM_TRACKER_SCRIPT);
+      // Halaman yang main thread-nya membeku tidak pernah menjawab.
+      const seq = await within(reading, 2_000);
       return typeof seq === "number" ? seq : -1;
     } catch {
       return -1;
@@ -251,6 +260,12 @@ export class BrowserSession {
 
   getLastActionShot(): { buffer: Buffer; url: string; at: number } | undefined {
     return this.lastActionShot;
+  }
+
+  /** Pindah halaman atas permintaan agen. Alamatnya sudah diperiksa `webUrl`. */
+  async goto(page: Page, url: string, options: Parameters<Page["goto"]>[1]): ReturnType<Page["goto"]> {
+    this.lastActionShot = undefined;
+    return await page.goto(url, options);
   }
 
   async flushNetworkBodies(ms = 300): Promise<void> {
@@ -618,7 +633,7 @@ export class BrowserSession {
   private onTabClosed(page: Page): void {
     const idx = this.tabs.indexOf(page);
     if (idx >= 0) this.tabs.splice(idx, 1);
-    if (this.closing || this.switchingContext) return;
+    if (this.closing || this.switchingContext || this.closingTabs.has(page)) return;
     if (this.tabs.length === 0) {
       this.page = undefined;
       if (this.taskId) live.stop(this.taskId);
@@ -725,6 +740,7 @@ export class BrowserSession {
     const wasActive = target === this.page;
     this.tabs.splice(targetIdx, 1);
     const next = wasActive ? this.tabs[Math.max(0, targetIdx - 1)] ?? this.tabs[0]! : this.page!;
+    this.closingTabs.add(target);
     await target.close().catch(() => undefined);
     if (wasActive) await this.activateTab(next);
     else if (this.taskId && this.page) live.setState(this.taskId, this.liveTabFields(this.page));
@@ -824,11 +840,12 @@ export class BrowserSession {
     return { memory, project };
   }
 
-  deleteSession(rawName: string, scope?: SessionScope): { removedMemory: boolean; removedProject: boolean; name: string } {
+  /** Bawaannya hanya salinan di memori; profil project (login SSO/2FA yang disimpan owner) harus diminta eksplisit. */
+  deleteSession(rawName: string, scope: SessionScope = "memory"): { removedMemory: boolean; removedProject: boolean; name: string } {
     const name = safeSessionName(rawName);
-    const removedMemory = !scope || scope === "memory" ? this.memorySessions.delete(name) : false;
+    const removedMemory = scope === "memory" ? this.memorySessions.delete(name) : false;
     let removedProject = false;
-    if (!scope || scope === "project") {
+    if (scope === "project") {
       const projectId = this.projectIdForTask();
       if (projectId) removedProject = deleteProjectSession(projectId, name);
     }
@@ -1035,6 +1052,8 @@ export class BrowserSession {
       diagnoseNoChange?: (value: T) => { ariaDisabled?: boolean } | undefined;
     } = {},
   ): Promise<{ value: T; report: string[]; noChange: boolean }> {
+    // Frame dari aksi sebelumnya bukan bukti untuk aksi ini.
+    this.lastActionShot = undefined;
     const marks = {
       dialogs: this.dialogs.count(),
       downloads: this.downloads.count(),

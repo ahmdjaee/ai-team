@@ -339,7 +339,8 @@ export class NetworkTracker {
       const left = deadline - Date.now();
       if (left <= 0) return { ms: Date.now() - start, settled: false, pending: lingering };
       try {
-        const quiet = await page.evaluate(domQuiet, [options.domQuietMs, left] as [number, number]);
+        // `domQuiet` membatasi dirinya sendiri, kecuali kalau main thread halaman membeku dan tidak pernah menjawab.
+        const quiet = (await within(page.evaluate(domQuiet, [options.domQuietMs, left] as [number, number]), left + 1_000)) ?? false;
         return { ms: Date.now() - start, settled: quiet, pending: [], ...(lingering.length > 0 ? { lingering } : {}) };
       } catch {
         if (page.isClosed()) return { ms: Date.now() - start, settled: true, pending: [] };
