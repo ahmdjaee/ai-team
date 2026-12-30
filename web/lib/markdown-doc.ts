@@ -8,19 +8,32 @@
  *    Penulis bawaan TipTap meng-escape semua `_ * [ ]`, jadi `nama_berkas` menjadi `nama\_berkas`.
  * 2. `isRichSafe` menolak dokumen yang isinya akan berubah kalau ditulis ulang (HTML, gambar, entitas, dan sejenisnya).
  *    Dokumen seperti itu hanya dibuka di mode Raw.
+ *
+ * Kerja per blok: dokumen besar diurai per potong dan ditulis per blok teratas dengan cache, jadi satu ketikan hanya
+ * menghitung ulang blok yang berubah, dan satu blok yang bermasalah tidak membuat blok lain ikut di-escape.
  */
-import type { AnyExtension, JSONContent } from "@tiptap/core";
+import { getSchema, type AnyExtension, type JSONContent } from "@tiptap/core";
 import { Link } from "@tiptap/extension-link";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
+import { splitMarkdown } from "./markdown-blocks.ts";
 
 /**
  * Mode tulis. Hemat (`true`): teks dan tautan polos ditulis apa adanya. Penuh (`false`): perilaku bawaan TipTap, yang
  * dipakai sebagai pembanding di `serializeMarkdown`.
  */
 let lean = true;
+
+/**
+ * Jaga awal baris. Hanya menyala untuk blok yang tulisan hematnya terbaca lain, mis. paragraf yang teksnya diawali `> `.
+ * Yang ditambah hanya satu `\` di depan tandanya, dan hanya di paragraf itu.
+ */
+let guarding = false;
+
+/** Awal baris yang akan terbaca sebagai blok: kutipan, butir, garis pemisah, blok kode, atau definisi tautan. */
+const BLOCK_START = /^( {0,3})(?=>|\*(?:\s|$)|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$|~~~|```|\[[^\]]+\]:)/gm;
 
 /** Tautan yang teksnya sama dengan alamatnya, mis. `https://contoh.id/a_b` atau `nama@contoh.id`. */
 function isBareLink(text: string | undefined, attrs: Record<string, unknown> | undefined): boolean {
@@ -53,6 +66,7 @@ export function documentExtensions(): AnyExtension[] {
 }
 
 type TextEncoder = (text: string, node: JSONContent, parent?: JSONContent) => string;
+type NodesRenderer = (nodes: JSONContent[], parent?: JSONContent, separator?: string, level?: number) => string;
 type HtmlLiteral = (html: string, isBlock: boolean) => JSONContent | JSONContent[] | null;
 type HtmlTokenParser = (token: { text?: string; raw?: string; block?: boolean }) => ReturnType<HtmlLiteral>;
 
@@ -64,7 +78,7 @@ class LeanMarkdownManager extends MarkdownManager {
     super({ extensions, indentation: { style: "space", size: 2 } });
     // `encodeTextForMarkdown` privat di tipe TipTap tetapi metode biasa saat jalan. `check:markdown-editor` menjaga
     // supaya kenaikan versi yang mengganti namanya langsung ketahuan.
-    const self = this as unknown as { encodeTextForMarkdown: TextEncoder; parseHTMLToken: HtmlTokenParser; htmlAsLiteralText: HtmlLiteral };
+    const self = this as unknown as { encodeTextForMarkdown: TextEncoder; renderNodesWithMarkBoundaries: NodesRenderer; parseHTMLToken: HtmlTokenParser; htmlAsLiteralText: HtmlLiteral };
     // Bot sering menulis tag sebagai teks biasa ("heading <h1> juga memuatnya"). Bawaan TipTap mengurainya jadi elemen,
     // tetapi hanya kalau ada `window.DOMParser`: di browser tag itu hilang, di Bun tidak. Di sini tag selalu jadi teks.
     self.parseHTMLToken = (token) => self.htmlAsLiteralText(token.text || token.raw || "", Boolean(token.block));
@@ -75,6 +89,25 @@ class LeanMarkdownManager extends MarkdownManager {
       const link = node.marks?.find((mark) => mark.type === "link");
       return isBareLink(text, link?.attrs) || this.readsAsPlainText(text) ? text : full;
     };
+    const render = self.renderNodesWithMarkBoundaries.bind(this);
+    self.renderNodesWithMarkBoundaries = (nodes, parent, separator, level) => {
+      const text = render(nodes, parent, separator, level);
+      const leaf = parent?.type === "paragraph" || parent?.type === "heading";
+      if (!guarding || !lean || !leaf) return text;
+      const guarded = parent.type === "paragraph" ? text.replace(BLOCK_START, "$1\\") : text;
+      const full = inMode({ lean: false }, () => render(nodes, parent, separator, level));
+      const lead = parent.type === "heading" ? "x " : "";
+      return guarded === full || this.readsSame(lead + guarded, lead + full) ? guarded : full;
+    };
+  }
+
+  /** Kedua tulisan terbaca sebagai dokumen yang sama. */
+  readsSame(a: string, b: string): boolean {
+    try {
+      return same(this.parse(a), this.parse(b));
+    } catch {
+      return false;
+    }
   }
 
   /** Teks ini, kalau ditulis tanpa escape, terbaca kembali sebagai teks yang sama persis. */
@@ -97,6 +130,18 @@ class LeanMarkdownManager extends MarkdownManager {
     if (this.plain.size > 5_000) this.plain.clear();
     this.plain.set(core, plain);
     return plain;
+  }
+}
+
+/** Jalankan dengan mode tulis tertentu, lalu kembalikan mode semula walau gagal. */
+function inMode<T>(mode: { lean?: boolean; guarding?: boolean }, run: () => T): T {
+  const before = { lean, guarding };
+  lean = mode.lean ?? lean;
+  guarding = mode.guarding ?? guarding;
+  try {
+    return run();
+  } finally {
+    ({ lean, guarding } = before);
   }
 }
 
@@ -160,34 +205,65 @@ function collapseBlankLines(markdown: string): string {
   return out.join("\n");
 }
 
-/** Markdown → dokumen editor. */
+/**
+ * Markdown → dokumen editor. Baris kosong di awal dibuang, tetapi indentasi baris pertama tidak: `    kode` di awal
+ * dokumen adalah blok kode.
+ */
 export function parseMarkdown(markdown: string): JSONContent {
-  return withoutEmptyParagraphs(manager().parse(markdown.replace(/\r\n?/g, "\n").trim()));
+  const text = markdown.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  const content = splitMarkdown(text).flatMap((part) => manager().parse(part).content ?? []);
+  return withoutEmptyParagraphs({ type: "doc", content });
 }
 
 /**
- * Dokumen editor → Markdown, diakhiri satu baris baru. Hasil tanpa escape dipakai hanya kalau terbaca kembali sebagai
- * dokumen yang sama dengan hasil ber-escape penuh; kalau tidak, hasil ber-escape penuh yang dipakai.
+ * Satu blok teratas → Markdown. Tulisan tanpa escape dipakai kalau terbaca sama dengan tulisan ber-escape penuh. Kalau
+ * tidak, blok ini ditulis dengan awal baris dijaga; escape penuh adalah jalan terakhir, dan hanya untuk blok ini.
  */
-export function serializeMarkdown(input: JSONContent): string {
+function writeBlock(block: JSONContent): string {
   const md = manager();
-  const doc = withoutEmptyParagraphs(input);
-  lean = false;
-  let full: string;
+  const doc: JSONContent = { type: "doc", content: [block] };
+  const full = inMode({ lean: false }, () => md.serialize(doc));
   try {
-    full = md.serialize(doc);
-  } finally {
-    lean = true;
-  }
-  let written = full;
-  try {
-    written = md.serialize(doc);
-    if (written !== full && !same(md.parse(written), md.parse(full))) written = full;
+    const plain = md.serialize(doc);
+    if (plain === full || md.readsSame(plain, full)) return plain;
+    const guarded = inMode({ guarding: true }, () => md.serialize(doc));
+    return md.readsSame(guarded, full) ? guarded : full;
   } catch {
-    written = full;
+    return full;
   }
-  const text = collapseBlankLines(written).replace(/^\n+/, "").replace(/\s+$/, "");
+}
+
+/** Tulisan blok yang sudah pernah dihitung. Dibuang yang paling lama tidak dipakai. */
+const written = new Map<string, string>();
+const WRITTEN_LIMIT = 5_000;
+
+function writeCached(block: JSONContent): string {
+  const key = JSON.stringify(block);
+  const text = written.get(key) ?? writeBlock(block);
+  written.delete(key);
+  written.set(key, text);
+  if (written.size > WRITTEN_LIMIT) written.delete(written.keys().next().value!);
+  return text;
+}
+
+/** Dokumen editor → Markdown, diakhiri satu baris baru. */
+export function serializeMarkdown(input: JSONContent): string {
+  const blocks = withoutEmptyParagraphs(input).content ?? [];
+  const text = collapseBlankLines(blocks.map(writeCached).join("\n\n")).replace(/^\n+/, "").replace(/\s+$/, "");
   return text ? `${text}\n` : "";
+}
+
+let schema: ReturnType<typeof getSchema> | undefined;
+
+/** Susunan blok ini bisa dimuat editor. Mis. kutipan sebagai isi pertama butir daftar (`- > a`) tidak bisa. */
+function fitsSchema(doc: JSONContent): boolean {
+  schema ??= getSchema(documentExtensions());
+  try {
+    schema.nodeFromJSON(doc).check();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Perbedaan yang tidak mengubah isi: spasi, baris kosong, tanda butir, garis tabel, dan tanda miring/tebal. */
@@ -201,6 +277,7 @@ export function isRichSafe(markdown: string): boolean {
   if (!markdown.trim()) return true;
   try {
     const doc = parseMarkdown(markdown);
+    if (!fitsSchema(doc)) return false;
     const rewritten = serializeMarkdown(doc);
     return squeeze(rewritten) === squeeze(markdown) && same(parseMarkdown(rewritten), doc);
   } catch {

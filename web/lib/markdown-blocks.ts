@@ -68,3 +68,59 @@ export function lineCount(text: string): number {
   for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) lines += 1;
   return lines;
 }
+
+/** Akhir baris yang paling banyak dipakai teks ini, supaya berkas CRLF tetap CRLF setelah disunting. */
+export function lineEndingOf(text: string): "\n" | "\r\n" {
+  const crlf = text.split("\r\n").length - 1;
+  const all = text.split("\n").length - 1;
+  return crlf * 2 > all ? "\r\n" : "\n";
+}
+
+/** Tulis semua akhir baris dengan `ending`. */
+export function withLineEnding(text: string, ending: "\n" | "\r\n"): string {
+  const lf = text.replace(/\r\n?/g, "\n");
+  return ending === "\n" ? lf : lf.replace(/\n/g, "\r\n");
+}
+
+/** Di atas ukuran ini dokumen diurai per potong; pengurai TipTap membaca ulang sisa dokumen di setiap blok. */
+const PART_CHARS = 4_000;
+
+/**
+ * Potong Markdown (akhir baris LF) menjadi bagian yang boleh diurai terpisah tanpa mengubah hasilnya. Batasnya hanya
+ * baris kosong di luar blok kode yang diikuti awal baris tanpa indentasi dan bukan butir daftar, karena baris seperti
+ * itu selalu memulai blok teratas baru. Dokumen dengan definisi tautan atau HTML yang bisa melewati baris kosong tidak
+ * dipotong.
+ */
+export function splitMarkdown(text: string, partChars = PART_CHARS): string[] {
+  if (text.length <= partChars) return [text];
+  if (/^ {0,3}(?:\[[^\]\n]+\]:|<(?:!|\?|pre\b|script\b|style\b|textarea\b))/im.test(text)) return [text];
+  const parts: string[] = [];
+  let part: string[] = [];
+  let size = 0;
+  let fence: string | undefined;
+  /** Blok kode di dalam butir atau kutipan: ikut berakhir kalau induknya berakhir, walau penutupnya tidak ada. */
+  let nested = false;
+  let blank = false;
+  for (const line of text.split("\n")) {
+    if (!fence && blank && size >= partChars && /^[^\s\-*+\d]/.test(line)) {
+      parts.push(part.join("\n"));
+      part = [];
+      size = 0;
+    }
+    const open = /^(\s*(?:(?:[-*+>]|\d+[.)])\s*)*)(`{3,}(?!.*`)|~{3,})/.exec(line);
+    const mark = open?.[2];
+    if (fence) {
+      if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim().replace(/^>\s*/, "") === mark) fence = undefined;
+      // Akhir blok kode ini tidak pasti, jadi dokumennya diurai utuh.
+      else if (nested && /^\S/.test(line) && !line.startsWith(">")) return [text];
+    } else if (mark) {
+      fence = mark;
+      nested = Boolean(open?.[1]);
+    }
+    blank = !line.trim();
+    part.push(line);
+    size += line.length + 1;
+  }
+  parts.push(part.join("\n"));
+  return parts;
+}

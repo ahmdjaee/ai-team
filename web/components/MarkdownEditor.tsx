@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { EditorView } from "../lib/editor-view.ts";
-import { lineCount } from "../lib/markdown-blocks.ts";
+import { lineCount, lineEndingOf, withLineEnding } from "../lib/markdown-blocks.ts";
 import { Button } from "./Button.tsx";
 import { Segmented } from "./report/Segmented.tsx";
 import { TabTools } from "./TabTools.tsx";
@@ -129,7 +129,9 @@ export function MarkdownEditor({
   const shown: EditorView = rawOnly ? "raw" : view;
   const dirty = text !== saved;
 
-  const edit = (next: string) => {
+  // Kotak teks dan editor sama-sama bekerja dengan LF; akhir baris berkas asalnya dikembalikan di sini.
+  const edit = (typed: string) => {
+    const next = withLineEnding(typed, lineEndingOf(saved));
     textRef.current = next;
     setText(next);
     onDraft?.(next);
@@ -195,7 +197,7 @@ export function MarkdownEditor({
 
   const body =
     shown === "raw" ? (
-      <RawEditor value={text} onChange={edit} ariaLabel={`${ariaLabel} (Markdown)`} />
+      <RawEditor value={withLineEnding(text, "\n")} onChange={edit} ariaLabel={`${ariaLabel} (Markdown)`} />
     ) : (
       <Suspense fallback={<p className="text-xs text-faint">Memuat editor…</p>}>
         <RichEditor key={epoch} initial={text} onChange={edit} ariaLabel={ariaLabel} placeholder={placeholder} focusEnd={focusEnd} />

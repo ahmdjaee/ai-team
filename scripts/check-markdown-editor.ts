@@ -2,7 +2,7 @@
  * Uji mesin editor Markdown tanpa browser: bolak-balik Markdown ⇄ dokumen, pengaman isi, pemetaan `?view=`, dan menu `/`.
  * Deterministik: bun run check:markdown-editor
  */
-import { BLOCK_ITEMS, filterBlocks, lineCount, nextBlockIndex } from "../web/lib/markdown-blocks.ts";
+import { BLOCK_ITEMS, filterBlocks, lineCount, lineEndingOf, nextBlockIndex, splitMarkdown, withLineEnding } from "../web/lib/markdown-blocks.ts";
 import { editorViewOf } from "../web/lib/editor-view.ts";
 import { isRichSafe, parseMarkdown, serializeMarkdown, withTrailingLine } from "../web/lib/markdown-doc.ts";
 
@@ -153,6 +153,64 @@ for (const [name, markdown] of Object.entries(tagged)) {
 // Blok HTML beberapa baris belum bisa ditulis ulang persis, jadi pengaman menahannya di Raw; isinya tidak tersentuh.
 expect("HTML di browser: blok beberapa baris ditahan di Raw", isRichSafe("<details>\nisi\n</details>\n"), false);
 if (before === undefined) delete host.window; else host.window = before;
+
+// 11. Satu blok yang bermasalah tidak membuat blok lain ikut di-escape. Baris kurator harus tetap diawali "- [".
+const memo =
+  "## Catatan tim\n\n- [2026-12-29] (T-147) lihat nama_berkas_x.ts\n- [2026-12-30] (T-148) akun qa_user@contoh.id\n\nLihat `a_b` dan cart_total.\n";
+const withPasted = (text: string) => {
+  const doc = parseMarkdown(memo);
+  return { ...doc, content: [...(doc.content ?? []), paragraph(text)] };
+};
+const pasted: Record<string, string> = {
+  "> kutip dari chat": "\\> kutip dari chat",
+  "* butir dari terminal": "\\* butir dari terminal",
+  "***": "\\***",
+  "```": "\\```",
+  "[a]: /alamat": "\\[a]: /alamat",
+};
+for (const [text, wanted] of Object.entries(pasted)) {
+  const markdown = serializeMarkdown(withPasted(text));
+  expect(`"${text}" ditempel: hanya baris itu yang dijaga`, markdown, `${memo}\n${wanted}\n`);
+  expect(`"${text}" ditempel: terbaca kembali sebagai teks`, parseMarkdown(markdown).content?.at(-1), paragraph(text));
+}
+{
+  const item = (text: string) => ({ type: "listItem", content: [paragraph(text)] });
+  const list = { type: "doc", content: [{ type: "bulletList", content: [item("[2026-12-29] (T-147) nama_berkas"), item("> kutip"), item("[2026-12-30] a_b")] }] };
+  expect("teks di dalam satu daftar: butir lain tetap utuh", serializeMarkdown(list), "- [2026-12-29] (T-147) nama_berkas\n- \\> kutip\n- [2026-12-30] a_b\n");
+}
+expect("baris yang dijaga tetap bisa dibuka di Editor", isRichSafe("a_b\n\n\\> kutip\n"), true);
+
+// 12. Indentasi di awal dokumen, akhir baris, dan susunan yang tidak dikenal editor.
+expect("blok kode berindentasi di awal tidak jadi paragraf", ["    kode\n    baris2\n", "\tteks\n"].map((markdown) => [parseMarkdown(markdown).content?.[0]?.type, isRichSafe(markdown)]), [["codeBlock", false], ["codeBlock", false]]);
+expect("kutipan sebagai isi pertama butir hanya di Raw", isRichSafe("- > a\n"), false);
+expect("akhir baris berkas dikenali", [lineEndingOf("a\r\nb\r\n"), lineEndingOf("a\nb\n"), lineEndingOf("a"), lineEndingOf("a\nb\nc\r\n")], ["\r\n", "\n", "\n", "\n"]);
+expect("akhir baris dikembalikan tanpa digandakan", [withLineEnding("a\nb\n", "\r\n"), withLineEnding("a\r\nb\n", "\r\n"), withLineEnding("a\r\nb\r\n", "\n")], ["a\r\nb\r\n", "a\r\nb\r\n", "a\nb\n"]);
+
+// 13. Dokumen besar diurai per potong: hasilnya harus sama dengan diurai utuh, dan tidak melambat kuadratik.
+const mixed =
+  "## Bagian\n\nParagraf nama_berkas_x.ts dan **tebal**.\n\n- [2026-12-29] satu\n\n  lanjutan butir\n- dua\n\n  ```ts\n  const a = 1;\n\nX\n  ```\n\n1. a\n\n2. b\n\n```\nkode\n\nBukan judul\n```\n\n> kutip\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nakhir\n\n    kode indentasi\n\nlagi\n";
+const closed = mixed.replace("\n\nX\n  ```", "\n\n  X\n  ```");
+expect("potongan digabung kembali persis", [mixed, closed].map((text) => splitMarkdown(text.repeat(20), 100).join("\n") === text.repeat(20)), [true, true]);
+expect("dokumen dengan blok kode yang tidak jelas ujungnya tidak dipotong", splitMarkdown(mixed.repeat(20), 100).length, 1);
+expect("dokumen dengan definisi tautan tidak dipotong", splitMarkdown(`${closed.repeat(5)}\n[a]: https://contoh.id\n`, 100).length, 1);
+expect("dokumen biasa dipotong", splitMarkdown(closed.repeat(5), 100).length > 5, true);
+{
+  const parsed = (parts: string[]) => parts.flatMap((part) => parseMarkdown(part).content ?? []);
+  expect("diurai per potong sama dengan diurai utuh", JSON.stringify(parsed(splitMarkdown(closed.repeat(4), 100))) === JSON.stringify(parsed([closed.repeat(4)])), true);
+}
+{
+  const big = closed.repeat(Math.ceil(200_000 / closed.length));
+  const started = performance.now();
+  const doc = parseMarkdown(big);
+  serializeMarkdown(doc);
+  const opened = performance.now() - started;
+  const edited = { ...doc, content: [...(doc.content ?? []), paragraph("ketikan baru")] };
+  const again = performance.now();
+  serializeMarkdown(edited);
+  const typedIn = performance.now() - again;
+  console.log(`     dokumen 200 KB: buka ${Math.round(opened)} ms, satu ketikan ${Math.round(typedIn)} ms`);
+  expect("dokumen 200 KB: satu ketikan jauh lebih murah daripada membuka", typedIn < 150, true);
+}
 
 if (failed > 0) {
   console.error(`\n${failed} pengujian gagal.`);
