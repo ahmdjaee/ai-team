@@ -1,43 +1,65 @@
-import { STATUS_LABEL, STATUS_STYLE, type TaskListItem } from "../api.ts";
-import { inboxSnippet, needsOwner } from "../lib/inbox.ts";
+import type { TaskListItem } from "../api.ts";
+import { inboxDate, inboxLine, needsOwner, type InboxLine } from "../lib/inbox.ts";
 import { roleShortOf } from "../lib/role-presentation.ts";
+import { RoleAvatar } from "./composer/ComposerIcons.tsx";
 import { RelativeTime } from "./RelativeTime.tsx";
 
-/** Baris percakapan; status baca dan navigasi diberikan oleh pemanggil. */
-export function ConversationRow({ task, projectName, isUnread, onOpen }: {
+const LEAD_TONE: Record<NonNullable<InboxLine["lead"]>["tone"], string> = {
+  yellow: "text-tag-yellow-ink",
+  red: "text-tag-red-ink",
+  blue: "text-tag-blue-ink",
+};
+
+/**
+ * Baris percakapan: siapa (avatar bot), apa (judul dan cuplikan), lalu kapan dan di project mana dalam kolom kanan yang
+ * lebarnya tetap, supaya cuplikan semua baris berhenti di garis yang sama. Status baca dan navigasi dari pemanggil.
+ */
+export function ConversationRow({ task, projectName, isUnread, now, onOpen }: {
   task: TaskListItem;
   projectName?: string;
   isUnread: boolean;
+  /** Hari ini (ms), penentu apakah ujung baris menulis umur atau tanggal. */
+  now: number;
   onOpen: () => void;
 }) {
   const waiting = needsOwner(task);
+  const line = inboxLine(task);
+  const date = inboxDate(task.updatedAt, now);
   const dot = waiting ? "bg-tag-yellow-ink" : "bg-accent";
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="flex h-[68px] w-full items-center gap-3.5 border-b border-line text-left outline-none transition-colors hover:bg-hover/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40"
+      className="group flex w-full items-center gap-3 rounded-lg px-3 text-left outline-none transition-colors hover:bg-hover/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40"
     >
-      <span className="flex w-2 shrink-0 items-center justify-center">
-        {isUnread ? (
-          <span role="img" aria-label="Belum dibaca" className={`h-2 w-2 rounded-full ${dot}`} />
-        ) : (
-          // Tag "butuh Anda" di kanan sudah menyebut keadaannya.
-          waiting && <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dot}`} />
-        )}
+      <span title={roleShortOf(task.role)} className="shrink-0">
+        <RoleAvatar role={task.role} size="md" />
+        <span className="sr-only">{roleShortOf(task.role)}</span>
       </span>
-      <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[13px] text-ink ${isUnread ? "font-semibold" : ""}`}>{task.title}</span>
-        <span className="mt-0.5 block truncate text-xs text-muted">{inboxSnippet(task)}</span>
-      </span>
-      {waiting && (
-        <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE.waiting}`}>{STATUS_LABEL.waiting}</span>
-      )}
-      <span className="max-w-[35%] shrink-0 truncate text-[11px] text-faint">
-        {task.id} · {roleShortOf(task.role)} · {projectName ?? task.projectId}
-      </span>
-      <span className="w-16 shrink-0 text-right text-[11px] tabular-nums text-faint">
-        <RelativeTime value={task.updatedAt} />
+      {/* Garis pemisah mulai dari teks, bukan dari avatar, dan tidak ada di baris pertama tiap bagian. */}
+      <span className="flex h-16 min-w-0 flex-1 items-center gap-6 border-t border-line group-first:border-transparent">
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-[13px] leading-5 ${isUnread || waiting ? "font-semibold text-ink" : "text-ink"}`}>{task.title}</span>
+          <span className="mt-0.5 block truncate text-xs leading-4 text-muted">
+            {line.lead && <span className={`font-medium ${LEAD_TONE[line.lead.tone]}`}>{line.lead.text}</span>}
+            {line.lead && line.text && " · "}
+            {line.text}
+          </span>
+        </span>
+        <span className="w-14 shrink-0 text-right text-[11px] leading-5 text-faint @2xl:w-44">
+          <span className="flex items-center justify-end gap-2 tabular-nums">
+            {isUnread ? (
+              <span role="img" aria-label="Belum dibaca" className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+            ) : (
+              // "Menunggu jawaban Anda" di baris kedua sudah menyebut keadaannya.
+              waiting && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+            )}
+            <span className={isUnread || waiting ? "text-ink" : ""}>{date ?? <RelativeTime value={task.updatedAt} />}</span>
+          </span>
+          <span className="mt-0.5 hidden truncate leading-4 @2xl:block">
+            {projectName ?? task.projectId} · {task.id}
+          </span>
+        </span>
       </span>
     </button>
   );

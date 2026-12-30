@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { type ProjectInfo, type TaskListItem } from "../api.ts";
 import { startOfDay } from "../lib/day.ts";
-import { groupInboxByDay, inboxTabs, type InboxTab } from "../lib/inbox.ts";
+import { inboxSections, inboxTabs, type InboxTab } from "../lib/inbox.ts";
 import { isTaskUnread, sortSidebarTasks, type TaskSeenState } from "../lib/sidebar.ts";
 import { taskPath } from "../lib/paths.ts";
 import { Button } from "./Button.tsx";
@@ -52,7 +52,7 @@ export function InboxPage({
   const scope = names.has(project) ? project : "";
   const conversations = useMemo(() => sortSidebarTasks(tasks), [tasks]);
   const lists = useMemo(() => inboxTabs(conversations, seenTasks, scope), [conversations, seenTasks, scope]);
-  const days = useMemo(() => groupInboxByDay(lists[tab], today), [lists, tab, today]);
+  const sections = useMemo(() => inboxSections(lists[tab], today, tab !== "attention"), [lists, tab, today]);
 
   return (
     <div className="flex h-full flex-col">
@@ -96,25 +96,31 @@ export function InboxPage({
         }
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8">
-        {days.length === 0 ? (
-          <p className="py-16 text-center text-xs text-faint">{EMPTY[tab]}</p>
-        ) : (
-          days.map((day) => (
-            <section key={day.label} className="pt-6">
-              <h2 className="pb-1 text-[11px] font-medium text-muted">{day.label}</h2>
-              {day.tasks.map((task) => (
-                <ConversationRow
-                  key={task.id}
-                  task={task}
-                  projectName={names.get(task.projectId)}
-                  isUnread={isTaskUnread(task, seenTasks)}
-                  onOpen={() => navigate(taskPath(task.id, "work", search))}
-                />
-              ))}
-            </section>
-          ))
-        )}
+      {/* Selebar kolom chat (`TaskThread`); 896 px itu termasuk latar sorot baris. */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-8">
+        <div className="@container mx-auto w-full max-w-4xl">
+          {sections.length === 0 ? (
+            <p className="py-16 text-center text-xs text-faint">{EMPTY[tab]}</p>
+          ) : (
+            sections.map((section) => (
+              <section key={section.label} className="pt-5">
+                <h2 className="px-3 pb-1 text-[11px] font-medium text-muted">{section.label}</h2>
+                <div>
+                  {section.tasks.map((task) => (
+                    <ConversationRow
+                      key={task.id}
+                      task={task}
+                      projectName={names.get(task.projectId)}
+                      isUnread={isTaskUnread(task, seenTasks)}
+                      now={today}
+                      onOpen={() => navigate(taskPath(task.id, "work", search))}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

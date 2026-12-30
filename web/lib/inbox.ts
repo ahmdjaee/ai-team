@@ -1,6 +1,6 @@
-/** Aturan murni Kotak Masuk: tab, saringan project, pengelompokan per hari, dan cuplikan baris. Diuji `check:inbox`. */
+/** Aturan murni Kotak Masuk: tab, saringan project, pengelompokan, waktu, dan cuplikan baris. Diuji `check:inbox`. */
 import { STATUS_LABEL, type TaskListItem } from "../api.ts";
-import { dayLabel } from "./day.ts";
+import { dayLabel, startOfDay } from "./day.ts";
 import { isTaskUnread, type TaskSeenState } from "./sidebar.ts";
 
 export type InboxTab = "all" | "unread" | "attention";
@@ -23,18 +23,44 @@ export function inboxTabs(tasks: TaskListItem[], seen: TaskSeenState, projectId 
   };
 }
 
-export type InboxDay = { label: string; tasks: TaskListItem[] };
+export type InboxSection = { label: string; tasks: TaskListItem[] };
 
-/** Kelompokkan per hari aktivitas terakhir (waktu setempat). Urutan hari dan tugas mengikuti `tasks`. */
-export function groupInboxByDay(tasks: TaskListItem[], now: number): InboxDay[] {
-  const days = new Map<string, TaskListItem[]>();
+const OWNER_SECTION = "Butuh Anda";
+
+/** Rentang waktu sebuah aktivitas. Sengaja kasar: kepala per tanggal membuat daftar penuh judul berisi satu baris. */
+function rangeLabel(ms: number, now: number): string {
+  if (!Number.isFinite(ms)) return "Lebih lama";
+  const label = dayLabel(ms, now);
+  if (label === "Hari ini" || label === "Kemarin") return label;
+  // Dibulatkan karena hari pergantian jam tidak tepat 24 jam.
+  const days = Math.round((startOfDay(now) - startOfDay(ms)) / 86_400_000);
+  if (days <= 7) return "7 hari terakhir";
+  return days <= 30 ? "30 hari terakhir" : "Lebih lama";
+}
+
+/**
+ * Bagian daftar menurut waktu aktivitas terakhir, mengikuti urutan `tasks`. Tugas yang menunggu pemilik dikumpulkan di
+ * paling atas berapa pun umurnya, supaya tidak tenggelam di bawah tugas yang lebih baru; `pinOwner: false` untuk tab yang
+ * isinya memang hanya itu.
+ */
+export function inboxSections(tasks: TaskListItem[], now: number, pinOwner = true): InboxSection[] {
+  const sections = new Map<string, TaskListItem[]>();
+  const pinned = pinOwner ? tasks.filter(needsOwner) : [];
+  if (pinned.length > 0) sections.set(OWNER_SECTION, pinned);
   for (const task of tasks) {
-    const label = dayLabel(Date.parse(task.updatedAt), now);
-    const list = days.get(label);
+    if (pinOwner && needsOwner(task)) continue;
+    const label = rangeLabel(Date.parse(task.updatedAt), now);
+    const list = sections.get(label);
     if (list) list.push(task);
-    else days.set(label, [task]);
+    else sections.set(label, [task]);
   }
-  return [...days].map(([label, items]) => ({ label, tasks: items }));
+  return [...sections].map(([label, items]) => ({ label, tasks: items }));
+}
+
+/** Tanggal di ujung baris, mis. "21 Des". `undefined` = hari ini, tampil sebagai umur ("5m", "2j"). */
+export function inboxDate(updatedAt: string, now: number): string | undefined {
+  const label = dayLabel(Date.parse(updatedAt), now);
+  return label === "Hari ini" ? undefined : label;
 }
 
 /** Ringkasan bisa sampai 4.000 huruf, sedangkan baris hanya memuat satu kalimat. */
@@ -63,18 +89,30 @@ export function plainExcerpt(markdown: string): string {
   return text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX - 1).trimEnd()}…` : text;
 }
 
+/** Kata pembuka laporan yang tidak menambah arti di cuplikan satu baris. */
+const LEAD_IN = /^(yang dikerjakan|dikerjakan|selesai|ringkasan|hasil)\s*:\s*/i;
+
+export type InboxLine = {
+  /** Keadaan yang perlu dilihat lebih dulu, berwarna. */
+  lead?: { text: string; tone: "yellow" | "red" | "blue" };
+  text: string;
+};
+
 /**
  * Baris kedua di Kotak Masuk. Daftar tugas tidak memuat pesan terakhir, jadi isinya keadaan yang sedang berlangsung,
  * atau ringkasan serah terima dari penugasan terakhir yang memilikinya.
  */
-export function inboxSnippet(task: TaskListItem): string {
-  if (task.status === "running") return "Agen sedang bekerja";
-  if (task.status === "queued") return "Menunggu giliran";
-  if (task.status === "waiting") return "Agen menunggu jawaban Anda";
-  if (task.guardrailPause) return task.guardrailPause.kind === "cost" ? "Dijeda: batas biaya tercapai" : "Dijeda: batas langkah tercapai";
-  const summary = plainExcerpt(task.assignments.findLast((assignment) => assignment.summary?.trim())?.summary ?? "");
-  if (task.status === "failed") return summary ? `Terjadi kendala · ${summary}` : "Terjadi kendala";
-  if (summary) return summary;
+export function inboxLine(task: TaskListItem): InboxLine {
+  if (task.status === "running") return { lead: { text: "Sedang bekerja", tone: "blue" }, text: "" };
+  if (task.status === "queued") return { text: "Menunggu giliran" };
+  if (task.status === "waiting") return { lead: { text: "Menunggu jawaban Anda", tone: "yellow" }, text: "" };
+  if (task.guardrailPause) {
+    return { lead: { text: task.guardrailPause.kind === "cost" ? "Dijeda: batas biaya tercapai" : "Dijeda: batas langkah tercapai", tone: "yellow" }, text: "" };
+  }
+  const raw = plainExcerpt(task.assignments.findLast((assignment) => assignment.summary?.trim())?.summary ?? "").replace(LEAD_IN, "");
+  const summary = raw.charAt(0).toUpperCase() + raw.slice(1);
+  if (task.status === "failed") return { lead: { text: "Gagal", tone: "red" }, text: summary };
+  if (summary) return { text: summary };
   const label = STATUS_LABEL[task.status];
-  return label.charAt(0).toUpperCase() + label.slice(1);
+  return { text: label.charAt(0).toUpperCase() + label.slice(1) };
 }
